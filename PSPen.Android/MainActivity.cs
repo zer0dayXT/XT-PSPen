@@ -3,6 +3,8 @@ using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
 using Rikka.Shizuku;
+using PSPen.Core;
+using System.Numerics;
 
 namespace PSPen.Droid;
 
@@ -14,6 +16,7 @@ public partial class MainActivity : Activity
     LinearLayout body = null!;
     TextView status = null!, telemetry = null!;
     readonly Handler ui = new(Looper.MainLooper!);
+    TouchOutput? probe;
     int D(float dp) => (int)(dp * Resources!.DisplayMetrics!.Density + .5f);
 
     LinearLayout Stack(bool row = false) => new(this) { Orientation = row ? Orientation.Horizontal : Orientation.Vertical };
@@ -88,9 +91,43 @@ public partial class MainActivity : Activity
         Label(diagnostics, "Pen diagnostics", 22, White, true);
         telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
         var pad = new View(this) { Background = Shape(Ink) };
+        int downs = 0, moves = 0, ups = 0, cancels = 0;
+        var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
+        ActionButton(diagnostics, "Test touch delivery", () =>
+        {
+            if (!PenService.Authorized || !HasWindowFocus)
+            {
+                counts.Text = "Authorize Shizuku to run this test.";
+                return;
+            }
+            var visible = new Rect();
+            if (!pad.GetGlobalVisibleRect(visible) || visible.Height() < D(30))
+            {
+                counts.Text = "Scroll until the test area is visible.";
+                return;
+            }
+            int[] xy = new int[2];
+            pad.GetLocationOnScreen(xy);
+            downs = moves = ups = cancels = 0;
+            probe?.Cancel();
+            probe = new TouchOutput(message => counts.Text = message);
+            var point = new Vector2(xy[0] + pad.Width / 2, xy[1] + D(16));
+            probe.Send(new(Phase.Down, point));
+            for (int i = 1; i <= 4; i++)
+                ui.PostDelayed(() => probe?.Send(new(Phase.Move, point += new Vector2(D(12), 0))), i * 120);
+            ui.PostDelayed(() => probe?.Send(new(Phase.Up, point)), 670);
+        });
         pad.Touch += (_, args) =>
         {
             var e = args.Event!;
+            switch (e.ActionMasked)
+            {
+                case MotionEventActions.Down: downs++; break;
+                case MotionEventActions.Move: moves++; break;
+                case MotionEventActions.Up: ups++; break;
+                case MotionEventActions.Cancel: cancels++; break;
+            }
+            counts.Text = $"Down {downs}    Move {moves}    Up {ups}    Cancel {cancels}";
             telemetry.Text = $"{e.GetToolType(0)}   •   {e.ActionMasked}      X {e.RawX:F0}   Y {e.RawY:F0}      Pressure {e.GetPressure(0):F2}      Button {e.ButtonState}";
             args.Handled = true;
             pad.Parent?.RequestDisallowInterceptTouchEvent(true);
@@ -112,6 +149,8 @@ public partial class MainActivity : Activity
 
     protected override void OnPause()
     {
+        probe?.Cancel();
+        probe = null;
         ui.RemoveCallbacksAndMessages(null);
         base.OnPause();
     }
