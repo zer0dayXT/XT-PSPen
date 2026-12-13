@@ -16,5 +16,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../PSPen.Core/PSPen.Core.csproj" />
+    <ProjectReference Include="..\PSPen.Shizuku\PSPen.Shizuku.csproj" />
   </ItemGroup>
 </Project>
