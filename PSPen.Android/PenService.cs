@@ -137,7 +137,8 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
-        start = null;
+        reader?.Cancel();
+        reader = null;
         controller?.Release(true);
         controller = null;
         output.Cancel();
@@ -159,6 +160,8 @@ public partial class PenService : AccessibilityService
             if (!Authorized) { StopWithMessage("Authorize PSPen in Shizuku first."); return; }
             if (map.Targets.Count == 0) { StartCalibration(); return; }
             controller = new Controller(map, output.Send);
+            profile = Storage.LoadProfiles(this).Active;
+            reader = new PenReader(profile, Dispatch);
             Capture(true);
             mapping = true;
         }
@@ -241,41 +244,44 @@ public partial class PenService : AccessibilityService
         wm.AddView(canvas, Layout(-1, -1));
     }
 
-    Vector2? start;
-    bool dragging;
+    Profile profile = new();
+    PenReader? reader;
+    Control missing;
+
+    void Dispatch(Signal signal)
+    {
+        if (signal.End) { controller?.Release(signal.Cancel); missing = Control.Off; return; }
+        if (!mapping || signal.Control == Control.Off) return;
+        if (!map.Ready(signal.Control))
+        {
+            if (missing != signal.Control)
+                Toast.MakeText(this, $"Calibrate {signal.Control} first.", ToastLength.Short)!.Show();
+            missing = signal.Deflection == null ? Control.Off : signal.Control;
+            return;
+        }
+        if (signal.Deflection is { } v) controller?.Drag(signal.Control, v);
+        else controller?.Press(signal.Control);
+    }
+
     public override void OnMotionEvent(MotionEvent? e)
     {
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
         var p = new Vector2(e.RawX, e.RawY);
         if (e.ActionMasked == MotionEventActions.Down)
         {
-            using var rect = new Rect();
-            if (bar?.GetGlobalVisibleRect(rect) == true)
+            if (!RemoteFocused()) { Close(); return; }
+            if (bar is LinearLayout row)
             {
-                var xy = new int[2];
-                bar.GetLocationOnScreen(xy);
-                if (p.X >= xy[0] && p.X < xy[0] + bar.Width && p.Y >= xy[1] && p.Y < xy[1] + bar.Height)
-                { Toggle(); return; }
-            }
-            start = p;
-            dragging = false;
-        }
-        else if (start is { } origin)
-        {
-            var diff = p - origin;
-            if (e.ActionMasked == MotionEventActions.Move && (dragging || diff.Length() > D(12)))
-            {
-                dragging = true;
-                controller?.Drag(Control.LeftStick, diff / Math.Max(diff.Length(), D(88)));
-            }
-            if (e.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
-            {
-                if (dragging) controller?.Release(e.ActionMasked == MotionEventActions.Cancel);
-                else if (e.ActionMasked == MotionEventActions.Up) controller?.Press(Control.Cross);
-                start = null;
+                for (int i = 0; i < row.ChildCount; i++)
+                {
+                    var child = row.GetChildAt(i)!;
+                    int[] xy = new int[2];
+                    child.GetLocationOnScreen(xy);
+                    if (p.X >= xy[0] && p.X < xy[0] + child.Width && p.Y >= xy[1] && p.Y < xy[1] + child.Height)
+                    { child.PerformClick(); return; }
+                }
             }
         }
+        reader?.Read(e, p / Density, new Vector2(map.Width, map.Height) / Density);
     }
 }
-
-

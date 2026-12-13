@@ -87,9 +87,11 @@ public partial class MainActivity : Activity
         ActionButton(row, "Accessibility settings", () => StartActivity(new Intent(Android.Provider.Settings.ActionAccessibilitySettings)));
         ActionButton(row, "Notifications", () => RequestPermissions([Android.Manifest.Permission.PostNotifications], 1));
         ActionButton(row, "Open Remote Play", () => Launch(PenService.Remote), true);
+        ProfileCard();
         var diagnostics = Card(body);
         Label(diagnostics, "Pen diagnostics", 22, White, true);
         telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
+        recognized = Label(diagnostics, "Gesture preview", 16, Mint);
         var pad = new View(this) { Background = Shape(Ink) };
         int downs = 0, moves = 0, ups = 0, cancels = 0;
         var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
@@ -101,7 +103,7 @@ public partial class MainActivity : Activity
                 return;
             }
             var visible = new Rect();
-            if (!pad.GetGlobalVisibleRect(visible) || visible.Height() < D(30))
+            if (!pad.GetLocalVisibleRect(visible) || visible.Height() < D(30))
             {
                 counts.Text = "Scroll until the test area is visible.";
                 return;
@@ -111,7 +113,7 @@ public partial class MainActivity : Activity
             downs = moves = ups = cancels = 0;
             probe?.Cancel();
             probe = new TouchOutput(message => counts.Text = message);
-            var point = new Vector2(xy[0] + pad.Width / 2, xy[1] + D(16));
+            var point = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
             probe.Send(new(Phase.Down, point));
             for (int i = 1; i <= 4; i++)
                 ui.PostDelayed(() => probe?.Send(new(Phase.Move, point += new Vector2(D(12), 0))), i * 120);
@@ -120,6 +122,11 @@ public partial class MainActivity : Activity
         pad.Touch += (_, args) =>
         {
             var e = args.Event!;
+            if (e.GetToolType(0) == MotionEventToolType.Stylus)
+            {
+                var density = Resources!.DisplayMetrics!.Density;
+                preview?.Read(e, new Vector2(e.GetX(), e.GetY()) / density, new Vector2(pad.Width, pad.Height) / density);
+            }
             switch (e.ActionMasked)
             {
                 case MotionEventActions.Down: downs++; break;
@@ -144,12 +151,14 @@ public partial class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        LoadPreview();
         Refresh();
     }
 
     protected override void OnPause()
     {
         probe?.Cancel();
+        preview?.Cancel();
         probe = null;
         ui.RemoveCallbacksAndMessages(null);
         base.OnPause();

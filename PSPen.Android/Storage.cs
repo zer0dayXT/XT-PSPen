@@ -10,6 +10,9 @@ internal partial class AppJson : JsonSerializerContext { }
 internal static class Storage
 {
     static ISharedPreferences Prefs(Context context) => context.GetSharedPreferences("controls", FileCreationMode.Private)!;
+    internal static Profiles LoadProfiles(Context context) => Profiles.Decode(Prefs(context).GetString("profiles", null));
+    internal static void SaveProfiles(Context context, Profiles profiles) => Prefs(context).Edit()!
+        .PutString("profiles", profiles.Encode())!.Apply();
     internal static Calibration LoadMap(Context context)
     {
         try { return JsonSerializer.Deserialize(Prefs(context).GetString("map", "{}")!, AppJson.Default.Calibration) ?? new(); }

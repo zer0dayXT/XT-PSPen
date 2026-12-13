@@ -2,4 +2,5 @@
   <Project Path="PSPen.Android/PSPen.Android.csproj" />
   <Project Path="PSPen.Core/PSPen.Core.csproj" />
   <Project Path="PSPen.Shizuku/PSPen.Shizuku.csproj" />
+  <Project Path="PSPen.Tests/PSPen.Tests.csproj" />
 </Solution>
