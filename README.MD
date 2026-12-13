@@ -21,10 +21,17 @@ PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remot
 | Hold the S Pen button while tapping | Triangle |
 | Drag from the interior | Left stick |
 | Hold the S Pen button while starting a drag | Right stick |
-| Swipe from within 48 dp of an edge | D-pad in swipe direction |
+| Swipe from a green edge band | D-pad in swipe direction |
 | Toolbar shortcuts | L1, R1, L2, R2, L3, R3, Options, touchpad click |
 
 **Edit mappings** lets you disable any binding with **Off**, tune sensitivity, dead zone, travel and axis inversion, edit eight shortcut slots and restore defaults. Save changes to the current profile or use **Save as** to make a copy. Turn DoubleTap off to remove the 240 ms single-tap delay. Calibration belongs to the controller layout and is shared by all profiles.
+
+## Swipes and floating shortcuts
+
+1. In Remote Play, tap **Pause → D-pad setup**. With the virtual controller visible, tap the four D-pad buttons as prompted (Up, Down, Left, Right). These settings are shared with regular calibration.
+2. Tap **▶ PSPen**. Put the pen down inside a green band without holding its side button. Move at least 20 dp in the desired direction. For example, start in the left band at mid-height and swipe up for D-pad Up. Each stroke sends one press. Starting in the middle moves the stick. The label next to **↕** briefly shows what was recognized.
+3. Use **PSPen → Edit mappings → D-pad swipes** to change the band width (96 dp by default) or hide the guides. The diagnostics pad always shows the bands for practice.
+4. With **Pause** visible in Remote Play, tap a shortcut such as **L1** on the floating bar to press it once. **↕** moves the bar. Gray shortcuts need **Pause → Calibrate**. Skip other controls to keep them unchanged. Use **Edit mappings → Floating shortcuts** to assign the slots and save. **Off** hides a slot.
 
 ## Practical limits
 

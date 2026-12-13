@@ -14,7 +14,7 @@ public partial class MainActivity
         var card = Card(parent);
         selected = Label(card, "", 21, White, true);
         Label(card, "Maximize Remote Play in landscape. Show the controller and tap Calibrate. Start with Cross, then tap the left stick’s center and rim. Tap Done and ▶ PSPen.", 15, Subtle);
-        Label(card, "Tap Pause to give the pen back to Remote Play. Use × to hide the toolbar until you switch apps.", 15, Subtle);
+        Label(card, "Swipe in a green edge band for the D-pad. Drag in the center for the stick. Tap the shortcut names beside Pause to press them.", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
         ActionButton(row, "Switch profile", () =>
@@ -33,6 +33,7 @@ public partial class MainActivity
     void LoadPreview()
     {
         var profiles = Storage.LoadProfiles(this);
+        pad.SetZone(profiles.Active.SwipeWidth);
         selected.Text = profiles.Selected + "    /    " + Storage.LoadMap(this).Targets.Count + " calibrated targets";
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
@@ -100,10 +101,9 @@ public partial class MainActivity
             });
         }
         Label(form, "Gestures", 20, Mint, true);
-        Label(form, "Swipes begin within 48 dp of an edge. Set DoubleTap to Off for immediate single taps.", 14, Subtle);
+        Label(form, "Set DoubleTap to Off for immediate single taps.", 14, Subtle);
         foreach (var g in Enum.GetValues<Gesture>())
             Binding(g.ToString(), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c);
-        Label(form, "Stick response", 20, Mint, true);
         void Slider(string name, int min, int max, int value, Action<int> update)
         {
             var text = Label(form, $"{name}   {value}");
@@ -111,6 +111,13 @@ public partial class MainActivity
             slider.ProgressChanged += (_, e) => { text.Text = $"{name}   {e.Progress + min}"; update(e.Progress + min); };
             form.AddView(slider, new LinearLayout.LayoutParams(-1, D(48)));
         }
+        Label(form, "D-pad swipes", 20, Mint, true);
+        Label(form, "Start in any green band. Swipe in the direction you want, with the pen button released. Calibrate all four D-pad directions in Remote Play.", 14, Subtle);
+        Slider("Edge width (dp)", 32, 144, p.SwipeWidth, v => p.SwipeWidth = v);
+        var guides = new CheckBox(this) { Text = "Show green bands in Remote Play", Checked = p.ShowSwipeZones };
+        guides.CheckedChange += (_, e) => p.ShowSwipeZones = e.IsChecked;
+        form.AddView(guides);
+        Label(form, "Stick response", 20, Mint, true);
         Slider("Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
         Slider("Dead zone (dp)", 0, 32, p.DeadZone, v => p.DeadZone = v);
         Slider("Full travel (dp)", 40, 240, p.Travel, v => p.Travel = v);
@@ -121,6 +128,7 @@ public partial class MainActivity
         form.AddView(x);
         form.AddView(y);
         Label(form, "Floating shortcuts", 20, Mint, true);
+        Label(form, "Choose up to eight toolbar buttons here. Save, then tap ▶ PSPen in Remote Play. Tap a button beside Pause to press it. Gray buttons need calibration. Off hides a slot.", 14, Subtle);
         for (int i = 0; i < p.Shortcuts.Length; i++)
         {
             var slot = i;

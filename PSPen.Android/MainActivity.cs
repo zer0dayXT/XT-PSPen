@@ -17,6 +17,7 @@ public partial class MainActivity : Activity
     TextView status = null!, telemetry = null!;
     readonly Handler ui = new(Looper.MainLooper!);
     TouchOutput? probe;
+    SwipeGuides pad = null!;
     int D(float dp) => (int)(dp * Resources!.DisplayMetrics!.Density + .5f);
 
     LinearLayout Stack(bool row = false) => new(this) { Orientation = row ? Orientation.Horizontal : Orientation.Vertical };
@@ -98,9 +99,10 @@ public partial class MainActivity : Activity
         ProfileCard(primary);
         var diagnostics = Card(secondary);
         Label(diagnostics, "Pen diagnostics", 22, White, true);
-        telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
+        Label(diagnostics, "Start in the green band and swipe ↑ ↓ ← →. Drag in the dark center for the stick. This preview stays inside PSPen.", 15, Subtle);
+        telemetry = Label(diagnostics, "Waiting for pen input", 16, Subtle);
         recognized = Label(diagnostics, "Gesture preview", 16, Mint);
-        var pad = new View(this) { Background = Shape(Ink) };
+        pad = new SwipeGuides(this) { Background = Shape(Ink) };
         int downs = 0, moves = 0, ups = 0, cancels = 0;
         var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
         ActionButton(diagnostics, "Test touch delivery", () =>
@@ -147,7 +149,7 @@ public partial class MainActivity : Activity
             args.Handled = true;
             pad.Parent?.RequestDisallowInterceptTouchEvent(true);
         };
-        diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(248)));
+        diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(372)));
     }
 
     void Launch(string package)
