@@ -25,6 +25,30 @@ public sealed class Profile
     public bool ShowSwipeZones { get; set; } = true;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
+    public bool PenAndTouch { get; set; }
+    public int TimeHoldMs { get; set; } = 950;
+    [JsonIgnore] public int HoldStartMs => PenAndTouch ? 360 : 460;
+    [JsonIgnore] public int DoubleTapMs => PenAndTouch ? 200 : 240;
+
+    public static Profile StellarisTouch(Profile? from = null)
+    {
+        var result = new Profile
+        {
+            PenAndTouch = true,
+            Sensitivity = from?.Sensitivity ?? 100,
+            DeadZone = from?.DeadZone ?? 10,
+            Travel = from?.Travel ?? 90,
+            SwipeWidth = from?.SwipeWidth ?? 96,
+            ShowSwipeZones = from?.ShowSwipeZones ?? true,
+            InvertX = from?.InvertX ?? false,
+            InvertY = from?.InvertY ?? false,
+            Shortcuts = [Control.L2, Control.R2, Control.L1, Control.R1, Control.L3, Control.R3, Control.Touchpad, Control.Options]
+        };
+        result.Bindings[Gesture.DoubleTap] = Control.Circle;
+        result.Bindings[Gesture.SideTap] = Control.Square;
+        result.Bindings[Gesture.Hold] = Control.Triangle;
+        return result;
+    }
 
     public bool InSwipeZone(Vector2 p, Vector2 size) =>
         p.X <= SwipeWidth || p.Y <= SwipeWidth || p.X >= size.X - SwipeWidth || p.Y >= size.Y - SwipeWidth;
@@ -40,6 +64,20 @@ public sealed class Profile
 
 public sealed class Profiles
 {
+    public bool AddedTouchLayout { get; set; }
+
+    public bool AddTouchLayout()
+    {
+        if (AddedTouchLayout) return false;
+        const string title = "Stellaris · S Pen + touch";
+        string key = title;
+        for (int i = 2; Items.ContainsKey(key); i++) key = $"{title} {i}";
+        Items.Add(key, Profile.StellarisTouch(Active));
+        Selected = key;
+        AddedTouchLayout = true;
+        return true;
+    }
+
     public string Selected { get; set; } = "Stellaris";
     public Dictionary<string, Profile> Items { get; set; } = new() { ["Stellaris"] = new() };
     [JsonIgnore] public Profile Active => Items[Selected];
@@ -62,17 +100,18 @@ public sealed class Profiles
 [JsonSerializable(typeof(Profiles))]
 internal partial class ProfileJson : JsonSerializerContext { }
 
-public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false, bool Cancel = false);
+public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false,
+    bool Cancel = false, bool Sustain = false, int PulseMs = 55);
 
 // Positions and edge distances are in dp, times use Android's monotonic clock.
 public sealed class Gestures(Profile profile, Action<Signal> emit)
 {
-    const int HoldMs = 460, DoubleMs = 240;
     const float Slop = 8, SwipeDistance = 20;
     bool down, side, edge, consumed, swiping;
     long began, pendingUntil;
     Vector2 origin, previous;
     Gesture? drag;
+    Control heldButton;
 
     public bool NeedsTimer => pendingUntil != 0 || (down && !consumed && drag == null && !side && !swiping);
     void Fire(Gesture gesture) => emit(new(gesture, profile.Bindings[gesture]));
@@ -87,11 +126,17 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
     public void Advance(long now)
     {
         if (now >= pendingUntil) FlushTap();
-        if (down && !consumed && !side && !swiping && drag == null && now - began >= HoldMs && profile.Bindings[Gesture.Hold] != Control.Off)
+        var key = profile.Bindings[Gesture.Hold];
+        if (down && !consumed && !side && !swiping && drag == null && now - began >= profile.HoldStartMs && key != Control.Off)
         {
             FlushTap();
             consumed = true;
-            Fire(Gesture.Hold);
+            if ((key == Control.Triangle || profile.PenAndTouch) && Controller.CanHold(key))
+            {
+                heldButton = key;
+                emit(new(Gesture.Hold, key, Sustain: true));
+            }
+            else Fire(Gesture.Hold);
         }
     }
 
@@ -148,7 +193,8 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
         if (!down) return;
         if (drag == null) Move(p, now, button);
         down = false;
-        if (drag is { } g)
+        if (heldButton != Control.Off) EndHold(false);
+        else if (drag is { } g)
         {
             emit(new(g, profile.Bindings[g], End: true));
             drag = null;
@@ -162,12 +208,20 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
                 Fire(Gesture.DoubleTap);
             }
             else if (profile.Bindings[Gesture.DoubleTap] == Control.Off) Fire(Gesture.Tap);
-            else { pendingUntil = now + DoubleMs; previous = p; }
+            else { pendingUntil = now + profile.DoubleTapMs; previous = p; }
         }
+    }
+
+    void EndHold(bool cancel)
+    {
+        var key = heldButton;
+        heldButton = Control.Off;
+        emit(new(Gesture.Hold, key, End: true, Cancel: cancel, Sustain: true));
     }
 
     public void Cancel()
     {
+        if (heldButton != Control.Off) EndHold(true);
         if (drag is { } g) emit(new(g, profile.Bindings[g], End: true, Cancel: true));
         down = false;
         pendingUntil = 0;

@@ -12,6 +12,7 @@ internal sealed class TouchOutput(Action<string> failure)
     bool running;
     int generation;
     Vector2? active;
+    long downAt;
     ShizukuBinderWrapper? input;
 
     public void Send(Touch sample)
@@ -33,6 +34,7 @@ internal sealed class TouchOutput(Action<string> failure)
         {
             generation++;
             queue.Clear();
+            Monitor.PulseAll(queue);
             if (running || active != null) Send(new(Phase.Cancel, default));
         }
     }
@@ -50,8 +52,21 @@ internal sealed class TouchOutput(Action<string> failure)
                 next = queue.First.Value;
                 queue.RemoveFirst();
             }
-            if (next.Delay > 0) Thread.Sleep(next.Delay);
-            lock (queue) if (version != generation) continue;
+            // A quick lift must still span several game frames. Cancellation
+            // interrupts even a queued long press when mapping loses focus.
+            lock (queue)
+            {
+                var due = System.Environment.TickCount64 + next.Delay;
+                if (next.Phase == Phase.Up && active != null)
+                    due = Math.Max(due, downAt + 55);
+                while (version == generation)
+                {
+                    var remaining = due - System.Environment.TickCount64;
+                    if (remaining <= 0) break;
+                    Monitor.Wait(queue, (int)remaining);
+                }
+                if (version != generation) continue;
+            }
             try
             {
                 if (next.Phase == Phase.Cancel)
@@ -61,6 +76,7 @@ internal sealed class TouchOutput(Action<string> failure)
                 }
                 if (next.Phase == Phase.Down) active = next.Position;
                 Deliver(next);
+                if (next.Phase == Phase.Down) downAt = System.Environment.TickCount64;
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
             }
             catch (Exception ex)
