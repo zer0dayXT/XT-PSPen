@@ -159,6 +159,8 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
+        heldShortcut = null;
+        shortcutKeys.Clear();
         Remove(ref guides);
         feedbackTimer.RemoveCallbacksAndMessages(null);
         reader?.Cancel();
@@ -258,11 +260,18 @@ public partial class PenService : AccessibilityService
 
     void ShowBar()
     {
+        ReleaseShortcut(true);
+        shortcutKeys.Clear();
         feedbackTimer.RemoveCallbacksAndMessages(null);
         feedback = null;
         Remove(ref bar);
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
+        if (mapping && profile.PenAndTouch)
+        {
+            row.AddView(GameButton(Control.Triangle, "△  Play/Pause", time: true));
+            row.AddView(GameButton(Control.Triangle, "△  Speed", speed: true));
+        }
+        row.AddView(Tool(mapping ? "Pause pen" : "▶  PSPen", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -277,19 +286,7 @@ public partial class PenService : AccessibilityService
             feedback.SetBackgroundColor(Color.ParseColor("#EA0B1321"));
             row.AddView(feedback, new LinearLayout.LayoutParams(D(132), -1));
             foreach (var key in profile.Shortcuts.Where(k => k != Control.Off))
-            {
-                var button = Tool(key.ToString(), () =>
-                {
-                    if (RemoteFocused())
-                    {
-                        ShowFeedback(key, key.ToString());
-                        Dispatch(new(Gesture.Tap, key));
-                    }
-                    else Close();
-                });
-                if (!map.Ready(key)) button.SetTextColor(Color.ParseColor("#91A1B3"));
-                row.AddView(button);
-            }
+                row.AddView(GameButton(key, profile.PenAndTouch ? ShortcutLabel(key) : key.ToString()));
         }
         bar = row;
         var lp = Layout(-2, -2);
@@ -365,7 +362,13 @@ public partial class PenService : AccessibilityService
 
     void Dispatch(Signal signal)
     {
-        if (signal.End) { controller?.Release(signal.Cancel); missing = Control.Off; return; }
+        if (signal.End)
+        {
+            controller?.Apply(signal);
+            if (signal.Sustain) ShowFeedback(signal.Control, signal.Cancel ? "Cancelled" : "Released");
+            missing = Control.Off;
+            return;
+        }
         if (!mapping) return;
         if (signal.Gesture is Gesture.SwipeUp or Gesture.SwipeDown or Gesture.SwipeLeft or Gesture.SwipeRight)
         {
@@ -381,13 +384,27 @@ public partial class PenService : AccessibilityService
             missing = signal.Deflection == null ? Control.Off : signal.Control;
             return;
         }
-        if (signal.Deflection is { } v) controller?.Drag(signal.Control, v);
-        else controller?.Press(signal.Control);
+        if (signal.Sustain) ShowFeedback(signal.Control, $"{signal.Control} down");
+        controller?.Apply(signal);
     }
 
     public override void OnMotionEvent(MotionEvent? e)
     {
-        if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
+        if (e == null || !mapping) return;
+        if (e.ActionMasked == MotionEventActions.Cancel)
+        {
+            ReleaseShortcut(true);
+            reader?.Cancel();
+            return;
+        }
+        if (e.GetToolType(0) != MotionEventToolType.Stylus) return;
+        if (heldShortcut != null)
+        {
+            if (e.ActionMasked == MotionEventActions.Up) ReleaseShortcut(false);
+            else if (e.ActionMasked == MotionEventActions.Down) ReleaseShortcut(true);
+            else return;
+            if (e.ActionMasked != MotionEventActions.Down) return;
+        }
         var p = new Vector2(e.RawX, e.RawY);
         if (e.ActionMasked == MotionEventActions.Down)
         {
@@ -400,7 +417,17 @@ public partial class PenService : AccessibilityService
                     int[] xy = new int[2];
                     child.GetLocationOnScreen(xy);
                     if (p.X >= xy[0] && p.X < xy[0] + child.Width && p.Y >= xy[1] && p.Y < xy[1] + child.Height)
-                    { child.PerformClick(); return; }
+                    {
+                        reader?.Cancel();
+                        if (child is Button button && shortcutKeys.TryGetValue(button, out var key))
+                        {
+                            heldShortcut = button;
+                            button.Pressed = true;
+                            Dispatch(new(Gesture.Hold, key, Sustain: true));
+                        }
+                        else child.PerformClick();
+                        return;
+                    }
                 }
             }
         }

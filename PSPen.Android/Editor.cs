@@ -6,7 +6,7 @@ namespace PSPen.Droid;
 
 public partial class MainActivity
 {
-    TextView selected = null!, recognized = null!;
+    TextView selected = null!, recognized = null!, instructions = null!;
     PenReader? preview;
 
     void ProfileCard(LinearLayout parent)
@@ -14,7 +14,7 @@ public partial class MainActivity
         var card = Card(parent);
         selected = Label(card, "", 21, White, true);
         Label(card, "Maximize Remote Play in landscape. Show the controller and tap Calibrate. Start with Cross, then tap the left stick’s center and rim. Tap Done and ▶ PSPen.", 15, Subtle);
-        Label(card, "Swipe in a green edge band for the D-pad. Drag in the center for the stick. Tap the shortcut names beside Pause to press them.", 15, Subtle);
+        instructions = Label(card, "", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
         ActionButton(row, "Switch profile", () =>
@@ -35,10 +35,17 @@ public partial class MainActivity
         var profiles = Storage.LoadProfiles(this);
         pad.SetZone(profiles.Active.SwipeWidth);
         selected.Text = profiles.Selected + "    /    " + Storage.LoadMap(this).Targets.Count + " calibrated targets";
+        var active = profiles.Active;
+        var keys = active.Bindings;
+        instructions.Text = $"Tap → {keys[Gesture.Tap]}     Double tap → {keys[Gesture.DoubleTap]}     Side tap → {keys[Gesture.SideTap]}\n" +
+            $"Hold → {keys[Gesture.Hold]}     Drag → {keys[Gesture.Drag]}     Side drag → {keys[Gesture.SideDrag]}\n" +
+            (active.PenAndTouch
+                ? $"Tap △ Play/Pause or △ Speed ({active.TimeHoldMs} ms) with a finger or pen. Pause pen suspends mapping."
+                : "Tap a shortcut next to Pause pen. Swipe in a green edge band for the D-pad.");
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
-            var action = signal.End ? "released" : signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
+            var action = signal.End ? "released" : signal.Sustain ? "held" : signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
             recognized.Text = $"{signal.Gesture}   →   {signal.Control}   {action}";
         });
     }
@@ -100,6 +107,12 @@ public partial class MainActivity
                 });
             });
         }
+        Label(form, "Game time", 20, Mint, true);
+        var touch = new CheckBox(this) { Text = "S Pen + touch toolbar", Checked = p.PenAndTouch };
+        touch.CheckedChange += (_, e) => p.PenAndTouch = e.IsChecked;
+        form.AddView(touch);
+        Label(form, "Play/Pause sends a short Triangle press. Speed sends a long press. Increase its duration if Speed pauses the game.", 14, Subtle);
+        Slider("Speed hold (ms)", 500, 2000, p.TimeHoldMs, v => p.TimeHoldMs = v);
         Label(form, "Gestures", 20, Mint, true);
         Label(form, "Set DoubleTap to Off for immediate single taps.", 14, Subtle);
         foreach (var g in Enum.GetValues<Gesture>())
@@ -136,7 +149,7 @@ public partial class MainActivity
         }
         ActionButton(form, "Restore Stellaris defaults", () =>
         {
-            profiles.Items[profiles.Selected] = new();
+            profiles.Items[profiles.Selected] = p.PenAndTouch ? Profile.StellarisTouch() : new();
             dialog.Dismiss();
             Edit(profiles);
         });
