@@ -78,6 +78,75 @@ public class MappingTests
     }
 
     [Fact]
+    public void ShortEdgeStrokeNeverBecomesAHoldOrTap()
+    {
+        var start = new Vector2(70, 180);
+        pen.Begin(start, 0, false, screen);
+        pen.Move(start + new Vector2(12, 0), 30, false);
+        pen.Advance(600);
+        pen.Finish(start, 700, false);
+        pen.Advance(1200);
+        Assert.Empty(events);
+    }
+
+    [Theory]
+    [InlineData(70, 200, 21, 0, Control.Right)]
+    [InlineData(730, 200, -21, 0, Control.Left)]
+    [InlineData(400, 70, 0, 21, Control.Down)]
+    [InlineData(400, 430, 0, -21, Control.Up)]
+    public void EdgeSwipeWorksOnLiftWithLargeStickDeadZone(float x, float y, float dx, float dy, Control target)
+    {
+        profile.DeadZone = 32;
+        var start = new Vector2(x, y);
+        pen.Begin(start, 0, false, screen);
+        pen.Finish(start + new Vector2(dx, dy), 50, false);
+        Assert.Equal(target, Assert.Single(events).Control);
+    }
+
+    [Fact]
+    public void WiderZonePreservesOrdinaryTapsAndSideDrags()
+    {
+        var start = new Vector2(70, 230);
+        pen.Begin(start, 0, false, screen);
+        pen.Finish(start, 30, false);
+        pen.Advance(400);
+        pen.Begin(start, 500, true, screen);
+        pen.Move(start + new Vector2(50, 0), 520, true);
+        Assert.Equal([Control.Cross, Control.RightStick], events.Select(e => e.Control));
+    }
+
+    [Fact]
+    public void LegacyProfileGetsVisibleZonesAndNewSettingsRoundTrip()
+    {
+        var bank = Profiles.Decode("""{"Selected":"Game","Items":{"Game":{}}}""");
+        Assert.Equal("Game", bank.Selected);
+        Assert.True(bank.Active.ShowSwipeZones);
+        Assert.Equal(96, bank.Active.SwipeWidth);
+        bank.Active.SwipeWidth = 48;
+        bank.Active.ShowSwipeZones = false;
+        var saved = Profiles.Decode(bank.Encode());
+        Assert.False(saved.Active.ShowSwipeZones);
+        Assert.False(saved.Active.InSwipeZone(new(70, 230), screen));
+        Assert.True(saved.Active.InSwipeZone(new(48, 230), screen));
+    }
+
+    [Fact]
+    public void SwipePressesCalibratedTargetExactlyOnce()
+    {
+        Calibration map = new() { Width = 2960, Height = 1848 };
+        Vector2 dpadUp = new(346, 870);
+        map.Place(Control.Up, dpadUp);
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        var gestures = new Gestures(profile, signal => controller.Press(signal.Control));
+        gestures.Begin(new(72, 200), 0, false, screen);
+        gestures.Move(new(72, 165), 30, false);
+        gestures.Finish(new(72, 135), 60, false);
+        Assert.Equal([Phase.Down, Phase.Up], touches.Select(t => t.Phase));
+        Assert.All(touches, t => Assert.True(Vector2.Distance(dpadUp, t.Position) < .001f));
+    }
+
+    [Fact]
     public void CanceledTapNeverFires()
     {
         Tap(0); pen.Cancel(); pen.Advance(2000);

@@ -21,8 +21,13 @@ public sealed class Profile
     public int Sensitivity { get; set; } = 100;
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
+    public int SwipeWidth { get; set; } = 96;
+    public bool ShowSwipeZones { get; set; } = true;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
+
+    public bool InSwipeZone(Vector2 p, Vector2 size) =>
+        p.X <= SwipeWidth || p.Y <= SwipeWidth || p.X >= size.X - SwipeWidth || p.Y >= size.Y - SwipeWidth;
 
     public Vector2 Analog(Vector2 dp)
     {
@@ -63,12 +68,13 @@ public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflectio
 public sealed class Gestures(Profile profile, Action<Signal> emit)
 {
     const int HoldMs = 460, DoubleMs = 240;
-    bool down, side, edge, consumed;
+    const float Slop = 8, SwipeDistance = 20;
+    bool down, side, edge, consumed, swiping;
     long began, pendingUntil;
     Vector2 origin, previous;
     Gesture? drag;
 
-    public bool NeedsTimer => pendingUntil != 0 || (down && !consumed && drag == null && !side);
+    public bool NeedsTimer => pendingUntil != 0 || (down && !consumed && drag == null && !side && !swiping);
     void Fire(Gesture gesture) => emit(new(gesture, profile.Bindings[gesture]));
 
     void FlushTap()
@@ -81,7 +87,7 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
     public void Advance(long now)
     {
         if (now >= pendingUntil) FlushTap();
-        if (down && !consumed && !side && drag == null && now - began >= HoldMs && profile.Bindings[Gesture.Hold] != Control.Off)
+        if (down && !consumed && !side && !swiping && drag == null && now - began >= HoldMs && profile.Bindings[Gesture.Hold] != Control.Off)
         {
             FlushTap();
             consumed = true;
@@ -99,7 +105,8 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
         side = button;
         consumed = false;
         down = true;
-        edge = p.X < 48 || p.Y < 48 || p.X > size.X - 48 || p.Y > size.Y - 48;
+        swiping = false;
+        edge = profile.InSwipeZone(p, size);
     }
 
     public void Move(Vector2 p, long now, bool button)
@@ -109,11 +116,15 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
         var delta = p - origin;
         if (drag == null)
         {
-            if (delta.Length() < Math.Max(8, profile.DeadZone)) { Advance(now); return; }
+            // Stick tuning must not change the D-pad threshold. Once the pen has
+            // left tap slop, an incomplete swipe cannot become Cross or Hold.
+            bool useEdge = edge && !side;
+            if (delta.Length() < (useEdge ? Slop : Math.Max(Slop, profile.DeadZone))) { Advance(now); return; }
             FlushTap();
-            if (edge && !side)
+            if (useEdge)
             {
-                if (delta.Length() < 30) return;
+                swiping = true;
+                if (delta.Length() < SwipeDistance) return;
                 consumed = true;
                 Fire(Math.Abs(delta.X) > Math.Abs(delta.Y)
                     ? (delta.X < 0 ? Gesture.SwipeLeft : Gesture.SwipeRight)
@@ -142,7 +153,7 @@ public sealed class Gestures(Profile profile, Action<Signal> emit)
             emit(new(g, profile.Bindings[g], End: true));
             drag = null;
         }
-        else if (!consumed)
+        else if (!consumed && !swiping)
         {
             if (side) Fire(Gesture.SideTap);
             else if (pendingUntil != 0)
