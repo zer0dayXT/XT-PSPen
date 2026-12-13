@@ -67,15 +67,23 @@ public partial class MainActivity : Activity
         var scroll = new ScrollView(this) { FillViewport = true };
         scroll.SetBackgroundColor(Ink);
         body = Stack();
-        body.SetPadding(D(48), D(46), D(48), D(58));
+        bool wide = Resources!.Configuration!.ScreenWidthDp >= 1200;
+        int margin = D(wide ? 64 : 24);
+        body.SetPadding(margin, D(46), margin, D(58));
         scroll.AddView(body);
         SetContentView(scroll);
-        Label(body, "PSPen", 36, White, true);
-        Label(body, "STELLARIS    /    PS REMOTE PLAY", 13, Mint, true);
-        var setup = Card(body);
+        Label(body, "S PEN    /    PS REMOTE PLAY", 13, Mint, true);
+        Label(body, "PSPen", 36, White, true).SetPadding(0, 0, 0, D(22));
+        var columns = Stack(wide);
+        var primary = Stack();
+        var secondary = Stack();
+        body.AddView(columns);
+        columns.AddView(primary, wide ? new LinearLayout.LayoutParams(0, -2, 1) { RightMargin = D(20) } : new LinearLayout.LayoutParams(-1, -2));
+        columns.AddView(secondary, wide ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2));
+        var setup = Card(primary);
         Label(setup, "Connections", 22, White, true);
         status = Label(setup, "", 16, Subtle);
-        var row = Stack(true);
+        var row = Stack(Resources.Configuration.ScreenWidthDp >= 570);
         setup.AddView(row);
         ActionButton(row, "Authorize Shizuku", () =>
         {
@@ -84,11 +92,11 @@ public partial class MainActivity : Activity
             else if (!PenService.Authorized) ShizukuClient.RequestPermission(42);
             else Toast.MakeText(this, "Already authorized", ToastLength.Short)!.Show();
         });
-        ActionButton(row, "Accessibility settings", () => StartActivity(new Intent(Android.Provider.Settings.ActionAccessibilitySettings)));
+        ActionButton(row, "Accessibility", () => StartActivity(new Intent(Android.Provider.Settings.ActionAccessibilitySettings)));
         ActionButton(row, "Notifications", () => RequestPermissions([Android.Manifest.Permission.PostNotifications], 1));
-        ActionButton(row, "Open Remote Play", () => Launch(PenService.Remote), true);
-        ProfileCard();
-        var diagnostics = Card(body);
+        ActionButton(setup, "Open Remote Play", () => Launch(PenService.Remote), true);
+        ProfileCard(primary);
+        var diagnostics = Card(secondary);
         Label(diagnostics, "Pen diagnostics", 22, White, true);
         telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
         recognized = Label(diagnostics, "Gesture preview", 16, Mint);
@@ -112,12 +120,12 @@ public partial class MainActivity : Activity
             pad.GetLocationOnScreen(xy);
             downs = moves = ups = cancels = 0;
             probe?.Cancel();
-            probe = new TouchOutput(message => counts.Text = message);
+            var test = probe = new TouchOutput(message => counts.Text = message);
             var point = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
-            probe.Send(new(Phase.Down, point));
+            test.Send(new(Phase.Down, point));
             for (int i = 1; i <= 4; i++)
-                ui.PostDelayed(() => probe?.Send(new(Phase.Move, point += new Vector2(D(12), 0))), i * 120);
-            ui.PostDelayed(() => probe?.Send(new(Phase.Up, point)), 670);
+                ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Move, point += new Vector2(D(12), 0))); }, i * 120);
+            ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Up, point)); }, 670);
         });
         pad.Touch += (_, args) =>
         {
@@ -167,9 +175,9 @@ public partial class MainActivity : Activity
     void Refresh()
     {
         var bridge = PenService.Authorized ? "ready" : PenService.Connected ? "authorization needed" : "start server in Shizuku";
-        var service = PenService.Current == null ? "enable PSPen in Installed apps" : "ready";
+        var service = PenService.Current == null ? "turn PSPen on or restart it in Installed apps" : "ready";
         var notify = CheckSelfPermission(Android.Manifest.Permission.PostNotifications) == Android.Content.PM.Permission.Granted;
-        status.Text = $"Shizuku  ·  {bridge}        Accessibility  ·  {service}        Notifications  ·  {(notify ? "on" : "off")}";
+        status.Text = $"Shizuku  ·  {bridge}\nAccessibility  ·  {service}\nNotifications  ·  {(notify ? "on" : "off")}";
         ui.PostDelayed(Refresh, 1000);
     }
 }

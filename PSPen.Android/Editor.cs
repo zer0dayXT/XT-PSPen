@@ -9,11 +9,12 @@ public partial class MainActivity
     TextView selected = null!, recognized = null!;
     PenReader? preview;
 
-    void ProfileCard()
+    void ProfileCard(LinearLayout parent)
     {
-        var card = Card(body);
+        var card = Card(parent);
         selected = Label(card, "", 21, White, true);
-        Label(card, "In full-screen landscape, show Remote Play’s controls, then tap Calibrate. Use ▶ PSPen to start.", 15, Subtle);
+        Label(card, "Maximize Remote Play in landscape. Show the controller and tap Calibrate. Start with Cross, then tap the left stick’s center and rim. Tap Done and ▶ PSPen.", 15, Subtle);
+        Label(card, "Tap Pause to give the pen back to Remote Play. Use × to hide the toolbar until you switch apps.", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
         ActionButton(row, "Switch profile", () =>

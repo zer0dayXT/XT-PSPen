@@ -36,11 +36,15 @@ public partial class PenService : AccessibilityService
     Calibration map = new();
     Controller? controller;
     View? bar, calibrator;
-    bool mapping, scheduled, radius;
+    bool mapping, scheduled, radius, needsFullscreen, hidden, dockBottom, promptLow, blockedOutput;
+    readonly Rect game = new();
+    string Frame => $"{game.Left},{game.Top},{game.Right},{game.Bottom}";
+    readonly Handler monitor = new(Looper.MainLooper!);
+    Vector2 pendingCenter;
     int index;
     float Density => Resources!.DisplayMetrics!.Density;
     int D(int dp) => (int)(dp * Density);
-    int Rotation => (int)(Display?.Rotation ?? 0);
+    int Rotation => (int)((GetSystemService(DisplayService) as Android.Hardware.Display.DisplayManager)?.GetDisplay(0)?.Rotation ?? 0);
     static readonly Control[] steps = [Control.Cross, Control.LeftStick, Control.Circle, Control.RightStick, Control.Square, Control.Triangle,
         Control.Up, Control.Down, Control.Left, Control.Right, Control.L1, Control.R1, Control.L2, Control.R2, Control.Options, Control.Touchpad];
 
@@ -72,6 +76,13 @@ public partial class PenService : AccessibilityService
     public override void OnAccessibilityEvent(AccessibilityEvent? e) => Schedule();
     public override void OnInterrupt() => Close();
 
+    public override void OnConfigurationChanged(Android.Content.Res.Configuration? newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        Close();
+        Schedule();
+    }
+
     void Schedule()
     {
         if (scheduled || Current != this) return;
@@ -82,16 +93,19 @@ public partial class PenService : AccessibilityService
             if (Current != this) return;
             try
             {
-                if (!RemoteFocused()) { Close(); return; }
+                monitor.RemoveCallbacksAndMessages(null);
+                if (!RemoteFocused()) { hidden = false; Close(); return; }
+                if (hidden) return;
+                monitor.PostDelayed(Schedule, 500);
                 var bounds = wm.MaximumWindowMetrics.Bounds;
-                if (bar == null)
+                if (bar == null && calibrator == null)
                 {
                     map = Storage.LoadMap(this);
-                    if (!map.Matches(bounds.Width(), bounds.Height(), Rotation))
-                        map = new Calibration { Width = bounds.Width(), Height = bounds.Height(), Rotation = Rotation };
+                    if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame))
+                        map = new Calibration { Width = bounds.Width(), Height = bounds.Height(), Rotation = Rotation, WindowFrame = Frame };
                     ShowBar();
                 }
-                else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation)) Close();
+                else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame)) { Close(); Schedule(); }
                 else if (mapping && !Authorized) StopWithMessage("Shizuku disconnected.");
             }
             catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); Close(); }
@@ -104,12 +118,15 @@ public partial class PenService : AccessibilityService
         using var window = Windows?.FirstOrDefault(w => w.IsFocused);
         if (window == null || window.DisplayId != 0) return false;
         using var root = window.GetRoot(0);
-        if (root?.PackageName != Remote) return false;
-        using var frame = new Rect();
-        window.GetBoundsInScreen(frame);
+        if (root?.PackageName != Remote) { needsFullscreen = false; return false; }
+        window.GetBoundsInScreen(game);
         var bounds = wm.MaximumWindowMetrics.Bounds;
-        return bounds.Width() > bounds.Height() && frame.Width() >= bounds.Width() * .95
-            && frame.Height() >= bounds.Height() * .90;
+        bool fits = bounds.Width() > bounds.Height() && game.Width() >= bounds.Width() * .95
+            && game.Height() >= bounds.Height() * .90;
+        if (!fits && !needsFullscreen)
+            Toast.MakeText(this, "PSPen needs full-screen landscape. Maximize PS Remote Play.", ToastLength.Long)!.Show();
+        needsFullscreen = !fits;
+        return fits;
     }
 
     void Capture(bool on)
@@ -122,6 +139,7 @@ public partial class PenService : AccessibilityService
 
     void Close()
     {
+        monitor.RemoveCallbacksAndMessages(null);
         if (mapping) Pause();
         Remove(ref calibrator);
         Remove(ref bar);
@@ -130,7 +148,8 @@ public partial class PenService : AccessibilityService
     void Remove(ref View? v)
     {
         if (v == null) return;
-        if (v.IsAttachedToWindow) wm.RemoveViewImmediate(v);
+        try { wm.RemoveViewImmediate(v); }
+        catch (Java.Lang.IllegalArgumentException) { /* already detached */ }
         v = null;
     }
 
@@ -142,6 +161,7 @@ public partial class PenService : AccessibilityService
         controller?.Release(true);
         controller = null;
         output.Cancel();
+        Notifications?.Cancel(71);
         Capture(false);
     }
 
@@ -159,13 +179,39 @@ public partial class PenService : AccessibilityService
             if (!RemoteFocused()) { Close(); return; }
             if (!Authorized) { StopWithMessage("Authorize PSPen in Shizuku first."); return; }
             if (map.Targets.Count == 0) { StartCalibration(); return; }
-            controller = new Controller(map, output.Send);
+            blockedOutput = false;
+            controller = new Controller(map, SendToGame);
             profile = Storage.LoadProfiles(this).Active;
             reader = new PenReader(profile, Dispatch);
             Capture(true);
             mapping = true;
+            ShowNotification();
         }
         ShowBar();
+    }
+
+    void SendToGame(Touch sample)
+    {
+        if (blockedOutput) return;
+        if (sample.Phase == Phase.Down)
+        {
+            var x = (int)sample.Position.X;
+            var y = (int)sample.Position.Y;
+            int[] xy = new int[2];
+            bar?.GetLocationOnScreen(xy);
+            bool blocked = bar != null && x >= xy[0] && x < xy[0] + bar.Width && y >= xy[1] && y < xy[1] + bar.Height;
+            if (blocked || !game.Contains(x, y) || Frame != map.WindowFrame)
+            {
+                blockedOutput = true;
+                ui.Post(() =>
+                {
+                    if (mapping) Toggle();
+                    Toast.MakeText(this, blocked ? "Move the toolbar with ↕ before starting." : "Check the window size and recalibrate.", ToastLength.Long)!.Show();
+                });
+                return;
+            }
+        }
+        output.Send(sample);
     }
 
     WindowManagerLayoutParams Layout(int width, int height) => new(width, height,
@@ -173,6 +219,7 @@ public partial class PenService : AccessibilityService
         WindowManagerFlags.LayoutInScreen, Format.Translucent)
     {
         Gravity = GravityFlags.Top | GravityFlags.CenterHorizontal,
+        Title = "PSPen controls",
         FitInsetsTypes = 0,
         LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.Always
     };
@@ -180,10 +227,17 @@ public partial class PenService : AccessibilityService
     Button Tool(string name, System.Action action)
     {
         var button = new Button(this) { Text = name, TextSize = 14 };
+        button.SetMinWidth(D(52));
+        button.SetMinimumWidth(D(52));
+        button.SetPadding(D(12), D(4), D(12), D(4));
         button.SetAllCaps(false);
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
-        button.Click += (_, _) => action();
+        button.Click += (_, _) =>
+        {
+            try { action(); }
+            catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); StopWithMessage("Reopen Remote Play to reconnect PSPen."); }
+        };
         return button;
     }
 
@@ -192,10 +246,28 @@ public partial class PenService : AccessibilityService
         Remove(ref bar);
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
-        if (!mapping) row.AddView(Tool("Calibrate", StartCalibration));
+        row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
+        if (!mapping)
+        {
+            row.AddView(Tool("Calibrate", StartCalibration));
+            row.AddView(Tool("×", StopSession));
+        }
+        else
+        {
+            foreach (var key in profile.Shortcuts.Where(k => k != Control.Off))
+            {
+                var button = Tool(key.ToString(), () =>
+                {
+                    if (RemoteFocused()) Dispatch(new(Gesture.Tap, key));
+                    else Close();
+                });
+                if (!map.Ready(key)) button.SetTextColor(Color.ParseColor("#91A1B3"));
+                row.AddView(button);
+            }
+        }
         bar = row;
         var lp = Layout(-2, -2);
-        lp.Y = D(28);
+        lp.Y = dockBottom ? game.Bottom - D(104) : Math.Max(D(42), game.Top + D(8));
         wm.AddView(row, lp);
     }
 
@@ -216,25 +288,30 @@ public partial class PenService : AccessibilityService
         canvas.SetBackgroundColor(Color.Argb(28, 0, 0, 0));
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var prompt = radius ? $"Tap outer edge of {key}" : $"Tap {key} center";
-        row.AddView(Tool($"{index + 1}/{steps.Length}   {prompt}", () => { }));
+        row.AddView(Tool($"{index + 1}/{steps.Length}   {prompt}    ↕", () => { promptLow = !promptLow; ShowCalibration(); }));
         row.AddView(Tool("Skip", () => { index++; radius = false; ShowCalibration(); }));
         row.AddView(Tool("Back", () => { if (!radius) index = Math.Max(0, index - 1); radius = false; ShowCalibration(); }));
         row.AddView(Tool("Done", () => { Remove(ref calibrator); ShowBar(); }));
-        canvas.AddView(row, new FrameLayout.LayoutParams(-2, -2, GravityFlags.Top | GravityFlags.CenterHorizontal) { TopMargin = D(32) });
+        canvas.AddView(row, new FrameLayout.LayoutParams(-2, -2, GravityFlags.Top | GravityFlags.CenterHorizontal)
+            { TopMargin = (int)(map.Height * (promptLow ? .72 : .42)) });
         canvas.Touch += (_, a) =>
         {
             a.Handled = true;
             if (a.Event?.ActionMasked != MotionEventActions.Up) return;
             var point = new Vector2(a.Event.RawX, a.Event.RawY);
+            if (!game.Contains((int)point.X, (int)point.Y)) return;
             if (radius)
             {
-                if (!map.SetRadius(key, point)) { Toast.MakeText(this, "Tap closer to the stick rim.", ToastLength.Short)!.Show(); return; }
+                if (Vector2.Distance(pendingCenter, point) / map.Height is < .01f or > .3f)
+                { Toast.MakeText(this, "Tap the stick rim.", ToastLength.Short)!.Show(); return; }
+                map.Place(key, pendingCenter);
+                map.SetRadius(key, point);
                 radius = false;
             }
             else
             {
+                if (Calibration.IsStick(key)) { pendingCenter = point; radius = true; ShowCalibration(); return; }
                 map.Place(key, point);
-                if (Calibration.IsStick(key)) { map.Radii.Remove(key); radius = true; ShowCalibration(); return; }
             }
             Storage.SaveMap(this, map);
             index++;
@@ -252,6 +329,7 @@ public partial class PenService : AccessibilityService
     {
         if (signal.End) { controller?.Release(signal.Cancel); missing = Control.Off; return; }
         if (!mapping || signal.Control == Control.Off) return;
+        if (signal.Deflection == null && !RemoteFocused()) { Close(); return; }
         if (!map.Ready(signal.Control))
         {
             if (missing != signal.Control)
@@ -282,6 +360,6 @@ public partial class PenService : AccessibilityService
                 }
             }
         }
-        reader?.Read(e, p / Density, new Vector2(map.Width, map.Height) / Density);
+        reader?.Read(e, (p - new Vector2(game.Left, game.Top)) / Density, new Vector2(game.Width(), game.Height()) / Density);
     }
 }

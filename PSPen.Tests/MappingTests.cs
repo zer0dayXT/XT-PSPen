@@ -96,6 +96,43 @@ public class MappingTests
     }
 
     [Fact]
+    public void MovementKeepsDeflectionUntilLift()
+    {
+        pen.Begin(center, 0, false, screen);
+        pen.Move(center + new Vector2(90, 0), 50, false);
+        pen.Advance(2000);
+        Assert.Equal(Vector2.UnitX, Assert.Single(events).Deflection);
+        pen.Finish(center, 2100, false);
+        Assert.True(events.Last().End);
+        Assert.False(events.Last().Cancel);
+    }
+
+    [Fact]
+    public void DragBoundToButtonFiresOnce()
+    {
+        profile.Bindings[Gesture.Drag] = Control.R2;
+        pen.Begin(center, 0, false, screen);
+        pen.Move(center + new Vector2(20, 0), 50, false);
+        pen.Move(center + new Vector2(40, 0), 100, false);
+        pen.Finish(center, 500, false);
+        Assert.Equal(Control.R2, Assert.Single(events).Control);
+    }
+
+    [Fact]
+    public void StickClickUsesTwoPressesAtCalibratedCenter()
+    {
+        var target = new Calibration { Width = 1000, Height = 500 };
+        var trace = new List<Touch>();
+        var output = new Controller(target, trace.Add);
+        output.Press(Control.L3);
+        Assert.Empty(trace);
+        target.Place(Control.LeftStick, center);
+        output.Press(Control.L3);
+        Assert.Equal([Phase.Down, Phase.Up, Phase.Down, Phase.Up], trace.Select(t => t.Phase));
+        Assert.All(trace, t => Assert.Equal(center, t.Position));
+    }
+
+    [Fact]
     public void ProfileRoundTripAndRecovery()
     {
         var bank = new Profiles();
@@ -117,6 +154,7 @@ public class MappingTests
     {
         Calibration map = new() { Width = 1000, Height = 500, Rotation = 1 };
         Assert.False(map.Matches(1000, 500, 3));
+        Assert.False(map.Matches(1000, 500, 1, "0,60,1000,460"));
         map.Place(Control.LeftStick, center);
         Assert.Equal(.2f, map.Targets[Control.LeftStick].X);
         Assert.False(map.SetRadius(Control.LeftStick, center));

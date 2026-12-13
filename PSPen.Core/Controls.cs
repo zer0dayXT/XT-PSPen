@@ -18,11 +18,12 @@ public sealed class Calibration
     public int Width { get; set; }
     public int Height { get; set; }
     public int Rotation { get; set; }
+    public string WindowFrame { get; set; } = "";
     public Dictionary<Control, PointF> Targets { get; set; } = [];
     public Dictionary<Control, float> Radii { get; set; } = [];
 
-    public bool Matches(int width, int height, int rotation)
-        => Width == width && Height == height && Rotation == rotation && width > height && height > 0;
+    public bool Matches(int width, int height, int rotation, string frame = "")
+        => Width == width && Height == height && Rotation == rotation && WindowFrame == frame && width > height && height > 0;
 
     public static bool IsStick(Control key) => key is Control.LeftStick or Control.RightStick;
     public static Control Center(Control key) => key switch
