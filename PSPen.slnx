@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PSPen.Android/PSPen.Android.csproj" />
+  <Project Path="PSPen.Core/PSPen.Core.csproj" />
+</Solution>
