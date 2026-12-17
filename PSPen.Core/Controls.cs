@@ -35,6 +35,24 @@ public sealed class Calibration
     };
     public bool Ready(Control key) => Targets.ContainsKey(Center(key)) && (!IsStick(key) || Radii.ContainsKey(key));
 
+    public Calibration Copy() => new()
+    {
+        Width = Width, Height = Height, Rotation = Rotation, WindowFrame = WindowFrame,
+        Targets = new(Targets), Radii = new(Radii)
+    };
+
+    public bool Overlaps(Control key, Vector2 p) =>
+        Targets.Keys.Any(other => other != key && Vector2.Distance(Position(other), p) < Height * .02f);
+
+    // Repeated taps on a window control can place several targets almost
+    // on top of each other. Include nearby misses only in a suggested repair.
+    public Control[] SuspectTargets()
+    {
+        var cluster = Targets.Keys.Where(k => Overlaps(k, Position(k))).ToArray();
+        return Targets.Keys.Where(k => cluster.Contains(k) || (cluster.Length >= 4 &&
+            cluster.Any(other => Vector2.Distance(Position(k), Position(other)) < Height * .1f))).ToArray();
+    }
+
     public void Place(Control key, Vector2 position) => Targets[key] = new(position.X / Width, position.Y / Height);
     public Vector2 Position(Control key) => Targets[Center(key)].Vector() * new Vector2(Width, Height);
     public bool SetRadius(Control key, Vector2 edge)

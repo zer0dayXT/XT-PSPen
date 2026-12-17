@@ -133,6 +133,43 @@ public class MappingTests
     }
 
     [Fact]
+    public void RepairIncludesNearbyMissesAndPreservesOtherTargetsUntilSaved()
+    {
+        var saved = new Calibration { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "full" };
+        saved.Place(Control.LeftStick, new(2820, 104));
+        saved.SetRadius(Control.LeftStick, new(2900, 104));
+        saved.Place(Control.RightStick, new(2835, 101));
+        saved.Place(Control.Square, new(2833, 102));
+        saved.Place(Control.Triangle, new(2834, 107));
+        saved.Place(Control.Up, new(2832, 109));
+        saved.Place(Control.Down, new(2825, 108));
+        saved.Place(Control.Left, new(2829, 108));
+        saved.Place(Control.Right, new(2826, 107));
+        saved.Place(Control.Cross, new(2722, 219));
+        saved.Place(Control.Circle, new(2805, 171));
+        saved.Place(Control.L1, new(315, 727));
+        saved.Place(Control.R1, new(2679, 736));
+        saved.Place(Control.L2, new(133, 631));
+        saved.Place(Control.R2, new(2824, 626));
+        saved.Place(Control.Options, new(1632, 1707));
+        saved.Place(Control.Touchpad, new(1476, 384));
+
+        var draft = saved.Copy();
+        Assert.True(draft.Matches(2960, 1848, 1, "full"));
+        Assert.True(draft.Overlaps(Control.Cross, new(2830, 100)));
+        var bad = draft.SuspectTargets();
+        Assert.Equal(10, bad.Length);
+        Assert.Contains(Control.Cross, bad);
+        Assert.Contains(Control.Circle, bad);
+        for (int i = 0; i < bad.Length; i++) draft.Place(bad[i], new(200 + i * 230, 1200));
+        draft.SetRadius(Control.LeftStick, new(320, 1200));
+        Assert.Empty(draft.SuspectTargets());
+        Assert.Equal(10, saved.SuspectTargets().Length);
+        Assert.NotEqual(saved.Radii[Control.LeftStick], draft.Radii[Control.LeftStick]);
+        Assert.Equal(saved.Position(Control.Options), draft.Position(Control.Options));
+    }
+
+    [Fact]
     public void ProfileRoundTripAndRecovery()
     {
         var bank = new Profiles();

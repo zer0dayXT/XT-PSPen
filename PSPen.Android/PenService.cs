@@ -251,6 +251,9 @@ public partial class PenService : AccessibilityService
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
+            var suspects = map.SuspectTargets();
+            if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
+                BeginCalibration(steps.Where(suspects.Contains).ToArray())));
             row.AddView(Tool("Calibrate", StartCalibration));
             if (map.Targets.Count != 0) row.AddView(Tool("Check layout", CheckLayout));
             row.AddView(Tool("×", StopSession));
@@ -278,8 +281,15 @@ public partial class PenService : AccessibilityService
         wm.AddView(row, lp);
     }
 
-    void StartCalibration()
+    Calibration draft = new();
+    Control[] prompts = [];
+
+    void StartCalibration() => BeginCalibration(steps);
+
+    void BeginCalibration(Control[] targets)
     {
+        draft = map.Copy();
+        prompts = targets;
         index = 0;
         radius = false;
         ShowCalibration();
@@ -289,38 +299,52 @@ public partial class PenService : AccessibilityService
     {
         Remove(ref bar);
         Remove(ref calibrator);
-        if (index >= steps.Length) { ShowBar(); return; }
-        var key = steps[index];
+        var complete = index >= prompts.Length;
+        var key = complete ? Control.Off : prompts[index];
         var canvas = new FrameLayout(this);
         canvas.SetBackgroundColor(Color.Argb(28, 0, 0, 0));
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var prompt = radius ? $"Tap outer edge of {key}" : $"Tap {key} center";
-        row.AddView(Tool($"{index + 1}/{steps.Length}   {prompt}    ↕", () => { promptLow = !promptLow; ShowCalibration(); }));
-        row.AddView(Tool("Skip", () => { index++; radius = false; ShowCalibration(); }));
+        var title = complete ? "Review targets" : $"{index + 1}/{prompts.Length}   {prompt}";
+        if (complete) canvas.AddView(new TargetsView(this, draft, Density), new FrameLayout.LayoutParams(-1, -1));
+        row.AddView(Tool($"{title}    ↕", () => { promptLow = !promptLow; ShowCalibration(); }));
+        if (!complete) row.AddView(Tool("Skip", () => { index++; radius = false; ShowCalibration(); }));
         row.AddView(Tool("Back", () => { if (!radius) index = Math.Max(0, index - 1); radius = false; ShowCalibration(); }));
-        row.AddView(Tool("Done", () => { Remove(ref calibrator); ShowBar(); }));
+        row.AddView(Tool("Cancel", () => { Remove(ref calibrator); ShowBar(); }));
+        row.AddView(Tool("Save", () =>
+        {
+            if (draft.Targets.Count == 0) return;
+            Storage.SaveMap(this, draft);
+            map = draft;
+            Remove(ref calibrator);
+            ShowBar();
+        }));
         canvas.AddView(row, new FrameLayout.LayoutParams(-2, -2, GravityFlags.Top | GravityFlags.CenterHorizontal)
             { TopMargin = (int)(map.Height * (promptLow ? .72 : .42)) });
         canvas.Touch += (_, a) =>
         {
             a.Handled = true;
-            if (a.Event?.ActionMasked != MotionEventActions.Up) return;
+            if (complete || a.Event?.ActionMasked != MotionEventActions.Up) return;
             var point = new Vector2(a.Event.RawX, a.Event.RawY);
             if (!game.Contains((int)point.X, (int)point.Y)) return;
             if (radius)
             {
                 if (Vector2.Distance(pendingCenter, point) / map.Height is < .01f or > .3f)
                 { Toast.MakeText(this, "Tap the stick rim.", ToastLength.Short)!.Show(); return; }
-                map.Place(key, pendingCenter);
-                map.SetRadius(key, point);
+                draft.Place(key, pendingCenter);
+                draft.SetRadius(key, point);
                 radius = false;
             }
             else
             {
+                if (draft.Overlaps(key, point))
+                {
+                    Toast.MakeText(this, "Overlaps another target. Tap the button center again.", ToastLength.Short)!.Show();
+                    return;
+                }
                 if (Calibration.IsStick(key)) { pendingCenter = point; radius = true; ShowCalibration(); return; }
-                map.Place(key, point);
+                draft.Place(key, point);
             }
-            Storage.SaveMap(this, map);
             index++;
             ShowCalibration();
         };
@@ -347,8 +371,6 @@ public partial class PenService : AccessibilityService
         if (signal.Deflection is { } v) controller?.Drag(signal.Control, v);
         else
         {
-            var target = map.Position(signal.Control);
-            Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control} at {(int)target.X},{(int)target.Y}");
             controller?.Press(signal.Control);
         }
     }
