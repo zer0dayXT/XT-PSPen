@@ -103,6 +103,11 @@ public partial class PenService : AccessibilityService
                     map = Storage.LoadMap(this);
                     if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame))
                         map = new Calibration { Width = bounds.Width(), Height = bounds.Height(), Rotation = Rotation, WindowFrame = Frame };
+                    if (map.Targets.Count == 0 && Storage.Preset(this, map) is { } preset)
+                    {
+                        map = preset;
+                        if (Storage.LoadMap(this).Targets.Count == 0) Storage.SaveMap(this, map);
+                    }
                     ShowBar();
                 }
                 else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame)) { Close(); Schedule(); }
@@ -251,6 +256,12 @@ public partial class PenService : AccessibilityService
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
+            var sensitivity = Tool($"Stick {Storage.LoadProfiles(this).Active.Sensitivity}%", () => { });
+            sensitivity.Clickable = false;
+            void Adjust(int change) => sensitivity.Text = $"Stick {Storage.ChangeSensitivity(this, change)}%";
+            row.AddView(Tool("−", () => Adjust(-5)));
+            row.AddView(sensitivity);
+            row.AddView(Tool("+", () => Adjust(5)));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));

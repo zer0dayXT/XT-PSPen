@@ -167,6 +167,65 @@ public class MappingTests
         Assert.Equal(10, saved.SuspectTargets().Length);
         Assert.NotEqual(saved.Radii[Control.LeftStick], draft.Radii[Control.LeftStick]);
         Assert.Equal(saved.Position(Control.Options), draft.Position(Control.Options));
+
+        saved.WindowFrame = "0,0,2960,1848";
+        var repaired = TabletLayout.Repair(saved, 1.75f)!;
+        Assert.Empty(repaired.SuspectTargets());
+        Assert.Equal(16, repaired.Targets.Count);
+        Assert.Equal(10, saved.SuspectTargets().Length);
+        foreach (var k in saved.Targets.Keys.Except(bad)) Assert.Equal(saved.Position(k), repaired.Position(k));
+        Assert.InRange(repaired.Position(Control.Cross).X, 2661, 2856);
+        Assert.InRange(repaired.Position(Control.Cross).Y, 1049, 1244);
+        Assert.Null(TabletLayout.Repair(repaired, 1.75f));
+    }
+
+    [Fact]
+    public void TabletPresetRequiresTheMeasuredDisplayAndFullScreen()
+    {
+        var empty = new Calibration { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" };
+        Assert.Null(TabletLayout.Repair(empty, 2));
+        var map = TabletLayout.Repair(empty, 1.75f)!;
+        Assert.All(Enum.GetValues<Control>().Except([Control.Off]), k => Assert.True(map.Ready(k)));
+        foreach (var key in new[] { Control.LeftStick, Control.RightStick })
+        {
+            Assert.Equal(157.5f, map.Radii[key] * map.Height, 2);
+            Assert.InRange(map.Position(key).Y, 758, 1757);
+        }
+        empty.WindowFrame = "31,61,1503,1750";
+        Assert.Null(TabletLayout.Repair(empty, 1.75f));
+        empty.WindowFrame = "0,0,2960,1848";
+        empty.Rotation = 0;
+        Assert.Null(TabletLayout.Repair(empty, 1.75f));
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(75)]
+    [InlineData(100)]
+    [InlineData(150)]
+    [InlineData(250)]
+    public void SensitivityChangesStickTravelButKeepsButtonPositions(int percent)
+    {
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        var bank = new Profiles();
+        bank.AddAssignments();
+        bank.Active.Travel = 75;
+        bank.Active.Sensitivity = percent;
+        var active = Profiles.Decode(bank.Encode()).Active;
+        var touches = new List<Touch>();
+        var controller = new Controller(map, touches.Add);
+        foreach (var stick in new[] { Control.LeftStick, Control.RightStick })
+        {
+            controller.Drag(stick, active.Analog(new(36, 0)));
+            controller.Release();
+            Assert.Equal(157.5f * .4f * percent / 100, touches[1].Position.X - touches[0].Position.X, 2);
+            Assert.Equal(touches[0].Position, touches[^1].Position);
+            touches.Clear();
+        }
+        controller.Press(active.Bindings[Gesture.Tap]);
+        Assert.Equal(new Vector2(2759, 1147), touches[0].Position);
+        Assert.Equal(touches[0].Position, touches[1].Position);
     }
 
     [Fact]

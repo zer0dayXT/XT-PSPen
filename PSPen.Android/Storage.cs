@@ -25,8 +25,38 @@ internal static class Storage
         .PutString(ProfileKey, profiles.Encode())!.Apply();
     internal static Calibration LoadMap(Context context)
     {
-        try { return JsonSerializer.Deserialize(Prefs(context).GetString("map", "{}")!, AppJson.Default.Calibration) ?? new(); }
+        var prefs = Prefs(context);
+        var raw = prefs.GetString("map", "{}")!;
+        Calibration saved;
+        try { saved = JsonSerializer.Deserialize(raw, AppJson.Default.Calibration) ?? new(); }
         catch (JsonException) { return new(); }
+        if (prefs.Contains("map.beforeTabletRepair") || saved.Targets.Count == 0 ||
+            saved.SuspectTargets().Length == 0 || Preset(context, saved) is not { } repaired) return saved;
+
+        prefs.Edit()!.PutString("map.beforeTabletRepair", raw)!
+            .PutString("map", JsonSerializer.Serialize(repaired, AppJson.Default.Calibration))!.Apply();
+        Android.Util.Log.Info("PSPen", $"Repaired {saved.SuspectTargets().Length} targets using SM-X930 layout");
+        return repaired;
+    }
+
+    internal static Calibration? Preset(Context context, Calibration map)
+    {
+        if (Build.Model != "SM-X930") return null;
+        try
+        {
+            var version = context.PackageManager!.GetPackageInfo(PenService.Remote,
+                Android.Content.PM.PackageManager.PackageInfoFlags.Of((Android.Content.PM.PackageInfoFlagsLong)0))?.VersionName;
+            return version == "9.5.0" ? TabletLayout.Repair(map, context.Resources!.DisplayMetrics!.Density) : null;
+        }
+        catch (Android.Content.PM.PackageManager.NameNotFoundException) { return null; }
+    }
+
+    internal static int ChangeSensitivity(Context context, int change)
+    {
+        var bank = LoadProfiles(context);
+        bank.Active.Sensitivity = Math.Clamp(bank.Active.Sensitivity + change, 25, 250);
+        SaveProfiles(context, bank);
+        return bank.Active.Sensitivity;
     }
     internal static void SaveMap(Context context, Calibration map) => Prefs(context).Edit()!
         .PutString("map", JsonSerializer.Serialize(map, AppJson.Default.Calibration))!.Apply();
