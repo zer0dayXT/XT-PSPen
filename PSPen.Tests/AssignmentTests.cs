@@ -94,10 +94,11 @@ public class AssignmentTests
     }
 
     [Fact]
-    public void HoverSpeedDependsOnSensitivityAndDirectionOnly()
+    public void HoverSpeedDependsOnMapSpeedAndDirectionOnly()
     {
         var profile = Profile.Assignments();
-        profile.Sensitivity = 75;
+        profile.MapSpeed = 75;
+        profile.Sensitivity = 25;
         profile.Travel = 75;
         profile.InvertX = true;
         var reader = new AssignmentGestures(profile, events.Add);
@@ -118,6 +119,78 @@ public class AssignmentTests
         Assert.Equal(new Vector2(.75f, 0), events[^1].Deflection);
         reader.Leave();
         Assert.True(events[^1].End);
+    }
+
+    [Fact]
+    public void FineMapSpeedStepsAreBoundedAndDoNotChangeDragSensitivity()
+    {
+        var profile = Profile.Assignments();
+        profile.Sensitivity = 25;
+        profile.MapSpeed = 26;
+        for (int i = 25; i >= 1; i--)
+        {
+            profile.AdjustSpeed(false);
+            Assert.Equal(i, profile.MapSpeed);
+        }
+        profile.AdjustSpeed(false);
+        Assert.Equal(1, profile.MapSpeed);
+        for (int i = 2; i <= 25; i++)
+        {
+            profile.AdjustSpeed(true);
+            Assert.Equal(i, profile.MapSpeed);
+        }
+        profile.AdjustSpeed(true);
+        Assert.Equal(30, profile.MapSpeed);
+        for (int i = 0; i < 20; i++) profile.AdjustSpeed(true);
+        Assert.Equal(100, profile.MapSpeed);
+        Assert.Equal(25, profile.Sensitivity);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(24)]
+    public void SlowHoverSurvivesSavingAndProducesRealPixelMovement(int speed)
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.Sensitivity = 25;
+        profiles.Active.MapSpeed = speed;
+        var saved = Profiles.Decode(profiles.Encode()).Active;
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        var reader = new AssignmentGestures(saved, events.Add);
+        reader.Hover(p, 0, false);
+        reader.Hover(p + new Vector2(12, 0), 1500, false);
+        reader.Hover(p + new Vector2(200, 200), 1550, false);
+        Assert.Equal(2, events.Count);
+        foreach (var e in events)
+        {
+            var delta = e.Deflection!.Value;
+            Assert.Equal(speed / 100f, delta.Length(), 5);
+            var touch = map.Deflect(e.Control, delta);
+            var center = map.Position(e.Control);
+            Assert.NotEqual(((int)center.X, (int)center.Y), ((int)touch.X, (int)touch.Y));
+        }
+        Assert.Equal(.25f, saved.Analog(new(90, 0)).X);
+        Assert.Equal(1500, saved.HoverDelayMs);
+    }
+
+    [Theory]
+    [InlineData(25, 25)]
+    [InlineData(75, 75)]
+    [InlineData(150, 100)]
+    public void ExistingProfilesInheritTheFormerHoverSpeedOnce(int sensitivity, int expected)
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.Sensitivity = sensitivity;
+        string old = profiles.Encode().Replace("\"MapSpeed\":100,", "");
+        var migrated = Profiles.Decode(old);
+        Assert.Equal(expected, migrated.Active.MapSpeed);
+        migrated.Active.Sensitivity = 80;
+        Assert.Equal(expected, Profiles.Decode(migrated.Encode()).Active.MapSpeed);
     }
 
     [Fact]
@@ -245,6 +318,7 @@ public class AssignmentTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         profiles.Active.Sensitivity = 75;
+        profiles.Active.MapSpeed = 75;
         profiles.Active.DeadZone = 10;
         profiles.Active.Travel = 75;
         var saved = Profiles.Decode(profiles.Encode()).Active;

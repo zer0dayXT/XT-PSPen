@@ -14,7 +14,7 @@ public partial class MainActivity
         var card = Card(parent);
         selected = Label(card, "", 21, White, true);
         instructions = Label(card, "", 16, Mint);
-        Label(card, "Maximize Remote Play in landscape with the controller visible. Tap ▶ PSPen and use gestures anywhere outside the toolbar. Pause and tap − or + to adjust stick sensitivity.", 15, Subtle);
+        Label(card, "Maximize Remote Play in landscape with the controller visible. Tap ▶ PSPen and use gestures anywhere outside the toolbar. Pause and tap − or + to adjust map movement.", 15, Subtle);
         Label(card, "Pause returns the pen to Remote Play. Use Check layout to compare saved targets with the visible controls. Use × to hide the toolbar until you switch apps.", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
@@ -36,7 +36,8 @@ public partial class MainActivity
         var profiles = Storage.LoadProfiles(this);
         var map = Storage.LoadMap(this);
         int suspects = map.SuspectTargets().Length;
-        selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    Stick " + profiles.Active.Sensitivity + "%" +
+        var speed = profiles.Active.UseAssignments ? $"Map {profiles.Active.MapSpeed}%" : $"Stick {profiles.Active.Sensitivity}%";
+        selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    " + speed +
             (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in Remote Play." : "");
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s, then move to pan at a constant speed. The ring marks the center. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
@@ -131,7 +132,7 @@ public partial class MainActivity
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Sensitivity sets a fixed hover speed up to 100%. Full travel and sensitivity above 100% affect button drags only."
+            ? "Map speed controls hover panning. If the camera stops moving at a low setting, raise it one point at a time. Drag sensitivity and full travel affect button drags only."
             : "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update, Func<int, string>? display = null)
         {
@@ -142,9 +143,12 @@ public partial class MainActivity
             form.AddView(slider, new LinearLayout.LayoutParams(-1, D(48)));
         }
         if (p.UseAssignments)
+        {
+            Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
-        Slider("Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
+        }
+        Slider(p.UseAssignments ? "Drag sensitivity (%)" : "Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
         Slider("Dead zone (dp)", 0, 32, p.DeadZone, v => p.DeadZone = v);
         Slider("Full travel (dp)", 40, 240, p.Travel, v => p.Travel = v);
         var x = new CheckBox(this) { Text = "Invert horizontal axis", Checked = p.InvertX };

@@ -24,6 +24,19 @@ public sealed class Profile
     public Control[] Shortcuts { get; set; } = [Control.L1, Control.R1, Control.L2, Control.R2,
         Control.L3, Control.R3, Control.Options, Control.Touchpad];
     public int Sensitivity { get; set; } = 100;
+    public int MapSpeed { get; set; }
+
+    public void AdjustSpeed(bool increase)
+    {
+        if (!UseAssignments)
+        {
+            Sensitivity = Math.Clamp(Sensitivity + (increase ? 5 : -5), 25, 250);
+            return;
+        }
+        // Stop at the boundary when coming down from the coarse range.
+        if (increase) MapSpeed = Math.Min(100, MapSpeed + (MapSpeed < 25 ? 1 : 5));
+        else MapSpeed = MapSpeed <= 25 ? Math.Max(1, MapSpeed - 1) : Math.Max(25, MapSpeed - 5);
+    }
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
@@ -36,6 +49,7 @@ public sealed class Profile
     public static Profile Assignments() => new()
     {
         UseAssignments = true,
+        MapSpeed = 100,
         Bindings = new()
         {
             [Gesture.Tap] = Control.Cross, [Gesture.DoubleTap] = Control.Circle,
@@ -55,8 +69,8 @@ public sealed class Profile
     {
         float length = dp.Length();
         if (length <= DeadZone) return Vector2.Zero;
-        float travel = constantSpeed ? 1f : (length - DeadZone) / Math.Max(1, Travel - DeadZone);
-        float gain = Math.Clamp(travel * Sensitivity / 100f, 0, 1);
+        float gain = constantSpeed ? MapSpeed / 100f :
+            Math.Clamp((length - DeadZone) * Sensitivity / (100f * Math.Max(1, Travel - DeadZone)), 0, 1);
         return new Vector2(InvertX ? -dp.X : dp.X, InvertY ? -dp.Y : dp.Y) * (gain / length);
     }
 }
@@ -85,6 +99,10 @@ public sealed class Profiles
             if (result?.Items?.ContainsKey(result.Selected ?? "") != true ||
                 result.Items.Values.Any(p => p?.Shortcuts?.Length != 8 || p.Bindings == null ||
                     !p.Inputs.All(p.Bindings.ContainsKey))) return new();
+            // Until v0.9 the same setting controlled both sticks. Zero was never
+            // a valid speed, so a missing field can inherit the old setting once.
+            foreach (var profile in result.Items.Values.Where(p => p.UseAssignments))
+                profile.MapSpeed = Math.Clamp(profile.MapSpeed == 0 ? profile.Sensitivity : profile.MapSpeed, 1, 100);
             return result;
         }
         catch (JsonException) { return new(); }

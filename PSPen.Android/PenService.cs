@@ -190,7 +190,7 @@ public partial class PenService : AccessibilityService
             profile = Storage.LoadProfiles(this).Active;
             reader = new PenReader(profile, Dispatch);
             Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
-                $"tap={profile.Bindings[Gesture.Tap]}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
+                $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
             if (reader.HasHover)
@@ -269,12 +269,13 @@ public partial class PenService : AccessibilityService
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
-            var sensitivity = Tool($"Stick {Storage.LoadProfiles(this).Active.Sensitivity}%", () => { });
+            static string SpeedLabel(Profile p) => p.UseAssignments ? $"Map {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
+            var sensitivity = Tool(SpeedLabel(Storage.LoadProfiles(this).Active), () => { });
             sensitivity.Clickable = false;
-            void Adjust(int change) => sensitivity.Text = $"Stick {Storage.ChangeSensitivity(this, change)}%";
-            row.AddView(Tool("−", () => Adjust(-5)));
+            void Adjust(bool increase) => sensitivity.Text = SpeedLabel(Storage.AdjustSpeed(this, increase));
+            row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
-            row.AddView(Tool("+", () => Adjust(5)));
+            row.AddView(Tool("+", () => Adjust(true)));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));

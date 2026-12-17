@@ -51,12 +51,12 @@ internal static class Storage
         catch (Android.Content.PM.PackageManager.NameNotFoundException) { return null; }
     }
 
-    internal static int ChangeSensitivity(Context context, int change)
+    internal static Profile AdjustSpeed(Context context, bool increase)
     {
         var bank = LoadProfiles(context);
-        bank.Active.Sensitivity = Math.Clamp(bank.Active.Sensitivity + change, 25, 250);
+        bank.Active.AdjustSpeed(increase);
         SaveProfiles(context, bank);
-        return bank.Active.Sensitivity;
+        return bank.Active;
     }
     internal static void SaveMap(Context context, Calibration map) => Prefs(context).Edit()!
         .PutString("map", JsonSerializer.Serialize(map, AppJson.Default.Calibration))!.Apply();
