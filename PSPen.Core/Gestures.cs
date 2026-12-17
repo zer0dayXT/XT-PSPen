@@ -4,7 +4,12 @@ using System.Text.Json.Serialization;
 
 namespace PSPen.Core;
 
-public enum Gesture { Tap, Hold, DoubleTap, SideTap, Drag, SideDrag, SwipeUp, SwipeDown, SwipeLeft, SwipeRight }
+public enum Gesture
+{
+    Tap, Hold, DoubleTap, SideTap, Drag, SideDrag, SwipeUp, SwipeDown, SwipeLeft, SwipeRight,
+    TripleTap, SideDoubleTap, Clockwise, Counterclockwise, SideClockwise, SideSwipeUp, SideSwipeDown,
+    SideSwipeLeft, SideSwipeRight, Hover
+}
 
 public sealed class Profile
 {
@@ -23,6 +28,27 @@ public sealed class Profile
     public int Travel { get; set; } = 90;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
+    public bool UseAssignments { get; set; }
+    [JsonIgnore] public IEnumerable<Gesture> Inputs => Enum.GetValues<Gesture>()
+        .Where(g => UseAssignments ? g != Gesture.Drag : g <= Gesture.SwipeRight);
+
+    public static Profile Assignments() => new()
+    {
+        UseAssignments = true,
+        Bindings = new()
+        {
+            [Gesture.Tap] = Control.Cross, [Gesture.DoubleTap] = Control.Circle,
+            [Gesture.Hold] = Control.Square, [Gesture.TripleTap] = Control.Options,
+            [Gesture.Counterclockwise] = Control.Triangle, [Gesture.Clockwise] = Control.HoldTriangle,
+            [Gesture.SideSwipeLeft] = Control.L1, [Gesture.SideSwipeRight] = Control.R1,
+            [Gesture.SideSwipeDown] = Control.L2, [Gesture.SideSwipeUp] = Control.R2,
+            [Gesture.SideTap] = Control.L3, [Gesture.SideDoubleTap] = Control.R3,
+            [Gesture.Hover] = Control.LeftStick, [Gesture.SideDrag] = Control.RightStick,
+            [Gesture.SwipeUp] = Control.Up, [Gesture.SwipeDown] = Control.Down,
+            [Gesture.SwipeLeft] = Control.Left, [Gesture.SwipeRight] = Control.Right,
+            [Gesture.SideClockwise] = Control.Touchpad
+        }
+    };
 
     public Vector2 Analog(Vector2 dp)
     {
@@ -38,6 +64,15 @@ public sealed class Profiles
     public string Selected { get; set; } = "Stellaris";
     public Dictionary<string, Profile> Items { get; set; } = new() { ["Stellaris"] = new() };
     [JsonIgnore] public Profile Active => Items[Selected];
+    public void AddAssignments()
+    {
+        const string name = "Stellaris · S Pen 19";
+        if (Items.Values.Any(p => p.UseAssignments)) return;
+        var key = name;
+        for (int i = 2; Items.ContainsKey(key); i++) key = $"{name} ({i})";
+        Items.Add(key, Profile.Assignments());
+        Selected = key;
+    }
     public string Encode() => JsonSerializer.Serialize(this, ProfileJson.Default.Profiles);
     public static Profiles Decode(string? data)
     {
@@ -47,7 +82,7 @@ public sealed class Profiles
             var result = JsonSerializer.Deserialize(data, ProfileJson.Default.Profiles);
             if (result?.Items?.ContainsKey(result.Selected ?? "") != true ||
                 result.Items.Values.Any(p => p?.Shortcuts?.Length != 8 || p.Bindings == null ||
-                    !Enum.GetValues<Gesture>().All(p.Bindings.ContainsKey))) return new();
+                    !p.Inputs.All(p.Bindings.ContainsKey))) return new();
             return result;
         }
         catch (JsonException) { return new(); }
@@ -60,7 +95,19 @@ internal partial class ProfileJson : JsonSerializerContext { }
 public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false, bool Cancel = false);
 
 // Positions and edge distances are in dp, times use Android's monotonic clock.
-public sealed class Gestures(Profile profile, Action<Signal> emit)
+public interface IPenGestures
+{
+    bool NeedsTimer { get; }
+    void Advance(long now);
+    void Begin(Vector2 p, long now, bool button, Vector2 size);
+    void Move(Vector2 p, long now, bool button);
+    void Finish(Vector2 p, long now, bool button);
+    void Hover(Vector2 p, long now, bool button) { }
+    void Leave() { }
+    void Cancel();
+}
+
+public sealed class Gestures(Profile profile, Action<Signal> emit) : IPenGestures
 {
     const int HoldMs = 460, DoubleMs = 240;
     bool down, side, edge, consumed;

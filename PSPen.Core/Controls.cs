@@ -5,7 +5,7 @@ namespace PSPen.Core;
 public enum Control
 {
     Off, Cross, Circle, Square, Triangle, LeftStick, RightStick, Up, Down, Left, Right,
-    L1, R1, L2, R2, L3, R3, Options, Touchpad
+    L1, R1, L2, R2, L3, R3, Options, Touchpad, HoldTriangle
 }
 
 public readonly record struct PointF(float X, float Y)
@@ -30,6 +30,7 @@ public sealed class Calibration
     {
         Control.L3 => Control.LeftStick,
         Control.R3 => Control.RightStick,
+        Control.HoldTriangle => Control.Triangle,
         _ => key
     };
     public bool Ready(Control key) => Targets.ContainsKey(Center(key)) && (!IsStick(key) || Radii.ContainsKey(key));
@@ -54,6 +55,7 @@ public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
+    public const int SpeedMs = 950;
     Control held;
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
@@ -63,7 +65,7 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         if (held != Control.Off || !map.Ready(key) || Calibration.IsStick(key)) return;
         var point = map.Position(key);
         Emit(Phase.Down, point);
-        Emit(Phase.Up, point, 55);
+        Emit(Phase.Up, point, key == Control.HoldTriangle ? SpeedMs : 55);
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {
             Emit(Phase.Down, point, 60);

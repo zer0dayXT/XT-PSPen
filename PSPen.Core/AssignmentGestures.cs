@@ -1,0 +1,215 @@
+using System.Numerics;
+
+namespace PSPen.Core;
+
+// All points are in display dp. Android screen Y increases downwards.
+public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : IPenGestures
+{
+    const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
+    const int Slop = 10, SwipeDistance = 26;
+    readonly List<Vector2> path = [];
+    bool down, side, consumed, moved, dragging, tapSide;
+    long began, tapDeadline, hoverAfter;
+    int taps;
+    float length;
+    Vector2 lastTap;
+    Vector2? anchor;
+    Vector2 hoverPoint;
+    long hoverStart, hoverMoved;
+    bool hovering;
+
+    public bool NeedsTimer => (!down && taps > 0) || anchor != null ||
+        (down && !consumed && !dragging && (side ? moved : !moved));
+
+    void Fire(Gesture g, long now)
+    {
+        var key = profile.Bindings[g];
+        if (key == Control.Off) return;
+        hoverAfter = Math.Max(hoverAfter, now + (key == Control.HoldTriangle ? Controller.SpeedMs + 100 : 240));
+        emit(new(g, key));
+    }
+
+    void Flush(long now)
+    {
+        if (taps == 0) return;
+        var g = tapSide ? (taps == 1 ? Gesture.SideTap : Gesture.SideDoubleTap) :
+            taps switch { 1 => Gesture.Tap, 2 => Gesture.DoubleTap, _ => Gesture.TripleTap };
+        taps = 0;
+        Fire(g, now);
+    }
+
+    public void Begin(Vector2 p, long now, bool button, Vector2 size)
+    {
+        if (down) Cancel();
+        Leave();
+        if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
+        down = true;
+        began = now;
+        side = button;
+        consumed = moved = dragging = false;
+        length = 0;
+        path.Clear();
+        path.Add(p);
+    }
+
+    void Sample(Vector2 p, long now, bool button)
+    {
+        side |= button;
+        float step = Vector2.Distance(path[^1], p);
+        if (step < 2) return;
+        length += step;
+        path.Add(p);
+        if (!moved && Vector2.Distance(path[0], p) >= Slop)
+        {
+            moved = true;
+            Flush(now);
+        }
+    }
+
+    public void Move(Vector2 p, long now, bool button)
+    {
+        if (!down || consumed) return;
+        if (dragging) { Stick(Gesture.SideDrag, p - path[0]); return; }
+        Sample(p, now, button);
+        Advance(now);
+    }
+
+    public void Advance(long now)
+    {
+        if (anchor != null && now - hoverMoved >= HoverIdle) Leave();
+        if (!down) { if (now >= tapDeadline) Flush(now); return; }
+        if (consumed || dragging) return;
+        if (!side && !moved && now - began >= HoldMs)
+        {
+            Flush(now);
+            consumed = true;
+            Fire(Gesture.Hold, now);
+        }
+        // Reserve quick strokes for shoulder buttons. Curved strokes need to
+        // close before they can be classified, so don't start a stick on arcs.
+        if (side && moved && now - began >= FlickMs && Straight(.98f))
+        {
+            if (Calibration.IsStick(profile.Bindings[Gesture.SideDrag]))
+            {
+                dragging = true;
+                Stick(Gesture.SideDrag, path[^1] - path[0]);
+            }
+            else
+            {
+                consumed = true;
+                Fire(Gesture.SideDrag, now);
+            }
+        }
+    }
+
+    bool Straight(float ratio) => Vector2.Distance(path[0], path[^1]) >= length * ratio;
+    void Stick(Gesture g, Vector2 delta) => emit(new(g, profile.Bindings[g], profile.Analog(delta)));
+
+    public void Finish(Vector2 p, long now, bool button)
+    {
+        if (!down) return;
+        if (!consumed && !dragging) Sample(p, now, button);
+        down = false;
+        hoverAfter = Math.Max(hoverAfter, now + TapGap);
+        if (consumed) return;
+        if (dragging)
+        {
+            dragging = false;
+            emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true));
+            return;
+        }
+        if (!moved)
+        {
+            if (now - began >= HoldMs)
+            {
+                Flush(now);
+                if (!side) Fire(Gesture.Hold, now);
+                return;
+            }
+            if (side != tapSide) Flush(now);
+            tapSide = side;
+            lastTap = p;
+            tapDeadline = now + TapGap;
+            if (++taps == (side ? 2 : 3)) Flush(now);
+            return;
+        }
+        if (Circle() is bool clockwise)
+        {
+            if (!side || clockwise)
+                Fire(side ? Gesture.SideClockwise : clockwise ? Gesture.Clockwise : Gesture.Counterclockwise, now);
+            return;
+        }
+        var delta = path[^1] - path[0];
+        if (!Straight(.87f) || (side && now - began >= FlickMs)) return;
+        var x = Math.Abs(delta.X);
+        var y = Math.Abs(delta.Y);
+        if (Math.Max(x, y) < SwipeDistance || Math.Max(x, y) < 1.4f * Math.Min(x, y)) return;
+        if (x > y)
+            Fire(delta.X < 0 ? (side ? Gesture.SideSwipeLeft : Gesture.SwipeLeft)
+                             : (side ? Gesture.SideSwipeRight : Gesture.SwipeRight), now);
+        else
+            Fire(delta.Y < 0 ? (side ? Gesture.SideSwipeUp : Gesture.SwipeUp)
+                             : (side ? Gesture.SideSwipeDown : Gesture.SwipeDown), now);
+    }
+
+    bool? Circle()
+    {
+        if (path.Count < 8) return null;
+        var min = path[0];
+        var max = min;
+        foreach (var p in path) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
+        var size = max - min;
+        var diameter = Math.Max(size.X, size.Y);
+        if (diameter < 32 || Math.Min(size.X, size.Y) < diameter * .45f ||
+            Vector2.Distance(path[0], path[^1]) > diameter * .4f) return null;
+
+        var center = (min + max) / 2;
+        float turn = 0, total = 0;
+        var a = path[0] - center;
+        for (int i = 1; i < path.Count; i++)
+        {
+            var b = path[i] - center;
+            float angle = MathF.Atan2(a.X * b.Y - a.Y * b.X, Vector2.Dot(a, b));
+            turn += angle;
+            total += Math.Abs(angle);
+            a = b;
+        }
+        return Math.Abs(turn) is >= 4.9f and <= 7.8f && Math.Abs(turn) >= .8f * total ? turn > 0 : null;
+    }
+
+    public void Hover(Vector2 p, long now, bool button)
+    {
+        if (down || button || taps > 0 || now < hoverAfter || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
+        { Leave(); return; }
+        if (anchor == null || now - hoverMoved >= HoverIdle)
+        {
+            Leave();
+            anchor = hoverPoint = p;
+            hoverStart = hoverMoved = now;
+            return;
+        }
+        if (Vector2.Distance(hoverPoint, p) < 2) return;
+        hoverPoint = p;
+        hoverMoved = now;
+        var delta = p - anchor.Value;
+        if (now - hoverStart < 60 || (!hovering && delta.Length() <= profile.DeadZone)) return;
+        hovering = true;
+        Stick(Gesture.Hover, delta);
+    }
+
+    public void Leave() => Leave(false);
+    void Leave(bool cancel)
+    {
+        if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
+        anchor = null;
+        hovering = false;
+    }
+
+    public void Cancel()
+    {
+        Leave(true);
+        if (dragging) emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true, Cancel: true));
+        down = dragging = false;
+        taps = 0;
+    }
+}
