@@ -30,6 +30,8 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
                 recognizer.Move(p, e.EventTime, side);
                 break;
             case MotionEventActions.HoverEnter:
+                recognizer.Leave();
+                goto case MotionEventActions.HoverMove;
             case MotionEventActions.HoverMove: recognizer.Hover(p, e.EventTime, side); break;
             case MotionEventActions.HoverExit: Leave(); break;
             case MotionEventActions.Up: recognizer.Finish(p, e.EventTime, side); break;

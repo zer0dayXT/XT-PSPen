@@ -18,7 +18,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     long hoverStart, hoverMoved;
     bool hovering;
 
-    public bool NeedsTimer => (!down && taps > 0) || anchor != null ||
+    public bool NeedsTimer => (!down && taps > 0) || hovering ||
         (down && !consumed && !dragging && (side ? moved : !moved));
 
     void Fire(Gesture g, long now)
@@ -76,7 +76,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Advance(long now)
     {
-        if (anchor != null && now - hoverMoved >= HoverIdle) Leave();
+        ReleaseIdleHover(now);
         if (!down) { if (now >= tapDeadline) Flush(now); return; }
         if (consumed || dragging) return;
         if (!side && !moved && now - began >= HoldMs)
@@ -179,22 +179,33 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Hover(Vector2 p, long now, bool button)
     {
-        if (down || button || taps > 0 || now < hoverAfter || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
+        if (down || button || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
         { Leave(); return; }
-        if (anchor == null || now - hoverMoved >= HoverIdle)
+        ReleaseIdleHover(now);
+        if (anchor == null) hoverStart = now;
+        // A stationary pen can stay in range without delivering any MOVE events.
+        // Follow the tip during the delay so that earlier travel cannot cause a jump.
+        if (anchor == null || now - hoverStart < profile.HoverDelayMs || taps > 0 || now < hoverAfter)
         {
-            Leave();
             anchor = hoverPoint = p;
-            hoverStart = hoverMoved = now;
             return;
         }
         if (Vector2.Distance(hoverPoint, p) < 2) return;
         hoverPoint = p;
         hoverMoved = now;
         var delta = p - anchor.Value;
-        if (now - hoverStart < 60 || (!hovering && delta.Length() <= profile.DeadZone)) return;
+        if (!hovering && delta.Length() <= profile.DeadZone) return;
         hovering = true;
         Stick(Gesture.Hover, delta);
+    }
+
+    void ReleaseIdleHover(long now)
+    {
+        if (!hovering || now - hoverMoved < HoverIdle) return;
+        // Neutralize the stick but keep the delay satisfied until the pen leaves.
+        hovering = false;
+        anchor = hoverPoint;
+        emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true));
     }
 
     public void Leave() => Leave(false);

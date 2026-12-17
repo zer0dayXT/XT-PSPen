@@ -96,22 +96,78 @@ public class AssignmentTests
     [Fact]
     public void HoverReturnsToNeutralOnIdleContactAndExit()
     {
-        foreach (long t in new long[] { 0, 1000, 2000 })
+        foreach (long t in new long[] { 0, 3000, 6000 })
         {
             pen.Hover(p, t, false);
-            pen.Hover(p + new Vector2(5, 0), t + 60, false);
+            pen.Advance(t + 1200);
+            pen.Hover(p + new Vector2(5, 0), t + 1500, false);
             Assert.Empty(events);
-            pen.Hover(p + new Vector2(90, 0), t + 90, false);
+            pen.Hover(p + new Vector2(90, 0), t + 1550, false);
             Assert.Equal(new Signal(Gesture.Hover, Control.LeftStick, Vector2.UnitX), Assert.Single(events));
-            if (t == 0) pen.Advance(t + 260);
-            else if (t == 1000) pen.Leave();
-            else pen.Begin(p, t + 100, false, screen);
+            if (t == 0) pen.Advance(t + 1710);
+            else if (t == 3000) pen.Leave();
+            else pen.Begin(p, t + 1600, false, screen);
             pen.Cancel();
             Assert.Equal(2, events.Count);
             Assert.True(events[1].End);
             Assert.False(events[1].Cancel);
             events.Clear();
         }
+    }
+
+    [Fact]
+    public void HoverWaitsForContinuousProximityAndIgnoresTravelDuringDelay()
+    {
+        pen.Hover(p, 0, false);
+        var moved = p + new Vector2(200, 0);
+        pen.Hover(moved, 1499, false);
+        pen.Hover(moved, 1500, false);
+        Assert.Empty(events);
+        pen.Hover(moved + new Vector2(0, 90), 1501, false);
+        Assert.Equal(Vector2.UnitY, Assert.Single(events).Deflection);
+        pen.Advance(1661);
+        Assert.True(events[^1].End);
+        Assert.False(pen.NeedsTimer);
+        pen.Hover(moved, 1900, false);
+        Assert.Equal(-Vector2.UnitY, events[^1].Deflection);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    [InlineData(1500)]
+    [InlineData(5000)]
+    public void HoverDelayPersistsAndRestartsOnExitOrButton(int delay)
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.HoverDelayMs = delay;
+        var saved = Profiles.Decode(profiles.Encode()).Active;
+        Assert.Equal(delay, saved.HoverDelayMs);
+        var reader = new AssignmentGestures(saved, events.Add);
+        reader.Hover(p, 0, false);
+        reader.Leave();
+        reader.Hover(p, 6000, false);
+        reader.Hover(p, 12000, true);
+        reader.Hover(p, 13000, false);
+        if (delay > 0) reader.Hover(p + new Vector2(150, 0), 13000 + delay - 1, false);
+        Assert.Empty(events);
+        reader.Hover(p + new Vector2(300, 0), 13000 + Math.Max(1, delay), false);
+        Assert.Equal(Control.LeftStick, Assert.Single(events).Control);
+    }
+
+    [Fact]
+    public void ExistingProfileDefaultsToOneAndAHalfSeconds()
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.Sensitivity = 75;
+        var old = profiles.Encode().Replace("\"HoverDelayMs\":1500,", "");
+        Assert.DoesNotContain("HoverDelayMs", old);
+        var saved = Profiles.Decode(old).Active;
+        Assert.Equal(1500, saved.HoverDelayMs);
+        Assert.Equal(75, saved.Sensitivity);
+        Assert.Equal(19, saved.Bindings.Count);
     }
 
     [Fact]
@@ -166,11 +222,11 @@ public class AssignmentTests
             else controller.Press(s.Control);
         });
         reader.Hover(p, 0, false);
-        reader.Hover(p + new Vector2(75, 0), 80, false);
-        reader.Begin(p, 110, false, screen);
-        reader.Finish(p, 160, false);
-        reader.Hover(p, 190, false);
-        reader.Advance(420);
+        reader.Hover(p + new Vector2(75, 0), 1500, false);
+        reader.Begin(p, 1530, false, screen);
+        reader.Finish(p, 1580, false);
+        reader.Hover(p, 1610, false);
+        reader.Advance(1840);
         Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up, Phase.Down, Phase.Up],
             touches.Select(t => t.Phase));
         Assert.Equal(center + new Vector2(75, 0), touches[1].Position);

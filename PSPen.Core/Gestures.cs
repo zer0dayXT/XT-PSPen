@@ -26,6 +26,7 @@ public sealed class Profile
     public int Sensitivity { get; set; } = 100;
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
+    public int HoverDelayMs { get; set; } = 1500;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
     public bool UseAssignments { get; set; }
