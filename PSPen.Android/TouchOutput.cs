@@ -33,6 +33,7 @@ internal sealed class TouchOutput(Action<string> failure)
         {
             generation++;
             queue.Clear();
+            Monitor.PulseAll(queue);
             if (running || active != null) Send(new(Phase.Cancel, default));
         }
     }
@@ -49,9 +50,9 @@ internal sealed class TouchOutput(Action<string> failure)
                 version = generation;
                 next = queue.First.Value;
                 queue.RemoveFirst();
+                if (next.Delay > 0) Monitor.Wait(queue, next.Delay);
+                if (version != generation) continue;
             }
-            if (next.Delay > 0) Thread.Sleep(next.Delay);
-            lock (queue) if (version != generation) continue;
             try
             {
                 if (next.Phase == Phase.Cancel)

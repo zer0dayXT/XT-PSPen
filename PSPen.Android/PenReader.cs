@@ -6,7 +6,8 @@ namespace PSPen.Droid;
 
 internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
 {
-    readonly Gestures recognizer = new(profile, emit);
+    readonly IPenGestures recognizer = profile.UseAssignments
+        ? new AssignmentGestures(profile, emit) : new Gestures(profile, emit);
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
 
@@ -16,12 +17,28 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down: recognizer.Begin(p, e.EventTime, side, size); break;
-            case MotionEventActions.Move: recognizer.Move(p, e.EventTime, side); break;
+            case MotionEventActions.Move:
+                // Include batched points so fast circles keep their direction.
+                if (profile.UseAssignments && e.HistorySize > 0)
+                {
+                    float density = Android.Content.Res.Resources.System!.DisplayMetrics!.Density;
+                    var offset = p - new Vector2(e.GetX(), e.GetY()) / density;
+                    for (int i = 0; i < e.HistorySize; i++)
+                        recognizer.Move(offset + new Vector2(e.GetHistoricalX(i), e.GetHistoricalY(i)) / density,
+                            e.GetHistoricalEventTime(i), side);
+                }
+                recognizer.Move(p, e.EventTime, side);
+                break;
+            case MotionEventActions.HoverEnter:
+            case MotionEventActions.HoverMove: recognizer.Hover(p, e.EventTime, side); break;
+            case MotionEventActions.HoverExit: Leave(); break;
             case MotionEventActions.Up: recognizer.Finish(p, e.EventTime, side); break;
             case MotionEventActions.Cancel: Cancel(); break;
         }
         if (!ticking && recognizer.NeedsTimer) Tick();
     }
+
+    public void Leave() => recognizer.Leave();
 
     void Tick()
     {

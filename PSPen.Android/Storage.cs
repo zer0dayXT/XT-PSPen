@@ -10,9 +10,19 @@ internal partial class AppJson : JsonSerializerContext { }
 internal static class Storage
 {
     static ISharedPreferences Prefs(Context context) => context.GetSharedPreferences("controls", FileCreationMode.Private)!;
-    internal static Profiles LoadProfiles(Context context) => Profiles.Decode(Prefs(context).GetString("profiles", null));
+    // Keep the older builds' serialized profiles intact, including their extra settings.
+    const string ProfileKey = "profiles.spen19";
+    internal static Profiles LoadProfiles(Context context)
+    {
+        var prefs = Prefs(context);
+        if (prefs.GetString(ProfileKey, null) is { } saved) return Profiles.Decode(saved);
+        var profiles = Profiles.Decode(prefs.GetString("profiles", null));
+        profiles.AddAssignments();
+        SaveProfiles(context, profiles);
+        return profiles;
+    }
     internal static void SaveProfiles(Context context, Profiles profiles) => Prefs(context).Edit()!
-        .PutString("profiles", profiles.Encode())!.Apply();
+        .PutString(ProfileKey, profiles.Encode())!.Apply();
     internal static Calibration LoadMap(Context context)
     {
         try { return JsonSerializer.Deserialize(Prefs(context).GetString("map", "{}")!, AppJson.Default.Calibration) ?? new(); }

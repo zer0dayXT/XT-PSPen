@@ -333,7 +333,7 @@ public partial class PenService : AccessibilityService
         if (!map.Ready(signal.Control))
         {
             if (missing != signal.Control)
-                Toast.MakeText(this, $"Calibrate {signal.Control} first.", ToastLength.Short)!.Show();
+                Toast.MakeText(this, $"Calibrate {Calibration.Center(signal.Control)} first.", ToastLength.Short)!.Show();
             missing = signal.Deflection == null ? Control.Off : signal.Control;
             return;
         }
@@ -345,6 +345,17 @@ public partial class PenService : AccessibilityService
     {
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
         var p = new Vector2(e.RawX, e.RawY);
+        if (e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove)
+        {
+            if (!profile.UseAssignments) return;
+            if (bar != null)
+            {
+                int[] pos = new int[2];
+                bar.GetLocationOnScreen(pos);
+                if (p.X >= pos[0] && p.X < pos[0] + bar.Width && p.Y >= pos[1] && p.Y < pos[1] + bar.Height)
+                { reader?.Leave(); return; }
+            }
+        }
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }
@@ -356,7 +367,7 @@ public partial class PenService : AccessibilityService
                     int[] xy = new int[2];
                     child.GetLocationOnScreen(xy);
                     if (p.X >= xy[0] && p.X < xy[0] + child.Width && p.Y >= xy[1] && p.Y < xy[1] + child.Height)
-                    { child.PerformClick(); return; }
+                    { reader?.Cancel(); child.PerformClick(); return; }
                 }
             }
         }

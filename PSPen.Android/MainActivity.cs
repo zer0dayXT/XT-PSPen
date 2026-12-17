@@ -127,14 +127,25 @@ public partial class MainActivity : Activity
                 ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Move, point += new Vector2(D(12), 0))); }, i * 120);
             ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Up, point)); }, 670);
         });
-        pad.Touch += (_, args) =>
+        void Preview(MotionEvent e)
         {
-            var e = args.Event!;
             if (e.GetToolType(0) == MotionEventToolType.Stylus)
             {
                 var density = Resources!.DisplayMetrics!.Density;
                 preview?.Read(e, new Vector2(e.GetX(), e.GetY()) / density, new Vector2(pad.Width, pad.Height) / density);
             }
+            telemetry.Text = $"{e.GetToolType(0)}   •   {e.ActionMasked}      X {e.RawX:F0}   Y {e.RawY:F0}      Pressure {e.GetPressure(0):F2}      Button {e.ButtonState}";
+        }
+        pad.Hover += (_, args) =>
+        {
+            if (args.Event?.GetToolType(0) != MotionEventToolType.Stylus) return;
+            Preview(args.Event);
+            args.Handled = true;
+        };
+        pad.Touch += (_, args) =>
+        {
+            var e = args.Event!;
+            Preview(e);
             switch (e.ActionMasked)
             {
                 case MotionEventActions.Down: downs++; break;
@@ -143,7 +154,6 @@ public partial class MainActivity : Activity
                 case MotionEventActions.Cancel: cancels++; break;
             }
             counts.Text = $"Down {downs}    Move {moves}    Up {ups}    Cancel {cancels}";
-            telemetry.Text = $"{e.GetToolType(0)}   •   {e.ActionMasked}      X {e.RawX:F0}   Y {e.RawY:F0}      Pressure {e.GetPressure(0):F2}      Button {e.ButtonState}";
             args.Handled = true;
             pad.Parent?.RequestDisallowInterceptTouchEvent(true);
         };

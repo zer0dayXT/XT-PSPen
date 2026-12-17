@@ -6,13 +6,14 @@ namespace PSPen.Droid;
 
 public partial class MainActivity
 {
-    TextView selected = null!, recognized = null!;
+    TextView selected = null!, recognized = null!, instructions = null!;
     PenReader? preview;
 
     void ProfileCard(LinearLayout parent)
     {
         var card = Card(parent);
         selected = Label(card, "", 21, White, true);
+        instructions = Label(card, "", 16, Mint);
         Label(card, "Maximize Remote Play in landscape. Show the controller and tap Calibrate. Start with Cross, then tap the left stick’s center and rim. Tap Done and ▶ PSPen.", 15, Subtle);
         Label(card, "Tap Pause to give the pen back to Remote Play. Use × to hide the toolbar until you switch apps.", 15, Subtle);
         var row = Stack(true);
@@ -34,11 +35,16 @@ public partial class MainActivity
     {
         var profiles = Storage.LoadProfiles(this);
         selected.Text = profiles.Selected + "    /    " + Storage.LoadMap(this).Targets.Count + " calibrated targets";
+        instructions.Text = profiles.Active.UseAssignments
+            ? "Hover to pan. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
+              "Hold the S Pen button and flick within 260 ms for L1/R1 (left/right) or L2/R2 (down/up). Keep dragging for the right stick.\n" +
+              "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
+            : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
             var action = signal.End ? "released" : signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
-            recognized.Text = $"{signal.Gesture}   →   {signal.Control}   {action}";
+            recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
         });
     }
 
@@ -53,6 +59,20 @@ public partial class MainActivity
         new AlertDialog.Builder(this)!.SetTitle(title)!.SetItems(choices, (_, e) => select(choices[e.Which]))!
             .SetNegativeButton("Cancel", (_, _) => { })!.Show();
     }
+
+    static string NameOf(Gesture g) => g switch
+    {
+        Gesture.Clockwise => "↻ Clockwise circle",
+        Gesture.Counterclockwise => "↺ Counterclockwise circle",
+        Gesture.SideClockwise => "Button + ↻ clockwise circle",
+        Gesture.SideDoubleTap => "Button + double tap",
+        Gesture.SideTap => "Button + tap",
+        Gesture.SideDrag => "Button + drag",
+        Gesture.DoubleTap => "Double tap",
+        Gesture.TripleTap => "Triple tap",
+        Gesture.Hold => "Long press",
+        _ => g.ToString().Replace("SideSwipe", "Button + swipe ").Replace("Swipe", "Swipe ")
+    };
 
     void Edit(Profiles profiles)
     {
@@ -85,12 +105,13 @@ public partial class MainActivity
                     })!.SetNegativeButton("Cancel", (_, _) => Edit(profiles))!.Show();
             })!.Create()!;
 
-        void Binding(string label, Control current, bool sticks, Action<Control> update)
+        void Binding(string label, Control current, bool sticks, Action<Control> update, bool onlyStick = false)
         {
             Button? btn = null;
             btn = ActionButton(form, $"{label}     →     {current}", () =>
             {
-                string[] choices = Enum.GetValues<Control>().Where(c => sticks || !Calibration.IsStick(c))
+                string[] choices = Enum.GetValues<Control>().Where(c => onlyStick
+                        ? c == Control.Off || Calibration.IsStick(c) : sticks || !Calibration.IsStick(c))
                     .Select(c => c.ToString()).ToArray();
                 Choose(label, choices, choice =>
                 {
@@ -100,9 +121,11 @@ public partial class MainActivity
             });
         }
         Label(form, "Gestures", 20, Mint, true);
-        Label(form, "Swipes begin within 48 dp of an edge. Set DoubleTap to Off for immediate single taps.", 14, Subtle);
-        foreach (var g in Enum.GetValues<Gesture>())
-            Binding(g.ToString(), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c);
+        Label(form, p.UseAssignments
+            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. HoldTriangle sends a 950 ms press."
+            : "Swipes begin within 48 dp of an edge. Disable double tap for immediate single taps.", 14, Subtle);
+        foreach (var g in p.Inputs)
+            Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
         void Slider(string name, int min, int max, int value, Action<int> update)
         {
@@ -128,7 +151,7 @@ public partial class MainActivity
         }
         ActionButton(form, "Restore Stellaris defaults", () =>
         {
-            profiles.Items[profiles.Selected] = new();
+            profiles.Items[profiles.Selected] = p.UseAssignments ? Profile.Assignments() : new();
             dialog.Dismiss();
             Edit(profiles);
         });

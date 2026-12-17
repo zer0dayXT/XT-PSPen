@@ -8,10 +8,41 @@ PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remot
 2. In **Pen diagnostics**, draw with the S Pen and check that the correct gesture appears. Scroll until the test pad is visible and tap **Test touch delivery**. Expect one down, movement, one up and zero cancels. If a cancel appears, retry with your hands and the pen away from the screen for a second.
 3. Open Remote Play, connect to the PS5 and use **full-screen landscape**. In Samsung DeX, maximize the app. Keep the on-screen controller visible using Remote Play’s settings. See [Sony’s guide](https://remoteplay.dl.playstation.net/remoteplay/lang/en/ps5_mobile.html).
 4. Tap **Calibrate** on the floating bar. Tap the **Cross** center, the **left stick** center, then its outer rim. **Done** saves this minimal setup. Each completed target is saved immediately. **Skip** keeps an existing setting. Tap the prompt to move it. Use the same process for the other controls, including the right stick. L3 and R3 share the stick centers. Only use Options with the matching Remote Play panel visible.
-5. Press **▶ PSPen**. Test a tap and hold a drag away from the screen edges. Lifting the pen should stop movement. Check that Cross does what you expect in a safe menu before playing.
+5. Press **▶ PSPen**. Check Cross with a tap in a safe menu. With **Stellaris · S Pen 19**, move the pen just above the glass to pan. Lift out of hover range to stop.
 6. **Pause** returns the S Pen to Remote Play. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
 
-## Stellaris defaults
+## Stellaris · S Pen 19
+
+The app selects this profile once on first launch after updating. **Switch profile** lets you return to **Stellaris**, the original Sunday layout. Both use the same calibration. For all 19 assignments, calibrate all 16 targets, including both stick centers and rims. Triangle and held Triangle share one target.
+
+| S Pen action | PS5 control | Stellaris action |
+| --- | --- | --- |
+| Tap | Cross | Select or confirm |
+| Double tap | Circle | Cancel or back |
+| Long press (460 ms) | Square | Contextual shortcut |
+| Draw a counterclockwise circle ↺ | Triangle | Play, pause or reset a menu value |
+| Draw a clockwise circle ↻ | Hold Triangle (950 ms) | Change speed |
+| Button + swipe left | L1 | Previous tab |
+| Button + swipe right | R1 | Next tab |
+| Button + swipe down | L2 | Zoom out |
+| Button + swipe up | R2 | Zoom in |
+| Button + tap | L3 | Focus camera |
+| Button + double tap | R3 | Toggle map |
+| Move while hovering | Left stick | Move camera |
+| Button + sustained drag | Right stick | Rotate camera or modify values |
+| Swipe up | D-pad up | Resources or navigate up |
+| Swipe down | D-pad down | Alerts and time or navigate down |
+| Swipe left | D-pad left | Empire management or navigate left |
+| Swipe right | D-pad right | Outliner or navigate right |
+| Button + clockwise circle ↻ | Touchpad click | Cycle homeworlds |
+| Triple tap | Options | Pause menu |
+
+- **Button** means the S Pen side button. Hold it before touching down and through the gesture. Tap repeatedly near the same spot within 240 ms between taps. PSPen waits for the next tap before sending a single or double tap.
+- Swipe anywhere in the game view. For a button swipe, flick straight at least 26 dp and lift in under 260 ms. For the right stick, start in any straight direction and keep the tip down beyond 260 ms, then steer freely. Lift to release.
+- Draw one continuous loop on the glass, at least 32 dp across. Return close to the start and lift. Start curving immediately when using the button so the gesture stays distinct from a drag.
+- Hover panning uses displacement from the starting hover point. Stop moving for 160 ms, lift out of range, touch down or press the button to release. After a tap, let the action finish before hovering.
+
+## Original Stellaris defaults
 
 | Gesture | Output |
 | --- | --- |
@@ -24,7 +55,7 @@ PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remot
 | Swipe from within 48 dp of an edge | D-pad in swipe direction |
 | Toolbar shortcuts | L1, R1, L2, R2, L3, R3, Options, touchpad click |
 
-**Edit mappings** lets you disable any binding with **Off**, tune sensitivity, dead zone, travel and axis inversion, edit eight shortcut slots and restore defaults. Save changes to the current profile or use **Save as** to make a copy. Turn DoubleTap off to remove the 240 ms single-tap delay. Calibration belongs to the controller layout and is shared by all profiles.
+**Edit mappings** lets you disable any binding with **Off**, tune sensitivity, dead zone, travel and axis inversion, edit eight shortcut slots and restore defaults. Save changes to the current profile or use **Save as** to make a copy. In the original profile, disable double tap to remove the 240 ms single-tap delay. Calibration belongs to the controller layout and is shared by all profiles.
 
 ## Practical limits
 
