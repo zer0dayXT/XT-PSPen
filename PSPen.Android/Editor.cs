@@ -39,7 +39,7 @@ public partial class MainActivity
         selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    Stick " + profiles.Active.Sensitivity + "%" +
             (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in Remote Play." : "");
         instructions.Text = profiles.Active.UseAssignments
-            ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s, then move to pan. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
+            ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s, then move to pan at a constant speed. The ring marks the center. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
               "Hold the S Pen button and flick within 260 ms for L1/R1 (left/right) or L2/R2 (down/up). Keep dragging for the right stick.\n" +
               "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
@@ -130,7 +130,9 @@ public partial class MainActivity
         foreach (var g in p.Inputs)
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
-        Label(form, "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
+        Label(form, p.UseAssignments
+            ? "Sensitivity sets a fixed hover speed up to 100%. Full travel and sensitivity above 100% affect button drags only."
+            : "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update, Func<int, string>? display = null)
         {
             string Caption(int n) => $"{name}   {display?.Invoke(n) ?? n.ToString()}";

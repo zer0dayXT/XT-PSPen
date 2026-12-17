@@ -94,6 +94,50 @@ public class AssignmentTests
     }
 
     [Fact]
+    public void HoverSpeedDependsOnSensitivityAndDirectionOnly()
+    {
+        var profile = Profile.Assignments();
+        profile.Sensitivity = 75;
+        profile.Travel = 75;
+        profile.InvertX = true;
+        var reader = new AssignmentGestures(profile, events.Add);
+        reader.Hover(p, 0, false);
+        reader.Hover(p + new Vector2(10, 0), 1500, false);
+        Assert.Empty(events);
+        reader.Hover(p + new Vector2(12, 0), 1510, false);
+        reader.Hover(p + new Vector2(300, 0), 1520, false);
+        reader.Hover(p + new Vector2(45, 60), 1530, false);
+        Assert.Equal(3, events.Count);
+        Assert.All(events, e => Assert.Equal(.75f, e.Deflection!.Value.Length(), 5));
+        Assert.Equal(new Vector2(-.75f, 0), events[0].Deflection);
+        Assert.Equal(-.45f, events[2].Deflection!.Value.X, 5);
+        Assert.Equal(.60f, events[2].Deflection!.Value.Y, 5);
+        reader.Hover(p, 1540, false);
+        Assert.Equal(Vector2.Zero, events[^1].Deflection);
+        reader.Hover(p - new Vector2(12, 0), 1550, false);
+        Assert.Equal(new Vector2(.75f, 0), events[^1].Deflection);
+        reader.Leave();
+        Assert.True(events[^1].End);
+    }
+
+    [Fact]
+    public void FixedHoverCapsAtFullTiltAndKeepsButtonDragProportional()
+    {
+        var profile = Profile.Assignments();
+        profile.Sensitivity = 150;
+        var reader = new AssignmentGestures(profile, events.Add);
+        reader.Hover(p, 0, false);
+        reader.Hover(p + new Vector2(30, 0), 1500, false);
+        Assert.Equal(Vector2.UnitX, Assert.Single(events).Deflection);
+        reader.Begin(p, 1600, true, screen);
+        reader.Move(p + new Vector2(30, 0), 1900, true);
+        Assert.Equal(Control.RightStick, events[^1].Control);
+        Assert.Equal(new Vector2(.375f, 0), events[^1].Deflection);
+        reader.Move(p + new Vector2(50, 0), 1920, true);
+        Assert.Equal(new Vector2(.75f, 0), events[^1].Deflection);
+    }
+
+    [Fact]
     public void HoverReturnsToNeutralOnIdleContactAndExit()
     {
         foreach (long t in new long[] { 0, 3000, 6000 })

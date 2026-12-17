@@ -100,7 +100,7 @@ public partial class MainActivity : Activity
         Label(diagnostics, "Pen diagnostics", 22, White, true);
         telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
         recognized = Label(diagnostics, "Gesture preview", 16, Mint);
-        var pad = new View(this) { Background = Shape(Ink) };
+        var pad = new HoverPointer(this) { Background = Shape(Ink) };
         int downs = 0, moves = 0, ups = 0, cancels = 0;
         var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
         ActionButton(diagnostics, "Test touch delivery", () =>
@@ -131,6 +131,8 @@ public partial class MainActivity : Activity
         {
             if (e.GetToolType(0) == MotionEventToolType.Stylus)
             {
+                pad.ShowRing(preview?.HasHover == true &&
+                    e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove);
                 var density = Resources!.DisplayMetrics!.Density;
                 preview?.Read(e, new Vector2(e.GetX(), e.GetY()) / density, new Vector2(pad.Width, pad.Height) / density);
             }

@@ -28,7 +28,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Button + swipe up | R2 | Zoom in |
 | Button + tap | L3 | Focus camera |
 | Button + double tap | R3 | Toggle map |
-| Hover for 1.5 seconds, then move | Left stick | Move camera |
+| Hover for 1.5 seconds, then move | Left stick | Pan at a fixed speed |
 | Button + sustained drag | Right stick | Rotate camera or modify values |
 | Swipe up | D-pad up | Resources or navigate up |
 | Swipe down | D-pad down | Alerts and time or navigate down |
@@ -38,6 +38,8 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Triple tap | Options | Pause menu |
 
 - **Button** means the S Pen side button. Hold it before touching down and through the gesture. Tap repeatedly near the same spot within 240 ms between taps. PSPen waits for the next tap before sending a single or double tap.
+- The mint ring stays centered on the game view while you hover. Samsung’s own pointer still follows the pen tip. The ring also appears at the center of the diagnostic pad and never intercepts touches.
+- Once the pen moves beyond the dead zone, moving farther in the same direction keeps the speed constant. **Sensitivity** sets the fixed hover stick deflection, so 75% gives three-quarter tilt in every direction. Full travel and sensitivity above 100% apply only to button drags in this profile. The original Stellaris profile retains proportional sticks.
 - Swipe anywhere in the game view. For a button swipe, flick straight at least 26 dp and lift in under 260 ms. For the right stick, start in any straight direction and keep the tip down beyond 260 ms, then steer freely. Lift to release.
 - Draw one continuous loop on the glass, at least 32 dp across. Return close to the start and lift. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Movement before the delay expires is ignored. Holding the pen still for 160 ms stops panning, and you can move again immediately while still hovering. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.

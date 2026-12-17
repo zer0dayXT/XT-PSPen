@@ -51,11 +51,12 @@ public sealed class Profile
         }
     };
 
-    public Vector2 Analog(Vector2 dp)
+    public Vector2 Analog(Vector2 dp, bool constantSpeed = false)
     {
         float length = dp.Length();
         if (length <= DeadZone) return Vector2.Zero;
-        float gain = Math.Clamp((length - DeadZone) * Sensitivity / (100f * Math.Max(1, Travel - DeadZone)), 0, 1);
+        float travel = constantSpeed ? 1f : (length - DeadZone) / Math.Max(1, Travel - DeadZone);
+        float gain = Math.Clamp(travel * Sensitivity / 100f, 0, 1);
         return new Vector2(InvertX ? -dp.X : dp.X, InvertY ? -dp.Y : dp.Y) * (gain / length);
     }
 }

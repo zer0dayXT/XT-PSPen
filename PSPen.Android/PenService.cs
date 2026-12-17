@@ -35,7 +35,7 @@ public partial class PenService : AccessibilityService
     TouchOutput output = null!;
     Calibration map = new();
     Controller? controller;
-    View? bar, calibrator;
+    View? bar, calibrator, pointer;
     bool mapping, scheduled, radius, needsFullscreen, hidden, dockBottom, promptLow, blockedOutput;
     readonly Rect game = new();
     string Frame => $"{game.Left},{game.Top},{game.Right},{game.Bottom}";
@@ -161,6 +161,7 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
+        Remove(ref pointer);
         reader?.Cancel();
         reader = null;
         controller?.Release(true);
@@ -192,6 +193,18 @@ public partial class PenService : AccessibilityService
                 $"tap={profile.Bindings[Gesture.Tap]}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
+            if (reader.HasHover)
+            {
+                int half = D(10);
+                var lp = Layout(2 * half, 2 * half);
+                lp.Title = "PSPen hover pointer";
+                lp.Flags |= WindowManagerFlags.NotTouchable;
+                lp.Gravity = GravityFlags.Left | GravityFlags.Top;
+                lp.X = game.CenterX() - half;
+                lp.Y = game.CenterY() - half;
+                pointer = new HoverPointer(this);
+                wm.AddView(pointer, lp);
+            }
             ShowNotification();
         }
         ShowBar();
@@ -390,7 +403,8 @@ public partial class PenService : AccessibilityService
     {
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
         var p = new Vector2(e.RawX, e.RawY);
-        if (e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove)
+        bool hover = e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove;
+        if (hover)
         {
             if (!profile.UseAssignments) return;
             if (bar != null)
@@ -398,9 +412,14 @@ public partial class PenService : AccessibilityService
                 int[] pos = new int[2];
                 bar.GetLocationOnScreen(pos);
                 if (p.X >= pos[0] && p.X < pos[0] + bar.Width && p.Y >= pos[1] && p.Y < pos[1] + bar.Height)
-                { reader?.Leave(); return; }
+                {
+                    (pointer as HoverPointer)?.ShowRing(false);
+                    reader?.Leave();
+                    return;
+                }
             }
         }
+        (pointer as HoverPointer)?.ShowRing(hover);
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }

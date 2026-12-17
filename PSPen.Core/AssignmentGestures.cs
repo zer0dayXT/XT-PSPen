@@ -103,7 +103,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     }
 
     bool Straight(float ratio) => Vector2.Distance(path[0], path[^1]) >= length * ratio;
-    void Stick(Gesture g, Vector2 delta) => emit(new(g, profile.Bindings[g], profile.Analog(delta)));
+    void Stick(Gesture g, Vector2 delta) =>
+        emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover)));
 
     public void Finish(Vector2 p, long now, bool button)
     {

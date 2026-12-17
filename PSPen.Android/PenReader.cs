@@ -10,6 +10,7 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
         ? new AssignmentGestures(profile, emit) : new Gestures(profile, emit);
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
+    public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
 
     public void Read(MotionEvent e, Vector2 p, Vector2 size)
     {
