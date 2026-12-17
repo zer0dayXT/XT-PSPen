@@ -140,6 +140,63 @@ public class AssignmentTests
     }
 
     [Fact]
+    public void SavedStickTuningKeepsAllBindingsAndCrossAfterHover()
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.Sensitivity = 75;
+        profiles.Active.DeadZone = 10;
+        profiles.Active.Travel = 75;
+        var saved = Profiles.Decode(profiles.Encode()).Active;
+        Assert.Equal(Profile.Assignments().Bindings, saved.Bindings);
+        Assert.Equal(.75f, saved.Analog(new(75, 0)).X, 4);
+
+        var map = new Calibration { Width = 1600, Height = 900 };
+        var center = new Vector2(220, 675);
+        var cross = new Vector2(1400, 675);
+        map.Place(Control.Cross, cross);
+        map.Place(Control.LeftStick, center);
+        Assert.True(map.SetRadius(Control.LeftStick, center + new Vector2(100, 0)));
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        var reader = new AssignmentGestures(saved, s =>
+        {
+            if (s.End) controller.Release(s.Cancel);
+            else if (s.Deflection is { } v) controller.Drag(s.Control, v);
+            else controller.Press(s.Control);
+        });
+        reader.Hover(p, 0, false);
+        reader.Hover(p + new Vector2(75, 0), 80, false);
+        reader.Begin(p, 110, false, screen);
+        reader.Finish(p, 160, false);
+        reader.Hover(p, 190, false);
+        reader.Advance(420);
+        Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up, Phase.Down, Phase.Up],
+            touches.Select(t => t.Phase));
+        Assert.Equal(center + new Vector2(75, 0), touches[1].Position);
+        Assert.Equal(new Touch(Phase.Down, cross), touches[^2]);
+        Assert.Equal(new Touch(Phase.Up, cross, 55), touches[^1]);
+    }
+
+    [Fact]
+    public void FingerShortcutDuringHoverReleasesStickBeforePressingButton()
+    {
+        var map = new Calibration { Width = 1600, Height = 900 };
+        map.Place(Control.LeftStick, p);
+        map.SetRadius(Control.LeftStick, p + new Vector2(100, 0));
+        map.Place(Control.L1, new(100, 120));
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        controller.Drag(Control.LeftStick, Vector2.UnitX);
+        controller.Press(Control.L1);
+        controller.Release();
+        Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up, Phase.Down, Phase.Up],
+            touches.Select(t => t.Phase));
+        Assert.Equal(p, touches[3].Position);
+        Assert.Equal(map.Position(Control.L1), touches[4].Position);
+    }
+
+    [Fact]
     public void MigrationPreservesClassicAndUserChoice()
     {
         var old = new Profiles();

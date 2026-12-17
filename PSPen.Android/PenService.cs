@@ -183,6 +183,8 @@ public partial class PenService : AccessibilityService
             controller = new Controller(map, SendToGame);
             profile = Storage.LoadProfiles(this).Active;
             reader = new PenReader(profile, Dispatch);
+            Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
+                $"tap={profile.Bindings[Gesture.Tap]}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
             ShowNotification();
@@ -250,6 +252,7 @@ public partial class PenService : AccessibilityService
         if (!mapping)
         {
             row.AddView(Tool("Calibrate", StartCalibration));
+            if (map.Targets.Count != 0) row.AddView(Tool("Check layout", CheckLayout));
             row.AddView(Tool("×", StopSession));
         }
         else
@@ -258,7 +261,11 @@ public partial class PenService : AccessibilityService
             {
                 var button = Tool(key.ToString(), () =>
                 {
-                    if (RemoteFocused()) Dispatch(new(Gesture.Tap, key));
+                    if (RemoteFocused())
+                    {
+                        reader?.Cancel();
+                        Dispatch(new(Gesture.Tap, key));
+                    }
                     else Close();
                 });
                 if (!map.Ready(key)) button.SetTextColor(Color.ParseColor("#91A1B3"));
@@ -338,7 +345,12 @@ public partial class PenService : AccessibilityService
             return;
         }
         if (signal.Deflection is { } v) controller?.Drag(signal.Control, v);
-        else controller?.Press(signal.Control);
+        else
+        {
+            var target = map.Position(signal.Control);
+            Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control} at {(int)target.X},{(int)target.Y}");
+            controller?.Press(signal.Control);
+        }
     }
 
     public override void OnMotionEvent(MotionEvent? e)

@@ -59,6 +59,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 
 ## Practical limits
 
+- Sensitivity, dead zone and travel apply only to stick movement. After saving, return to full-screen Remote Play and press **▶ PSPen**. If the diagnostic pad shows **Tap → Cross** but the game ignores taps, **Pause** and choose **Check layout** with Remote Play’s controls visible. Compare the mint dots with the actual button centers and the rings with stick travel. This view swallows touches without editing the layout. Press **Done** to return, or choose **Calibrate** to correct shifted targets. Use **Skip** for targets that already match.
 - PSPen handles one simulated contact at a time. Avoid mixing finger presses and active drags. A short hold produces one button press. L3, R3 and the touchpad click use double taps. Grey shortcuts need calibration.
 - Check **Pen diagnostics** if the side button is intercepted by Samsung Air Command. You can remap the ordinary drag to the right stick or use a different gesture for Triangle.
 - If the toolbar is missing, verify full-screen landscape and the connections in PSPen. After an APK update, Samsung may leave Accessibility enabled but disconnected. Toggle PSPen off and back on under Installed apps. Restart Shizuku after reboot. USB is only needed for development or when you choose USB startup.

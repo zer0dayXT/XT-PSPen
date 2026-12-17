@@ -62,7 +62,10 @@ public sealed class Controller(Calibration map, Action<Touch> send)
 
     public void Press(Control key)
     {
-        if (held != Control.Off || !map.Ready(key) || Calibration.IsStick(key)) return;
+        if (!map.Ready(key) || Calibration.IsStick(key)) return;
+        // A button (including a finger shortcut during hover) takes priority.
+        // Finish the simulated stick contact before starting the button.
+        Release();
         var point = map.Position(key);
         Emit(Phase.Down, point);
         Emit(Phase.Up, point, key == Control.HoldTriangle ? SpeedMs : 55);

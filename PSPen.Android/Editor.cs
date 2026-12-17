@@ -15,7 +15,7 @@ public partial class MainActivity
         selected = Label(card, "", 21, White, true);
         instructions = Label(card, "", 16, Mint);
         Label(card, "Maximize Remote Play in landscape. Show the controller and tap Calibrate. Start with Cross, then tap the left stick’s center and rim. Tap Done and ▶ PSPen.", 15, Subtle);
-        Label(card, "Tap Pause to give the pen back to Remote Play. Use × to hide the toolbar until you switch apps.", 15, Subtle);
+        Label(card, "Pause returns the pen to Remote Play. Use Check layout to compare saved targets with the visible controls. Use × to hide the toolbar until you switch apps.", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
         ActionButton(row, "Switch profile", () =>
@@ -34,7 +34,10 @@ public partial class MainActivity
     void LoadPreview()
     {
         var profiles = Storage.LoadProfiles(this);
-        selected.Text = profiles.Selected + "    /    " + Storage.LoadMap(this).Targets.Count + " calibrated targets";
+        var map = Storage.LoadMap(this);
+        selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " calibrated targets";
+        Android.Util.Log.Info("PSPen", $"Saved layout {map.WindowFrame}, rotation {map.Rotation}: " +
+            string.Join(" ", map.Targets.Keys.Select(k => $"{k}={(int)map.Position(k).X},{(int)map.Position(k).Y}")));
         instructions.Text = profiles.Active.UseAssignments
             ? "Hover to pan. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
               "Hold the S Pen button and flick within 260 ms for L1/R1 (left/right) or L2/R2 (down/up). Keep dragging for the right stick.\n" +
@@ -127,6 +130,7 @@ public partial class MainActivity
         foreach (var g in p.Inputs)
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
+        Label(form, "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update)
         {
             var text = Label(form, $"{name}   {value}");
