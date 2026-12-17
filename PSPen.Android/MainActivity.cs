@@ -17,7 +17,6 @@ public partial class MainActivity : Activity
     TextView status = null!, telemetry = null!;
     readonly Handler ui = new(Looper.MainLooper!);
     TouchOutput? probe;
-    SwipeGuides pad = null!;
     int D(float dp) => (int)(dp * Resources!.DisplayMetrics!.Density + .5f);
 
     LinearLayout Stack(bool row = false) => new(this) { Orientation = row ? Orientation.Horizontal : Orientation.Vertical };
@@ -99,19 +98,12 @@ public partial class MainActivity : Activity
         ProfileCard(primary);
         var diagnostics = Card(secondary);
         Label(diagnostics, "Pen diagnostics", 22, White, true);
-        Label(diagnostics, "Start in the green band and swipe ↑ ↓ ← →. Drag in the dark center for the stick. This preview stays inside PSPen.", 15, Subtle);
-        telemetry = Label(diagnostics, "Waiting for pen input", 16, Subtle);
+        telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
         recognized = Label(diagnostics, "Gesture preview", 16, Mint);
-        pad = new SwipeGuides(this) { Background = Shape(Ink) };
+        var pad = new View(this) { Background = Shape(Ink) };
         int downs = 0, moves = 0, ups = 0, cancels = 0;
-        long start = 0;
         var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
-        var tests = Stack(true);
-        diagnostics.AddView(tests);
-        ActionButton(tests, "Test drag", () => TestContact(0));
-        ActionButton(tests, "Test △ tap", () => TestContact(55));
-        ActionButton(tests, "Test △ hold", () => TestContact(Storage.LoadProfiles(this).Active.TimeHoldMs));
-        void TestContact(int pulse)
+        ActionButton(diagnostics, "Test touch delivery", () =>
         {
             if (!PenService.Authorized || !HasWindowFocus)
             {
@@ -130,19 +122,11 @@ public partial class MainActivity : Activity
             probe?.Cancel();
             var test = probe = new TouchOutput(message => counts.Text = message);
             var point = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
-            if (pulse > 0)
-            {
-                var bounds = WindowManager!.MaximumWindowMetrics.Bounds;
-                var local = new Calibration { Width = bounds.Width(), Height = bounds.Height() };
-                local.Place(Control.Triangle, point);
-                new Controller(local, test.Send).Apply(new(Gesture.Tap, Control.Triangle, PulseMs: pulse));
-                return;
-            }
             test.Send(new(Phase.Down, point));
             for (int i = 1; i <= 4; i++)
                 ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Move, point += new Vector2(D(12), 0))); }, i * 120);
             ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Up, point)); }, 670);
-        }
+        });
         pad.Touch += (_, args) =>
         {
             var e = args.Event!;
@@ -153,17 +137,17 @@ public partial class MainActivity : Activity
             }
             switch (e.ActionMasked)
             {
-                case MotionEventActions.Down: downs++; start = e.EventTime; break;
+                case MotionEventActions.Down: downs++; break;
                 case MotionEventActions.Move: moves++; break;
                 case MotionEventActions.Up: ups++; break;
                 case MotionEventActions.Cancel: cancels++; break;
             }
-            counts.Text = $"Down {downs}    Move {moves}    Up {ups}    Cancel {cancels}    ·    {e.EventTime - start} ms";
+            counts.Text = $"Down {downs}    Move {moves}    Up {ups}    Cancel {cancels}";
             telemetry.Text = $"{e.GetToolType(0)}   •   {e.ActionMasked}      X {e.RawX:F0}   Y {e.RawY:F0}      Pressure {e.GetPressure(0):F2}      Button {e.ButtonState}";
             args.Handled = true;
             pad.Parent?.RequestDisallowInterceptTouchEvent(true);
         };
-        diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(372)));
+        diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(248)));
     }
 
     void Launch(string package)

@@ -58,35 +58,17 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
 
-    public static bool CanHold(Control key) =>
-        key is not (Control.Off or Control.Touchpad or Control.L3 or Control.R3) && !Calibration.IsStick(key);
-
-    public void Apply(Signal signal)
-    {
-        if (signal.End) Release(signal.Cancel);
-        else if (signal.Deflection is { } v) Drag(signal.Control, v);
-        else if (signal.Sustain) Hold(signal.Control);
-        else Press(signal.Control, signal.PulseMs);
-    }
-
-    public void Press(Control key, int durationMs = 55)
+    public void Press(Control key)
     {
         if (held != Control.Off || !map.Ready(key) || Calibration.IsStick(key)) return;
         var point = map.Position(key);
         Emit(Phase.Down, point);
-        Emit(Phase.Up, point, CanHold(key) ? Math.Clamp(durationMs, 55, 2500) : 55);
+        Emit(Phase.Up, point, 55);
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {
             Emit(Phase.Down, point, 60);
             Emit(Phase.Up, point, 55);
         }
-    }
-
-    public void Hold(Control key)
-    {
-        if (held != Control.Off || !CanHold(key) || !map.Ready(key)) return;
-        held = key;
-        Emit(Phase.Down, map.Position(key));
     }
 
     public void Drag(Control key, Vector2 direction)
@@ -104,7 +86,7 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     public void Release(bool cancel = false)
     {
         if (held == Control.Off) return;
-        if (!cancel && Calibration.IsStick(held)) Emit(Phase.Move, map.Position(held));
+        if (!cancel) Emit(Phase.Move, map.Position(held));
         Emit(cancel ? Phase.Cancel : Phase.Up, last);
         held = Control.Off;
     }
