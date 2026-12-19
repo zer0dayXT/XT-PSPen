@@ -44,13 +44,14 @@ public partial class MainActivity
             : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
-              "Hold the S Pen button and flick within 260 ms for L1/R1 (left/right) or L2/R2 (down/up). Keep dragging for the right stick.\n" +
+              "Click the pen button in the air for one timed pan. Keep the pen in range. Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
               "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
-            var action = signal.End ? "released" : signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
+            var action = signal.End ? "released" : signal.SnapMs > 0 ? $"Snap {signal.SnapMs} ms" :
+                signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
             recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
         });
     }
@@ -129,7 +130,7 @@ public partial class MainActivity
         }
         Label(form, "Gestures", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. HoldTriangle sends a 950 ms press."
+            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. Triangle taps for 100 ms. HoldTriangle presses for 1.2 s."
             : "Swipes begin within 48 dp of an edge. Disable double tap for immediate single taps.", 14, Subtle);
         foreach (var g in p.Inputs)
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
@@ -154,6 +155,9 @@ public partial class MainActivity
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
+            Slider("Snap duration", 0, 40, p.SnapMs / 50, v => p.SnapMs = v * 50,
+                v => v == 0 ? "Off" : $"{v * 50} ms to side edge");
+            Label(form, "Click the pen button while hovering to pan once. Increase the duration if you stop short, or reduce it if you overshoot. Hover delay restarts after the pan.", 14, Subtle);
         }
         Slider(p.UseAssignments ? "Drag sensitivity (%)" : "Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
         Slider("Dead zone (dp)", 0, 32, p.DeadZone, v => p.DeadZone = v);

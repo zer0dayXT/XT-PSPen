@@ -19,6 +19,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     bool hovering;
     Vector2? aim;
     bool aimPending;
+    Vector2? snapTarget;
+    long snapEnd;
 
     public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null) ||
         (down && !consumed && !dragging && (side ? moved : !moved));
@@ -78,6 +80,11 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Advance(long now)
     {
+        if (snapEnd != 0)
+        {
+            if (now >= snapEnd) StopSnap(now);
+            return;
+        }
         if (!down)
         {
             if (now >= tapDeadline) Flush(now);
@@ -162,33 +169,72 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     bool? Circle()
     {
-        if (path.Count < 8) return null;
+        if (path.Count < 6) return null;
         var min = path[0];
         var max = min;
         foreach (var p in path) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         var size = max - min;
         var diameter = Math.Max(size.X, size.Y);
-        if (diameter < 32 || Math.Min(size.X, size.Y) < diameter * .45f ||
-            Vector2.Distance(path[0], path[^1]) > diameter * .4f) return null;
+        if (diameter < 16 || Math.Min(size.X, size.Y) < diameter * .35f) return null;
 
+        // Measure signed progress around an ellipse. A pen can lift short of
+        // the start or run past it. Neither requires an exact endpoint match.
         var center = (min + max) / 2;
+        var radii = size / 2;
         float turn = 0, total = 0;
-        var a = path[0] - center;
+        var a = (path[0] - center) / radii;
+        int interior = 0;
         for (int i = 1; i < path.Count; i++)
         {
-            var b = path[i] - center;
+            var b = (path[i] - center) / radii;
+            if (b.LengthSquared() < .16f) interior++;
             float angle = MathF.Atan2(a.X * b.Y - a.Y * b.X, Vector2.Dot(a, b));
+            // A straight cut through the center can manufacture a half turn.
+            if (Math.Abs(angle) > 2.1f) return null;
             turn += angle;
             total += Math.Abs(angle);
             a = b;
         }
-        return Math.Abs(turn) is >= 4.9f and <= 7.8f && Math.Abs(turn) >= .8f * total ? turn > 0 : null;
+        if (interior * 5 > path.Count || Math.Abs(turn) < 4.75f || Math.Abs(turn) < .68f * total)
+            return null;
+        return turn > 0;
     }
 
     public void Hover(Vector2 p, long now, bool button, Vector2 size = default)
     {
-        if (down || button || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
+        if (down || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
         { Leave(); return; }
+        if (button)
+        {
+            // Wait for release in the air. Touching down instead cancels the
+            // pending click and belongs to the existing side-button gestures.
+            if (snapTarget == null)
+            {
+                Leave();
+                if (profile.SnapMs > 0 && size.X > 0 && size.Y > 0)
+                    snapTarget = p - size / 2;
+            }
+            return;
+        }
+        if (snapTarget is { } target)
+        {
+            snapTarget = null;
+            if (taps > 0 || now < hoverAfter || target.Length() <= Math.Max(8, profile.DeadZone))
+            {
+                StopSnap(now);
+                return;
+            }
+            int duration = Math.Clamp((int)MathF.Round(profile.SnapMs * target.Length() / (size.X / 2)), 65, 2500);
+            snapEnd = now + duration;
+            hovering = true;
+            emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(target, true), SnapMs: duration));
+            return;
+        }
+        if (snapEnd != 0)
+        {
+            if (now >= snapEnd) StopSnap(now);
+            return;
+        }
         if (profile.PointToPan && size.X > 0 && size.Y > 0)
         {
             if (aim == null) hoverStart = now;
@@ -212,6 +258,12 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         if (!hovering && delta.Length() <= profile.DeadZone) return;
         hovering = true;
         Stick(Gesture.Hover, delta);
+    }
+
+    void StopSnap(long now)
+    {
+        Leave();
+        hoverAfter = Math.Max(hoverAfter, now + profile.HoverDelayMs);
     }
 
     // The pen's offset from the game center controls direction. A stationary
@@ -247,6 +299,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
         aim = null;
+        snapTarget = null;
+        snapEnd = 0;
         aimPending = false;
         hovering = false;
     }

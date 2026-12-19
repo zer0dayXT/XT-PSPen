@@ -58,8 +58,8 @@ public class AssignmentTests
     }
 
     [Theory]
-    [InlineData(1, false, Control.HoldTriangle, 950)]
-    [InlineData(-1, false, Control.Triangle, 55)]
+    [InlineData(1, false, Control.HoldTriangle, 1200)]
+    [InlineData(-1, false, Control.Triangle, 100)]
     [InlineData(1, true, Control.Touchpad, 55)]
     public void CirclesDeliverCalibratedPress(int sign, bool side, Control key, int duration)
     {
@@ -76,6 +76,92 @@ public class AssignmentTests
         Assert.Equal(side ? 4 : 2, touches.Count);
         Assert.Equal(new Touch(Phase.Down, p), touches[0]);
         Assert.Equal(new Touch(Phase.Up, p, duration), touches[1]);
+    }
+
+    [Theory]
+    [InlineData(12, 12, 12, Control.HoldTriangle)]
+    [InlineData(12, 12, -12, Control.Triangle)]
+    [InlineData(43, 43, -15, Control.Triangle)]
+    [InlineData(38, 20, 15, Control.HoldTriangle)]
+    [InlineData(34, 26, -10, Control.Triangle)]
+    [InlineData(38, 38, 7, Control.Off)]
+    [InlineData(38, 5, 12, Control.Off)]
+    public void GlassLoopsAcceptSmallAndOverdrawnCirclesButRejectArcs(int x, int y, int steps, Control key)
+    {
+        Vector2 At(int i) => p + new Vector2(x * MathF.Cos(i * MathF.PI / 6),
+            Math.Sign(steps) * y * MathF.Sin(i * MathF.PI / 6));
+        pen.Begin(At(0), 0, false, screen);
+        for (int i = 1; i < Math.Abs(steps); i++) pen.Move(At(i), 25 * i, false);
+        pen.Finish(At(Math.Abs(steps)), 400, false);
+        pen.Advance(2000);
+        if (key == Control.Off) Assert.Empty(events);
+        else Assert.Equal(key, Assert.Single(events).Control);
+    }
+
+    [Fact]
+    public void HoverClickFreezesTargetAndReleasesBeforeRestartingDelay()
+    {
+        var right = p + new Vector2(200, 0);
+        pen.Hover(right, 0, false, screen);
+        pen.Advance(1500);
+        pen.Hover(right, 1510, true, screen);
+        Assert.True(events[1].End);
+        pen.Hover(Vector2.Zero, 1550, true, screen);
+        pen.Hover(Vector2.Zero, 1600, false, screen);
+        Assert.Equal(new Signal(Gesture.Hover, Control.LeftStick, Vector2.UnitX, SnapMs: 300), events[2]);
+        Assert.True(pen.NeedsTimer);
+        pen.Hover(Vector2.Zero, 1620, false, screen);
+        pen.Advance(1899);
+        Assert.Equal(3, events.Count);
+        pen.Advance(1900);
+        Assert.True(events[3].End);
+        pen.Hover(right, 1901, false, screen);
+        pen.Advance(3400);
+        Assert.Equal(4, events.Count);
+        pen.Advance(3401);
+        Assert.Equal(new Signal(Gesture.Hover, Control.LeftStick, Vector2.UnitX), events[4]);
+    }
+
+    [Fact]
+    public void SnapCanBeInterruptedAndButtonContactsStillWork()
+    {
+        pen.Hover(Vector2.Zero, 0, true, screen);
+        pen.Begin(p, 40, true, screen);
+        pen.Finish(p, 80, false);
+        pen.Advance(340);
+        Assert.Equal(Control.L3, Assert.Single(events).Control);
+        pen.Hover(Vector2.Zero, 700, true, screen);
+        pen.Hover(Vector2.Zero, 720, false, screen);
+        Assert.Equal(750, events[1].SnapMs);
+        pen.Cancel();
+        pen.Advance(3000);
+        Assert.True(events[2].Cancel && events[2].End);
+        Assert.Equal(3, events.Count);
+        Assert.False(pen.NeedsTimer);
+    }
+
+    [Theory]
+    [InlineData(0, 400)]
+    [InlineData(500, 5)]
+    [InlineData(500, 400)]
+    public void SnapUsesSavedDurationSpeedAndDeadZone(int duration, int distance)
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.SnapMs = duration;
+        profiles.Active.MapSpeed = 10;
+        var reader = new AssignmentGestures(Profiles.Decode(profiles.Encode()).Active, events.Add);
+        var target = p + new Vector2(distance, 0);
+        reader.Hover(target, 0, true, screen);
+        reader.Hover(target, 50, false, screen);
+        if (duration == 0 || distance == 5) Assert.Empty(events);
+        else
+        {
+            Assert.Equal(duration, Assert.Single(events).SnapMs);
+            Assert.Equal(.1f, events[0].Deflection!.Value.X, 5);
+            reader.Leave();
+            Assert.True(events[1].End);
+        }
     }
 
     [Fact]

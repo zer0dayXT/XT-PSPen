@@ -40,6 +40,7 @@ public sealed class Profile
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
+    public int SnapMs { get; set; } = 600;
     public bool PointToPan { get; set; } = true;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
@@ -113,7 +114,8 @@ public sealed class Profiles
 [JsonSerializable(typeof(Profiles))]
 internal partial class ProfileJson : JsonSerializerContext { }
 
-public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false, bool Cancel = false);
+public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false,
+    bool Cancel = false, int SnapMs = 0);
 
 // Positions and edge distances are in dp, times use Android's monotonic clock.
 public interface IPenGestures

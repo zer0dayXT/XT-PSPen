@@ -145,6 +145,13 @@ public partial class MainActivity : Activity
             Preview(args.Event);
             args.Handled = true;
         };
+        pad.GenericMotion += (_, args) =>
+        {
+            if (args.Event?.GetToolType(0) != MotionEventToolType.Stylus ||
+                args.Event.ActionMasked is not (MotionEventActions.ButtonPress or MotionEventActions.ButtonRelease)) return;
+            Preview(args.Event);
+            args.Handled = true;
+        };
         pad.Touch += (_, args) =>
         {
             var e = args.Event!;

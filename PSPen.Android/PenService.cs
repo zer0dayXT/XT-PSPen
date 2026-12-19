@@ -384,7 +384,7 @@ public partial class PenService : AccessibilityService
     {
         if (signal.End) { controller?.Release(signal.Cancel); missing = Control.Off; return; }
         if (!mapping || signal.Control == Control.Off) return;
-        if (signal.Deflection == null && !RemoteFocused()) { Close(); return; }
+        if ((signal.Deflection == null || signal.SnapMs > 0) && !RemoteFocused()) { Close(); return; }
         if (!map.Ready(signal.Control))
         {
             if (missing != signal.Control)
@@ -392,9 +392,15 @@ public partial class PenService : AccessibilityService
             missing = signal.Deflection == null ? Control.Off : signal.Control;
             return;
         }
-        if (signal.Deflection is { } v) controller?.Drag(signal.Control, v);
+        if (signal.Deflection is { } v)
+        {
+            if (signal.SnapMs > 0) Android.Util.Log.Info("PSPen", $"Snap for {signal.SnapMs} ms");
+            controller?.Drag(signal.Control, v);
+        }
         else
         {
+            if (signal.Gesture is Gesture.Clockwise or Gesture.Counterclockwise or Gesture.SideClockwise)
+                Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
             controller?.Press(signal.Control);
         }
     }
@@ -404,7 +410,7 @@ public partial class PenService : AccessibilityService
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
         var p = new Vector2(e.RawX, e.RawY);
         bool hover = e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove;
-        if (hover)
+        if (hover || e.ActionMasked is MotionEventActions.ButtonPress or MotionEventActions.ButtonRelease)
         {
             if (!profile.UseAssignments) return;
             if (!game.Contains((int)p.X, (int)p.Y))

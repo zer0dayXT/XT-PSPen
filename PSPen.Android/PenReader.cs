@@ -36,6 +36,9 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
                 goto case MotionEventActions.HoverMove;
             case MotionEventActions.HoverMove: recognizer.Hover(p, e.EventTime, side, size); break;
             case MotionEventActions.ButtonPress:
+            case MotionEventActions.ButtonRelease:
+                recognizer.Hover(p, e.EventTime, e.ActionMasked == MotionEventActions.ButtonPress, size);
+                break;
             case MotionEventActions.HoverExit: Leave(); break;
             case MotionEventActions.Up: recognizer.Finish(p, e.EventTime, side); break;
             case MotionEventActions.Cancel: Cancel(); break;

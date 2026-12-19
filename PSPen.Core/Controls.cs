@@ -73,7 +73,8 @@ public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
-    public const int SpeedMs = 950;
+    public const int SpeedMs = 1200;
+    public const int TriangleTapMs = 100;
     Control held;
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
@@ -86,7 +87,12 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Release();
         var point = map.Position(key);
         Emit(Phase.Down, point);
-        Emit(Phase.Up, point, key == Control.HoldTriangle ? SpeedMs : 55);
+        Emit(Phase.Up, point, key switch
+        {
+            Control.HoldTriangle => SpeedMs,
+            Control.Triangle => TriangleTapMs,
+            _ => 55
+        });
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {
             Emit(Phase.Down, point, 60);
