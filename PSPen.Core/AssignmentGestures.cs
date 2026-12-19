@@ -16,7 +16,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     Vector2? anchor;
     Vector2 hoverPoint;
     long hoverStart, hoverMoved;
-    bool hovering;
+    bool hovering, contactButtonHeld;
     Vector2? aim;
     bool aimPending;
     Vector2? snapTarget;
@@ -82,7 +82,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         if (snapEnd != 0)
         {
-            if (now >= snapEnd) StopSnap(now);
+            if (now >= snapEnd) Leave(); // next hover starts a fresh delay
             return;
         }
         if (!down)
@@ -123,6 +123,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     public void Finish(Vector2 p, long now, bool button)
     {
         if (!down) return;
+        contactButtonHeld = button;
         if (!consumed && !dragging) Sample(p, now, button);
         down = false;
         hoverAfter = Math.Max(hoverAfter, now + TapGap);
@@ -204,6 +205,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         if (down || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
         { Leave(); return; }
+        // A button still held when the tip lifts belongs to the glass gesture.
+        if (contactButtonHeld && button) return;
+        contactButtonHeld = false;
         if (button)
         {
             // Wait for release in the air. Touching down instead cancels the
@@ -221,7 +225,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
             snapTarget = null;
             if (taps > 0 || now < hoverAfter || target.Length() <= Math.Max(8, profile.DeadZone))
             {
-                StopSnap(now);
+                Leave();
                 return;
             }
             int duration = Math.Clamp((int)MathF.Round(profile.SnapMs * target.Length() / (size.X / 2)), 65, 2500);
@@ -232,7 +236,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         }
         if (snapEnd != 0)
         {
-            if (now >= snapEnd) StopSnap(now);
+            if (now >= snapEnd) Leave();
             return;
         }
         if (profile.PointToPan && size.X > 0 && size.Y > 0)
@@ -258,12 +262,6 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         if (!hovering && delta.Length() <= profile.DeadZone) return;
         hovering = true;
         Stick(Gesture.Hover, delta);
-    }
-
-    void StopSnap(long now)
-    {
-        Leave();
-        hoverAfter = Math.Max(hoverAfter, now + profile.HoverDelayMs);
     }
 
     // The pen's offset from the game center controls direction. A stationary
@@ -309,7 +307,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         Leave(true);
         if (dragging) emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true, Cancel: true));
-        down = dragging = false;
+        down = dragging = contactButtonHeld = false;
         taps = 0;
     }
 }

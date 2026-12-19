@@ -123,6 +123,28 @@ public class AssignmentTests
     }
 
     [Fact]
+    public void ReleasingDragButtonInTheAirDoesNotSnapAndFreshClicksBypassHoverDelay()
+    {
+        pen.Begin(p, 0, true, screen);
+        pen.Move(p + new Vector2(90, 0), 300, true);
+        pen.Finish(p, 350, true);
+        pen.Hover(Vector2.Zero, 400, true, screen);
+        pen.Hover(Vector2.Zero, 800, false, screen);
+        Assert.Equal(2, events.Count);
+        Assert.True(events[^1].End);
+        for (int i = 0; i < 2; i++)
+        {
+            long start = 900 + 900 * i;
+            pen.Hover(Vector2.Zero, start, true, screen);
+            pen.Hover(Vector2.Zero, start + 50, false, screen);
+            Assert.Equal(750, events[^1].SnapMs);
+            pen.Advance(start + 800);
+            Assert.True(events[^1].End);
+        }
+        Assert.Equal(6, events.Count);
+    }
+
+    [Fact]
     public void SnapCanBeInterruptedAndButtonContactsStillWork()
     {
         pen.Hover(Vector2.Zero, 0, true, screen);
