@@ -11,6 +11,7 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
+    public bool PointToPan { get; } = profile.PointToPan;
 
     public void Read(MotionEvent e, Vector2 p, Vector2 size)
     {
@@ -33,7 +34,8 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
             case MotionEventActions.HoverEnter:
                 recognizer.Leave();
                 goto case MotionEventActions.HoverMove;
-            case MotionEventActions.HoverMove: recognizer.Hover(p, e.EventTime, side); break;
+            case MotionEventActions.HoverMove: recognizer.Hover(p, e.EventTime, side, size); break;
+            case MotionEventActions.ButtonPress:
             case MotionEventActions.HoverExit: Leave(); break;
             case MotionEventActions.Up: recognizer.Finish(p, e.EventTime, side); break;
             case MotionEventActions.Cancel: Cancel(); break;

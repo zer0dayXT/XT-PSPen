@@ -39,8 +39,11 @@ public partial class MainActivity
         var speed = profiles.Active.UseAssignments ? $"Map {profiles.Active.MapSpeed}%" : $"Stick {profiles.Active.Sensitivity}%";
         selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    " + speed +
             (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in Remote Play." : "");
+        var hover = profiles.Active.PointToPan
+            ? "Keep hovering to pan toward the pen. Lift or return to center to stop. Tap selects at the game crosshairs."
+            : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
         instructions.Text = profiles.Active.UseAssignments
-            ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s, then move to pan at a constant speed. The ring marks the center. Stop moving or lift away to stop. Swipe anywhere for the D-pad.\n" +
+            ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               "Hold the S Pen button and flick within 260 ms for L1/R1 (left/right) or L2/R2 (down/up). Keep dragging for the right stick.\n" +
               "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
@@ -144,6 +147,10 @@ public partial class MainActivity
         }
         if (p.UseAssignments)
         {
+            var point = new CheckBox(this) { Text = "Pan toward pen while hovering", Checked = p.PointToPan };
+            point.CheckedChange += (_, e) => p.PointToPan = e.IsChecked;
+            form.AddView(point);
+            Label(form, "The ring shows the pen tip. Lift or point at the center to stop. Turn this off to pan only while moving the pen.", 14, Subtle);
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");

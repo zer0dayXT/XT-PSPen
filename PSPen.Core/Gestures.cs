@@ -40,6 +40,7 @@ public sealed class Profile
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
+    public bool PointToPan { get; set; } = true;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
     public bool UseAssignments { get; set; }
@@ -122,7 +123,7 @@ public interface IPenGestures
     void Begin(Vector2 p, long now, bool button, Vector2 size);
     void Move(Vector2 p, long now, bool button);
     void Finish(Vector2 p, long now, bool button);
-    void Hover(Vector2 p, long now, bool button) { }
+    void Hover(Vector2 p, long now, bool button, Vector2 size) { }
     void Leave() { }
     void Cancel();
 }

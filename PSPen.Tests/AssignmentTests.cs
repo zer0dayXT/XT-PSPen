@@ -94,6 +94,90 @@ public class AssignmentTests
     }
 
     [Fact]
+    public void PointingStartsAfterDelayAndHoldsUntilCenterOrExit()
+    {
+        var mid = screen / 2;
+        var right = mid + new Vector2(150, 0);
+        pen.Hover(right, 100, false, screen);
+        Assert.True(pen.NeedsTimer);
+        pen.Advance(1599);
+        Assert.Empty(events);
+        pen.Advance(1600);
+        Assert.Equal(Vector2.UnitX, Assert.Single(events).Deflection);
+        Assert.False(pen.NeedsTimer);
+        pen.Advance(4500);
+        pen.Hover(right, 4510, false, screen);
+        Assert.Single(events);
+        pen.Hover(mid + new Vector2(4, 4), 4520, false, screen);
+        Assert.True(events[1].End);
+        pen.Hover(mid, 4530, false, screen);
+        Assert.Equal(2, events.Count);
+        pen.Hover(mid - new Vector2(0, 60), 4540, false, screen);
+        Assert.Equal(-Vector2.UnitY, events[2].Deflection);
+        pen.Leave();
+        pen.Leave();
+        Assert.True(events[3].End);
+        Assert.Equal(4, events.Count);
+        pen.Hover(right, 4600, false, screen);
+        pen.Advance(5500);
+        Assert.Equal(4, events.Count);
+    }
+
+    [Fact]
+    public void PointingUsesLatestPositionAndFixedSpeedAcrossTheGameFrame()
+    {
+        var profile = Profile.Assignments();
+        profile.MapSpeed = 10;
+        profile.InvertY = true;
+        var reader = new AssignmentGestures(profile, events.Add);
+        var size = new Vector2(2960, 1848) / 1.75f;
+        reader.Hover(Vector2.Zero, 0, false, size);
+        reader.Hover(size / 2 + new Vector2(30, 40), 1499, false, size);
+        reader.Advance(1500);
+        Assert.Equal(.06f, Assert.Single(events).Deflection!.Value.X, 5);
+        Assert.Equal(-.08f, events[0].Deflection!.Value.Y, 5);
+        reader.Hover(size / 2 + new Vector2(300, 400), 1550, false, size);
+        Assert.Equal(.1f, events[1].Deflection!.Value.Length(), 5);
+        reader.Cancel();
+        Assert.True(events[^1].End && events[^1].Cancel);
+        Assert.False(reader.NeedsTimer);
+    }
+
+    [Fact]
+    public void ExitingBeforeActivationCancelsAndTappingStopsThePanBeforeCross()
+    {
+        pen.Hover(Vector2.One, 0, false, screen);
+        pen.Leave();
+        pen.Advance(1800);
+        Assert.Empty(events);
+        pen.Hover(Vector2.One, 2000, false, screen);
+        pen.Advance(3500);
+        pen.Begin(p, 3600, false, screen);
+        pen.Finish(p, 3680, false);
+        pen.Advance(4000);
+        Assert.Equal(3, events.Count);
+        Assert.True(events[1].End);
+        Assert.Equal(Control.Cross, events[2].Control);
+    }
+
+    [Fact]
+    public void RelativeHoverOptionPersistsAndStillStopsOnIdle()
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        profiles.Active.PointToPan = false;
+        var saved = Profiles.Decode(profiles.Encode()).Active;
+        var reader = new AssignmentGestures(saved, events.Add);
+        reader.Hover(Vector2.Zero, 0, false, screen);
+        reader.Advance(2000);
+        Assert.Empty(events);
+        reader.Hover(new(90, 0), 2010, false, screen);
+        Assert.Equal(Vector2.UnitX, Assert.Single(events).Deflection);
+        reader.Advance(2170);
+        Assert.True(events[^1].End);
+    }
+
+    [Fact]
     public void HoverSpeedDependsOnMapSpeedAndDirectionOnly()
     {
         var profile = Profile.Assignments();

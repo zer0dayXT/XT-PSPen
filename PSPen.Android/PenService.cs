@@ -195,13 +195,12 @@ public partial class PenService : AccessibilityService
             mapping = true;
             if (reader.HasHover)
             {
-                int half = D(10);
-                var lp = Layout(2 * half, 2 * half);
+                var lp = Layout(game.Width(), game.Height());
                 lp.Title = "PSPen hover pointer";
                 lp.Flags |= WindowManagerFlags.NotTouchable;
                 lp.Gravity = GravityFlags.Left | GravityFlags.Top;
-                lp.X = game.CenterX() - half;
-                lp.Y = game.CenterY() - half;
+                lp.X = game.Left;
+                lp.Y = game.Top;
                 pointer = new HoverPointer(this);
                 wm.AddView(pointer, lp);
             }
@@ -408,6 +407,12 @@ public partial class PenService : AccessibilityService
         if (hover)
         {
             if (!profile.UseAssignments) return;
+            if (!game.Contains((int)p.X, (int)p.Y))
+            {
+                (pointer as HoverPointer)?.ShowRing(false);
+                reader?.Leave();
+                return;
+            }
             if (bar != null)
             {
                 int[] pos = new int[2];
@@ -420,7 +425,7 @@ public partial class PenService : AccessibilityService
                 }
             }
         }
-        (pointer as HoverPointer)?.ShowRing(hover);
+        (pointer as HoverPointer)?.ShowRing(hover, profile.PointToPan ? e : null);
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }

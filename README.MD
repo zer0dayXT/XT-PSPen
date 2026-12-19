@@ -8,7 +8,7 @@ PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remot
 2. In **Pen diagnostics**, draw with the S Pen and check that the correct gesture appears. Scroll until the test pad is visible and tap **Test touch delivery**. Expect one down, movement, one up and zero cancels. If a cancel appears, retry with your hands and the pen away from the screen for a second.
 3. Open Remote Play, connect to the PS5 and use **full-screen landscape**. In Samsung DeX, maximize the app. Keep the on-screen controller visible using Remote Play’s settings. See [Sony’s guide](https://remoteplay.dl.playstation.net/remoteplay/lang/en/ps5_mobile.html).
 4. On the Samsung SM-X930 with Remote Play 9.5.0 at 2960 × 1848 and 280 dpi, PSPen has a built-in controller layout. It fills an empty full-screen layout and repairs overlapping targets once, keeping the previous layout in private preferences. On other layouts, tap **Calibrate** on the floating bar. Tap the **Cross** center, the **left stick** center, then its outer rim. You can **Save** this minimal setup or continue to the remaining controls. **Skip** keeps an existing setting. Tap the prompt to move it. Use the same process for the right stick. L3 and R3 share the stick centers. Only use Options with the matching Remote Play panel visible.
-5. Press **▶ PSPen**. Check Cross with a tap in a safe menu. With **Stellaris · S Pen 19**, hover just above the glass for 1.5 seconds, then move the pen to pan. Lift out of hover range to stop.
+5. Press **▶ PSPen**. Check Cross with a tap in a safe menu. With **Stellaris · S Pen 19**, hover to one side of the screen center for 1.5 seconds. The map pans in that direction until you lift out of hover range or return to the center.
 6. **Pause** returns the S Pen to Remote Play. In S Pen 19, **−** and **+** change **Map** speed by one percentage point below 25% and five points above it. In the original profile they adjust stick sensitivity. Press **▶ PSPen** to resume. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
 
 ## Stellaris · S Pen 19
@@ -28,7 +28,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Button + swipe up | R2 | Zoom in |
 | Button + tap | L3 | Focus camera |
 | Button + double tap | R3 | Toggle map |
-| Hover for 1.5 seconds, then move | Left stick | Pan at a fixed speed |
+| Hover off-center for 1.5 seconds | Left stick | Pan toward the pen at a fixed speed |
 | Button + sustained drag | Right stick | Rotate camera or modify values |
 | Swipe up | D-pad up | Resources or navigate up |
 | Swipe down | D-pad down | Alerts and time or navigate down |
@@ -38,11 +38,12 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Triple tap | Options | Pause menu |
 
 - **Button** means the S Pen side button. Hold it before touching down and through the gesture. Tap repeatedly near the same spot within 240 ms between taps. PSPen waits for the next tap before sending a single or double tap.
-- The mint ring stays centered on the game view while you hover. Samsung’s own pointer still follows the pen tip. The ring also appears at the center of the diagnostic pad and never intercepts touches.
+- **Pan toward pen while hovering** is enabled by default. The mint ring follows the pen tip over the game and diagnostic pad. It never intercepts touches. Stellaris keeps its own crosshairs in the middle. Hover in the direction of your target until it reaches the crosshairs, then lift or return to the center. Tap to select at the crosshairs. The center stop area has a radius of at least 8 dp and grows with the dead zone.
+- To restore the original hover behavior, turn off **Edit mappings → Stick response → Pan toward pen while hovering** and tap **Save**. The ring stays centered and moving the pen pans relative to its starting point. Holding still for 160 ms stops panning in this mode.
 - **Edit mappings → Stick response → Map speed** sets the fixed hover stick deflection from 1% to 100%. Moving farther past the dead zone keeps the speed constant. Try 10% for slower movement. If the game ignores small inputs, raise the setting one point at a time. **Drag sensitivity** and **Full travel** adjust button drags independently. Existing profiles inherit their previous hover speed until you change it.
 - Swipe anywhere in the game view. For a button swipe, flick straight at least 26 dp and lift in under 260 ms. For the right stick, start in any straight direction and keep the tip down beyond 260 ms, then steer freely. Lift to release.
 - Draw one continuous loop on the glass, at least 32 dp across. Return close to the start and lift. Start curving immediately when using the button so the gesture stays distinct from a drag.
-- **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Movement before the delay expires is ignored. Holding the pen still for 160 ms stops panning, and you can move again immediately while still hovering. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
+- **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
 
 ## Original Stellaris defaults
 

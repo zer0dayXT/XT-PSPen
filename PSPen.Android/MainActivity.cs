@@ -132,7 +132,8 @@ public partial class MainActivity : Activity
             if (e.GetToolType(0) == MotionEventToolType.Stylus)
             {
                 pad.ShowRing(preview?.HasHover == true &&
-                    e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove);
+                    e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove,
+                    preview?.PointToPan == true ? e : null);
                 var density = Resources!.DisplayMetrics!.Density;
                 preview?.Read(e, new Vector2(e.GetX(), e.GetY()) / density, new Vector2(pad.Width, pad.Height) / density);
             }

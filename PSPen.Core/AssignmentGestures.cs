@@ -17,8 +17,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     Vector2 hoverPoint;
     long hoverStart, hoverMoved;
     bool hovering;
+    Vector2? aim;
+    bool aimPending;
 
-    public bool NeedsTimer => (!down && taps > 0) || hovering ||
+    public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null) ||
         (down && !consumed && !dragging && (side ? moved : !moved));
 
     void Fire(Gesture g, long now)
@@ -76,8 +78,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Advance(long now)
     {
-        ReleaseIdleHover(now);
-        if (!down) { if (now >= tapDeadline) Flush(now); return; }
+        if (!down)
+        {
+            if (now >= tapDeadline) Flush(now);
+            if (aimPending) UpdateAim(now);
+            else if (aim == null) ReleaseIdleHover(now);
+            return;
+        }
         if (consumed || dragging) return;
         if (!side && !moved && now - began >= HoldMs)
         {
@@ -178,10 +185,17 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         return Math.Abs(turn) is >= 4.9f and <= 7.8f && Math.Abs(turn) >= .8f * total ? turn > 0 : null;
     }
 
-    public void Hover(Vector2 p, long now, bool button)
+    public void Hover(Vector2 p, long now, bool button, Vector2 size = default)
     {
         if (down || button || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
         { Leave(); return; }
+        if (profile.PointToPan && size.X > 0 && size.Y > 0)
+        {
+            if (aim == null) hoverStart = now;
+            aim = p - size / 2;
+            UpdateAim(now);
+            return;
+        }
         ReleaseIdleHover(now);
         if (anchor == null) hoverStart = now;
         // A stationary pen can stay in range without delivering any MOVE events.
@@ -200,6 +214,24 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         Stick(Gesture.Hover, delta);
     }
 
+    // The pen's offset from the game center controls direction. A stationary
+    // pen needs only one stick command, even when the delay expires mid-hover.
+    void UpdateAim(long now)
+    {
+        aimPending = now - hoverStart < profile.HoverDelayMs || taps > 0 || now < hoverAfter;
+        if (aimPending || aim is not { } delta) return;
+        if (delta.Length() <= Math.Max(8, profile.DeadZone))
+        {
+            if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true));
+            hovering = false;
+            return;
+        }
+        if (hovering && Vector2.Distance(delta, hoverPoint) < 2) return;
+        hoverPoint = delta;
+        hovering = true;
+        Stick(Gesture.Hover, delta);
+    }
+
     void ReleaseIdleHover(long now)
     {
         if (!hovering || now - hoverMoved < HoverIdle) return;
@@ -214,6 +246,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
+        aim = null;
+        aimPending = false;
         hovering = false;
     }
 
