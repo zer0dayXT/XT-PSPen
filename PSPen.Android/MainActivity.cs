@@ -183,8 +183,15 @@ public partial class MainActivity : Activity
         Refresh();
     }
 
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        AirCommand.Preview(hasFocus && preview?.SnapEnabled == true);
+    }
+
     protected override void OnPause()
     {
+        AirCommand.Preview(false);
         probe?.Cancel();
         preview?.Cancel();
         probe = null;

@@ -11,6 +11,7 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
+    public bool SnapEnabled => HasHover && profile.SnapMs > 0;
     public bool PointToPan { get; } = profile.PointToPan;
 
     public void Read(MotionEvent e, Vector2 p, Vector2 size)

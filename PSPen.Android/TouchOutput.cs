@@ -82,20 +82,30 @@ internal sealed class TouchOutput(Action<string> failure)
     // shell process per sample. No arbitrary commands or text come from the UI.
     void Deliver(Touch touch)
     {
-        const int shellCommand = 0x5F434D44; // IBinder.SHELL_COMMAND_TRANSACTION
         input ??= new ShizukuBinderWrapper(SystemServiceHelper.GetSystemService("input")
             ?? throw new InvalidOperationException("Input service unavailable"));
+        BinderCommand.Run(input, ["touchscreen", "-d", "0", "motionevent", touch.Phase.ToString().ToUpperInvariant(),
+            ((int)touch.Position.X).ToString(), ((int)touch.Position.Y).ToString()]);
+    }
+}
+
+internal static class BinderCommand
+{
+    internal static void Run(ShizukuBinderWrapper service, string[] arguments, ParcelFileDescriptor? stdout = null)
+    {
+        const int shellCommand = 0x5F434D44; // IBinder.SHELL_COMMAND_TRANSACTION
         using var data = Parcel.Obtain();
         using var reply = Parcel.Obtain();
         using var file = new Java.IO.File("/dev/null");
         using var sink = ParcelFileDescriptor.Open(file, ParcelFileMode.ReadWrite)!;
-        for (int i = 0; i < 3; i++) data.WriteFileDescriptor(sink.FileDescriptor!);
-        data.WriteStringArray(["touchscreen", "-d", "0", "motionevent", touch.Phase.ToString().ToUpperInvariant(),
-            ((int)touch.Position.X).ToString(), ((int)touch.Position.Y).ToString()]);
+        data.WriteFileDescriptor(sink.FileDescriptor!);
+        data.WriteFileDescriptor((stdout ?? sink).FileDescriptor!);
+        data.WriteFileDescriptor(sink.FileDescriptor!);
+        data.WriteStringArray(arguments);
         data.WriteStrongBinder(null); // no ShellCallback
         using var result = new CommandResult();
         result.WriteToParcel(data, 0);
-        if (!input.Transact(shellCommand, data, reply, 0)) throw new InvalidOperationException("Input unavailable");
+        if (!service.Transact(shellCommand, data, reply, 0)) throw new InvalidOperationException("Service unavailable");
         reply.ReadException();
         result.Check();
     }
@@ -107,7 +117,7 @@ internal sealed class TouchOutput(Action<string> failure)
         public void Check()
         {
             if (!completion.Task.Wait(1200) || completion.Task.Result != 0)
-                throw new InvalidOperationException("Android rejected the touch command");
+                throw new InvalidOperationException("Android rejected the command");
         }
     }
 }

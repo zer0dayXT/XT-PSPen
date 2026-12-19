@@ -52,6 +52,7 @@ public partial class PenService : AccessibilityService
     {
         base.OnServiceConnected();
         Current = this;
+        AirCommand.Mapping(false);
         wm = GetSystemService(WindowService)!.JavaCast<IWindowManager>()!;
         output = new TouchOutput(StopWithMessage);
         Schedule();
@@ -119,6 +120,7 @@ public partial class PenService : AccessibilityService
 
     bool RemoteFocused()
     {
+        if (GetSystemService(PowerService) is PowerManager { IsInteractive: false }) return false;
         if (GetSystemService(KeyguardService) is KeyguardManager { IsKeyguardLocked: true }) return false;
         using var window = Windows?.FirstOrDefault(w => w.IsFocused);
         if (window == null || window.DisplayId != 0) return false;
@@ -161,6 +163,7 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
+        AirCommand.Mapping(false);
         Remove(ref pointer);
         reader?.Cancel();
         reader = null;
@@ -193,6 +196,7 @@ public partial class PenService : AccessibilityService
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
+            AirCommand.Mapping(reader.SnapEnabled);
             if (reader.HasHover)
             {
                 var lp = Layout(game.Width(), game.Height());

@@ -42,9 +42,11 @@ public partial class MainActivity
         var hover = profiles.Active.PointToPan
             ? "Keep hovering to pan toward the pen. Lift or return to center to stop. Tap selects at the game crosshairs."
             : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
+        string snap = profiles.Active.UseAssignments && profiles.Active.SnapMs > 0 && Calibration.IsStick(profiles.Active.Bindings[Gesture.Hover])
+            ? "Click the pen button in the air for one timed pan. Keep the pen in range. " : "";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
-              "Click the pen button in the air for one timed pan. Keep the pen in range. Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
+              snap + "Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
               "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         preview?.Cancel();
@@ -54,6 +56,7 @@ public partial class MainActivity
                 signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
             recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
         });
+        AirCommand.Preview(HasWindowFocus && preview.SnapEnabled);
     }
 
     void Save(Profiles profiles)
