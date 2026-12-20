@@ -7,7 +7,8 @@ namespace PSPen.Droid;
 internal sealed class PenReader(Profile profile, System.Action<Signal> emit, System.Action? learned = null)
 {
     readonly IPenGestures recognizer = profile.UseAssignments
-        ? new AssignmentGestures(profile, emit, learned) : new Gestures(profile, emit);
+        ? new AssignmentGestures(profile, emit, learned, learned == null ? null :
+            message => Android.Util.Log.Info("PSPen", message)) : new Gestures(profile, emit);
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);

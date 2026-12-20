@@ -441,7 +441,7 @@ public partial class PenService : AccessibilityService
         {
             if (signal.SnapMs > 0)
             {
-                Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "measured" : "manual")} {signal.SnapMs} ms at {profile.MapSpeed}%");
+                Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "tuned" : "estimated")} {signal.SnapMs} ms at {profile.MapSpeed}%, zoom {profile.Zoom.Level}");
                 pulsing = true;
                 reader!.WaitForStick();
                 controller!.Pulse(signal.Control, v, signal.SnapMs, () =>
@@ -454,7 +454,9 @@ public partial class PenService : AccessibilityService
         }
         else
         {
-            if (signal.Gesture is Gesture.Clockwise or Gesture.Counterclockwise or Gesture.SideClockwise)
+            if (signal.Gesture is Gesture.Clockwise or Gesture.Counterclockwise or Gesture.SideClockwise or
+                Gesture.SideSwipeUp or Gesture.SideSwipeDown or Gesture.SwipeUp or Gesture.SwipeDown ||
+                signal.Control is Control.L2 or Control.R2)
                 Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
             if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && profile.Zoom.Enabled)
             {
