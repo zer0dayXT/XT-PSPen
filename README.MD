@@ -93,14 +93,15 @@ With the offline map disabled, **Legacy zoom and click learning** enables the pr
 - PSPen saves estimates with the profile. It interpolates between known steps and limits predictions beyond them. **Edit mappings → Reset zoom estimates → Save** clears the counter and saved samples. Turning off adaptation stops tracking and learning.
 - PSPen has no direct access to game coordinates. When tracking is unavailable only trigger timing and pen corrections inform the estimates. Direct controller or finger input, zoom limits, menus and switching maps can put the counter out of sync. Identical stick commands may also move the map differently due to camera acceleration or streaming latency.
 
-### Optional manual measurement
+### Guided camera speed test
 
-1. In Stellaris, choose your usual zoom level on an open part of the map, away from its edges. Pause PSPen and tap **Tune snap**.
-2. Tap a recognizable star near the center. PSPen pans once for 320 ms. Wait for the second prompt.
-3. Tap the **same star** in its new position. Check the travel in pixels and the speed in pixels per second. Press **Save**. The paused toolbar should show **Snap ✓** with your speed. Tap that button to measure again.
-4. Start PSPen and click the pen button over a target. Let the map stop before tapping to select.
+1. Open the galaxy map with the virtual controller visible. Close game menus and choose your usual zoom. Pause **PSPen** and tap **Tune snap** or **Snap ✓**.
+2. **Before pressing Start test**, use a finger on Remote Play’s left stick to position a distinctive star near the middle, away from map edges. Keep the zoom fixed. PSPen suggests a duration based on the speed slider and the estimated response at this zoom.
+3. Press **Start test**. Manual controls are now blocked. Tap the star once without the pen button and lift. PSPen moves the camera automatically. Watch the star until the map stops.
+4. At **2 of 2**, tap the **same star in its new position**. The amber ring marks where it started. If the star stayed still, use **No movement**. If it left the screen, choose **Lost star**.
+5. Check the two rings and measured speed. Press **Save speed** only if you marked the same star twice. Press **▶ PSPen** to resume and try snapping at this zoom.
 
-If the star hardly moves, choose **Longer test** and repeat both taps. If it disappears off the screen, choose **Shorter test**. Samples must span at least 4% of screen width (119 pixels on the SM-X930) to avoid large timing errors. The test pans move the game map. **Cancel** discards the measurement.
+Use **Longer** or **Shorter** during setup to adjust the pan. Samples must span at least 4% of screen width (119 pixels on the SM-X930). **Cancel** discards the measurement. The game map stays where the pan left it.
 
 For a new measurement, PSPen divides the target's distance from the crosshairs by the measured speed. A star that travels 160 pixels in 320 ms gives a speed of 500 pixels per second, so a target 100 pixels away gets a 200 ms pan. In legacy mode a single manual measurement predicts up to three times its original test duration, limited to 17–900 ms. PSPen waits 40 ms at neutral after contact, then times the movement from deflection to neutral. **Test snap timing** on the diagnostic pad runs a 320 ms diagonal and a 40 ms horizontal movement locally. The PSPen log shows the requested and received diagonal offsets and the time between input commands.
 

@@ -21,6 +21,19 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
     public const int MaxLearnedEdgeMs = 2400;
     public const int ConfirmedLimitMs = 6500;
     public const float MinTravel = .08f;
+    // Aim for roughly twice the minimum displacement, leaving room for
+    // the landmark to stay visible. Calibration sends the raw slider value.
+    public static ReadOnlySpan<int> TestDurations => [120, 320, 800, 1600];
+    public static int SuggestedTest(Profile profile)
+    {
+        double ms = profile.UsingMap ? profile.CalibrationRate.Milliseconds(2 * MinTravel)
+            : 2 * MinTravel * profile.SnapMs * 100 / Math.Max(1, profile.MapSpeed);
+        int i = 0;
+        while (i + 1 < TestDurations.Length && ms * ms > TestDurations[i] * TestDurations[i + 1]) i++;
+        return i;
+    }
+
+    public static int MinimumPixels(int width) => (int)MathF.Ceiling(width * MinTravel / 2);
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Reliable => Near >= 0 && Far > Near && Far >= MinTravel &&
         FarMs > NearMs && NearMs >= 0 && (Near == 0) == (NearMs == 0);

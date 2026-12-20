@@ -269,7 +269,7 @@ public partial class PenService : AccessibilityService
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
         // Locate only PSPen's diagnostic controls for screen-free testing.
-        if (name is "Check layout" or "Test stick" or "Done")
+        if (name is "Check layout" or "Test stick" or "Done" or "Tune snap" or "Start test" or "Reposition" or "Cancel")
             ui.PostDelayed(() =>
             {
                 using var bounds = new Rect();

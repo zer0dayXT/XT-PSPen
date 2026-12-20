@@ -6,6 +6,31 @@ namespace PSPen.Tests;
 public class SnapTravelTests
 {
     [Theory]
+    [InlineData(1, 1600)]
+    [InlineData(10, 800)]
+    [InlineData(25, 320)]
+    [InlineData(100, 120)]
+    public void GuidedTestSelectsDurationForSlider(int speed, int expected)
+    {
+        var profile = Profile.Assignments();
+        profile.MapSpeed = speed;
+        Assert.Equal(expected, SnapTravel.TestDurations[SnapTravel.SuggestedTest(profile)]);
+        Assert.Equal(119, SnapTravel.MinimumPixels(2960));
+    }
+
+    [Fact]
+    public void GuidedTestPredictsMovementFromRawStickAtCurrentZoom()
+    {
+        var p = Profile.Assignments();
+        p.MapSpeed = 10;
+        p.Rates.Record(10, new(10, Control.LeftStick, 0, 0, .1f, 500));
+        p.Rates.Record(90, new(10, Control.LeftStick, 0, 0, .5f, 500));
+        p.Dial.SetEstimate(p.Zoom, 90);
+        Assert.Equal(120, SnapTravel.TestDurations[SnapTravel.SuggestedTest(p)]);
+        Assert.Equal(800, p.SnapDuration(.16f));
+    }
+
+    [Theory]
     [InlineData(2960)]
     [InlineData(1280)]
     public void TwoTapsMeasurePixelsPerMillisecondAtAnyResolution(int width)
