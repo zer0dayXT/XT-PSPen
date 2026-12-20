@@ -43,9 +43,18 @@ The app selects this profile once on first launch after updating. **Switch profi
 - To restore the original hover behavior, turn off **Edit mappings → Stick response → Pan toward pen while hovering** and tap **Save**. The ring stays centered and moving the pen pans relative to its starting point. Holding still for 160 ms stops panning in this mode.
 - **Edit mappings → Stick response → Map speed** sets the fixed hover stick deflection from 1% to 100%. Moving farther past the dead zone keeps the speed constant. Try 10% for slower movement. If the game ignores small inputs, raise the setting one point at a time. **Drag sensitivity** and **Full travel** adjust button drags independently. Existing profiles inherit their previous hover speed until you change it.
 - Swipe anywhere in the game view. For a button swipe, flick straight at least 26 dp and lift in under 260 ms. For the right stick, start in any straight direction and keep the tip down beyond 260 ms, then steer freely. Lift to release.
-- **Click the button in the air** to interrupt ordinary panning and aim at the point where you pressed it. Release in the air and keep the pen in range. The stick pans once, returns to center and releases. The full hover delay starts at release. Hold still and tap to select. Ordinary panning requires fresh movement after the delay, even in continuous mode. Lifting out of range or touching down stops the pan early. **Edit mappings → Stick response → Snap duration** sets the time for a point at the side edge (default 600 ms, zero disables it). Closer points get shorter pans at the same map speed. Adjust the duration for your zoom level. PSPen can't measure where the map lands.
+- **Click the button in the air** to interrupt ordinary panning and aim at the point where you pressed it. Release in the air. Once confirmed, the pan finishes even if the pen leaves hover range. Touch down to interrupt it. The stick returns to center and releases, then the full hover delay begins. Tap to select at the crosshairs. Ordinary panning requires fresh movement after the delay, even in continuous mode.
 - Draw one continuous loop on the glass, at least 16 dp across, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
+
+### Tune snap for your zoom level
+
+1. In Stellaris, choose your usual zoom level on an open part of the map, away from its edges. Pause PSPen and tap **Tune snap**.
+2. Tap a recognizable star near the center. PSPen briefly pans right. Wait for the next prompt.
+3. Tap the **same star** in its new position. PSPen pans back. Tap that star a third time and press **Save**.
+4. Start PSPen and click the pen button over a target. Let the map stop before tapping to select.
+
+The two measurements estimate how long a stick movement should last for the distance from the crosshairs. The estimate uses the same scale in all directions. Zoom changes, camera acceleration and streaming lag can affect where it lands. PSPen does not capture game frames or verify the landing. Use **Retune snap** after changing zoom. The measurement applies only at the saved map speed and stick binding. Other speeds use the manual setting until tuned. **Edit mappings → Stick response → Manual snap duration** replaces the measurement with a fixed time to the side edge (default 600 ms, zero disables snaps).
 
 ## Original Stellaris defaults
 
@@ -74,6 +83,8 @@ The app selects this profile once on first launch after updating. **Switch profi
 - Accessibility checks window focus, bounds and root package to limit capture to Remote Play. The app does not record screen images, inspect game text or transmit profiles. Calibration and profiles are stored in private app preferences.
 
 ## Development
+
+The Git tag `it-can-be-better` marks **It can be better**, the 0.13 baseline at `7da648d`. The signed APK is kept locally in `artifacts/PSPen-0.13-arm64.apk`.
 
 Use the .NET 11 SDK, Android workload, Android SDK 37 and JDK 21. The physical development target is a Samsung SM-X930 with Android 17 and PS Remote Play 9.5.0. No emulator is required.
 

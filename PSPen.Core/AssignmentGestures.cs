@@ -230,7 +230,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
                 StopSnap(now);
                 return;
             }
-            int duration = Math.Clamp((int)MathF.Round(profile.SnapMs * target.Length() / (size.X / 2)), 65, 2500);
+            int duration = profile.SnapDuration(target.Length() / (size.X / 2));
             snapEnd = now + duration;
             hoverPoint = p;
             hovering = true;
@@ -325,6 +325,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         hovering = false;
         anchor = hoverPoint;
         emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true));
+    }
+
+    // A confirmed snap runs to completion if the tip leaves hover range.
+    // Touch, toolbar entry, another click and session cancellation still stop it.
+    public void ProximityChanged()
+    {
+        if (snapEnd == 0) Leave();
     }
 
     public void Leave() => Leave(false);

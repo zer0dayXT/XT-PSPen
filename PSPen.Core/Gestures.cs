@@ -41,6 +41,10 @@ public sealed class Profile
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
     public int SnapMs { get; set; } = 600;
+    public SnapTravel? TravelFit { get; set; }
+    [JsonIgnore] public bool Tuned => SnapMs > 0 && TravelFit?.Matches(this) == true;
+    public int SnapDuration(float distance) => Tuned ? TravelFit!.Duration(distance)
+        : Math.Clamp((int)MathF.Round(SnapMs * distance), 65, 2500);
     public bool PointToPan { get; set; } = true;
     public bool PanOnlyWhileMoving { get; set; } = true;
     public bool InvertX { get; set; }
@@ -128,6 +132,7 @@ public interface IPenGestures
     void Finish(Vector2 p, long now, bool button);
     void Hover(Vector2 p, long now, bool button, Vector2 size) { }
     void Leave() { }
+    void ProximityChanged() => Leave();
     void Cancel();
 }
 

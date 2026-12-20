@@ -147,6 +147,7 @@ public partial class PenService : AccessibilityService
     void Close()
     {
         monitor.RemoveCallbacksAndMessages(null);
+        EndTuning();
         if (mapping) Pause();
         Remove(ref calibrator);
         Remove(ref bar);
@@ -276,7 +277,11 @@ public partial class PenService : AccessibilityService
             var active = Storage.LoadProfiles(this).Active;
             var sensitivity = Tool(SpeedLabel(active), () => { });
             sensitivity.Clickable = false;
-            void Adjust(bool increase) => sensitivity.Text = SpeedLabel(Storage.AdjustSpeed(this, increase));
+            void Adjust(bool increase)
+            {
+                Storage.AdjustSpeed(this, increase);
+                ShowBar();
+            }
             row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
@@ -288,6 +293,8 @@ public partial class PenService : AccessibilityService
                     Storage.SaveProfiles(this, bank);
                     ShowBar();
                 }));
+            if (active.UseAssignments && active.SnapMs > 0 && Calibration.IsStick(active.Bindings[Gesture.Hover]))
+                row.AddView(Tool(active.Tuned ? "Retune snap" : "Tune snap", TuneSnap));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));
