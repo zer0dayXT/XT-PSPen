@@ -42,6 +42,7 @@ public sealed class Profile
     public int HoverDelayMs { get; set; } = 1500;
     public int SnapMs { get; set; } = 600;
     public bool PointToPan { get; set; } = true;
+    public bool PanOnlyWhileMoving { get; set; } = true;
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
     public bool UseAssignments { get; set; }

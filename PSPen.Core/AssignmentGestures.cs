@@ -243,6 +243,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
             if (now >= snapEnd) StopSnap(now);
             return;
         }
+        bool point = profile.PointToPan && size.X > 0 && size.Y > 0;
+        bool continuous = point && !profile.PanOnlyWhileMoving;
         if (parked is { } resting)
         {
             // While the stick is neutral the user can move to the crosshairs
@@ -250,10 +252,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
             if (now - hoverStart < profile.HoverDelayMs) { parked = p; return; }
             if (Vector2.Distance(resting, p) < Math.Max(12, profile.DeadZone)) return;
             parked = null;
-            if (profile.PointToPan) aim = p - size / 2;
+            if (continuous) aim = p - size / 2;
             else anchor = hoverPoint = resting;
         }
-        if (profile.PointToPan && size.X > 0 && size.Y > 0)
+        if (continuous)
         {
             if (aim == null) hoverStart = now;
             aim = p - size / 2;
@@ -269,11 +271,24 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
             anchor = hoverPoint = p;
             return;
         }
-        if (Vector2.Distance(hoverPoint, p) < 2) return;
+        if (Vector2.Distance(hoverPoint, p) < (point ? 4 : 2)) return;
         hoverPoint = p;
         hoverMoved = now;
         var delta = p - anchor.Value;
-        if (!hovering && delta.Length() <= profile.DeadZone) return;
+        // Movement enables the stick. Its direction still comes from the
+        // crosshairs in point-to-pan mode, even when moving back toward them.
+        if (!hovering && delta.Length() <= (point ? Math.Max(8, profile.DeadZone) : profile.DeadZone)) return;
+        if (point)
+        {
+            delta = p - size / 2;
+            if (delta.Length() <= Math.Max(8, profile.DeadZone))
+            {
+                if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true));
+                hovering = false;
+                anchor = p;
+                return;
+            }
+        }
         hovering = true;
         Stick(Gesture.Hover, delta);
     }

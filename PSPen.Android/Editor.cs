@@ -40,10 +40,12 @@ public partial class MainActivity
         selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    " + speed +
             (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in Remote Play." : "");
         var hover = profiles.Active.PointToPan
-            ? "Keep hovering to pan toward the pen. Lift or return to center to stop. Tap selects at the game crosshairs."
+            ? profiles.Active.PanOnlyWhileMoving
+                ? "Move the pen to pan toward it. Hold still to aim."
+                : "Keep hovering to pan toward the pen. Lift or return to center to stop."
             : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
         string snap = profiles.Active.UseAssignments && profiles.Active.SnapMs > 0 && Calibration.IsStick(profiles.Active.Bindings[Gesture.Hover])
-            ? "Click the pen button in the air for one timed pan. Keep the pen in range. " : "";
+            ? "Click in the air for one pan. Hold still, then tap to select at the crosshairs. " : "";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + "Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
@@ -154,13 +156,17 @@ public partial class MainActivity
             var point = new CheckBox(this) { Text = "Pan toward pen while hovering", Checked = p.PointToPan };
             point.CheckedChange += (_, e) => p.PointToPan = e.IsChecked;
             form.AddView(point);
-            Label(form, "The ring shows the pen tip. Lift or point at the center to stop. Turn this off to pan only while moving the pen.", 14, Subtle);
+            var motion = new CheckBox(this) { Text = "Pan only while moving the pen", Checked = p.PanOnlyWhileMoving, Enabled = p.PointToPan };
+            motion.CheckedChange += (_, e) => p.PanOnlyWhileMoving = e.IsChecked;
+            point.CheckedChange += (_, e) => motion.Enabled = e.IsChecked;
+            form.AddView(motion);
+            Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
             Slider("Snap duration", 0, 40, p.SnapMs / 50, v => p.SnapMs = v * 50,
                 v => v == 0 ? "Off" : $"{v * 50} ms to side edge");
-            Label(form, "Click the pen button while hovering to pan once. Increase the duration if you stop short, or reduce it if you overshoot. Hover delay restarts after the pan.", 14, Subtle);
+            Label(form, "Click in the air to pan once. Hover delay restarts when the stick releases. Hold still to keep the map stopped and tap to select. Increase the duration if you stop short, or reduce it if you overshoot.", 14, Subtle);
         }
         Slider(p.UseAssignments ? "Drag sensitivity (%)" : "Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
         Slider("Dead zone (dp)", 0, 32, p.DeadZone, v => p.DeadZone = v);

@@ -273,12 +273,21 @@ public partial class PenService : AccessibilityService
         if (!mapping)
         {
             static string SpeedLabel(Profile p) => p.UseAssignments ? $"Map {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
-            var sensitivity = Tool(SpeedLabel(Storage.LoadProfiles(this).Active), () => { });
+            var active = Storage.LoadProfiles(this).Active;
+            var sensitivity = Tool(SpeedLabel(active), () => { });
             sensitivity.Clickable = false;
             void Adjust(bool increase) => sensitivity.Text = SpeedLabel(Storage.AdjustSpeed(this, increase));
             row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
+            if (active.UseAssignments && active.PointToPan && Calibration.IsStick(active.Bindings[Gesture.Hover]))
+                row.AddView(Tool(active.PanOnlyWhileMoving ? "Pan on move" : "Pan continuously", () =>
+                {
+                    var bank = Storage.LoadProfiles(this);
+                    bank.Active.PanOnlyWhileMoving = !bank.Active.PanOnlyWhileMoving;
+                    Storage.SaveProfiles(this, bank);
+                    ShowBar();
+                }));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));
@@ -398,7 +407,8 @@ public partial class PenService : AccessibilityService
         }
         if (signal.Deflection is { } v)
         {
-            if (signal.SnapMs > 0) Android.Util.Log.Info("PSPen", $"Snap for {signal.SnapMs} ms");
+            if (signal.SnapMs > 0)
+                Android.Util.Log.Info("PSPen", $"Snap for {signal.SnapMs} ms, then {profile.HoverDelayMs} ms hover delay");
             controller?.Drag(signal.Control, v);
         }
         else

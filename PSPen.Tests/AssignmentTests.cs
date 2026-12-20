@@ -8,7 +8,12 @@ public class AssignmentTests
     readonly List<Signal> events = [];
     readonly AssignmentGestures pen;
     static readonly Vector2 p = new(400, 300), screen = new(800, 600);
-    public AssignmentTests() => pen = new(Profile.Assignments(), events.Add);
+    public AssignmentTests()
+    {
+        var profile = Profile.Assignments();
+        profile.PanOnlyWhileMoving = false;
+        pen = new(profile, events.Add);
+    }
 
     [Theory]
     [InlineData(1, false, Control.Cross)]
@@ -244,6 +249,59 @@ public class AssignmentTests
     }
 
     [Fact]
+    public void StillPenCanAimBeforeAndAfterSnapAndMovingRestartsOnlyAfterCooldown()
+    {
+        var profile = Profile.Assignments();
+        profile.HoverDelayMs = 1000;
+        var reader = new AssignmentGestures(profile, events.Add);
+        var right = p + new Vector2(200, 0);
+        reader.Hover(right, 0, false, screen);
+        reader.Advance(1000);
+        reader.Hover(right + Vector2.One, 2400, false, screen);
+        Assert.Empty(events);
+        reader.Hover(right, 2450, true, screen);
+        reader.Hover(right, 2500, false, screen);
+        Assert.Equal(300, Assert.Single(events).SnapMs);
+        reader.Hover(p, 2650, false, screen);
+        reader.Advance(2800);
+        Assert.True(events[^1].End);
+        reader.Hover(p, 3400, false, screen);
+        reader.Hover(right, 3799, false, screen);
+        reader.Hover(right, 3800, false, screen);
+        reader.Hover(right + Vector2.One, 4000, false, screen);
+        Assert.Equal(2, events.Count);
+        reader.Hover(right - new Vector2(20, 0), 4200, false, screen);
+        Assert.Equal(Vector2.UnitX, events[2].Deflection);
+        reader.Advance(4360);
+        Assert.True(events[3].End);
+        reader.Advance(6300);
+        Assert.Equal(4, events.Count);
+        Assert.False(reader.NeedsTimer);
+    }
+
+    [Fact]
+    public void SnapInterruptsMovingPenAndDoesNotFollowItDuringThePulse()
+    {
+        var reader = new AssignmentGestures(Profile.Assignments(), events.Add);
+        reader.Hover(p, 0, false, screen);
+        reader.Hover(p + new Vector2(0, 100), 1499, false, screen);
+        Assert.Empty(events);
+        reader.Hover(p + new Vector2(0, 130), 1500, false, screen);
+        Assert.Equal(Vector2.UnitY, Assert.Single(events).Deflection);
+        reader.Hover(p + new Vector2(200, 0), 1520, true, screen);
+        Assert.True(events[1].End);
+        reader.Hover(Vector2.Zero, 1570, false, screen);
+        Assert.Equal(new Signal(Gesture.Hover, Control.LeftStick, Vector2.UnitX, SnapMs: 300), events[2]);
+        reader.Hover(screen, 1830, false, screen);
+        reader.Hover(screen, 1870, false, screen);
+        Assert.True(events[3].End);
+        reader.Hover(p, 3369, false, screen);
+        Assert.Equal(4, events.Count);
+        reader.Hover(p + new Vector2(-60, 0), 3370, false, screen);
+        Assert.Equal(-Vector2.UnitX, events[4].Deflection);
+    }
+
+    [Fact]
     public void PointingStartsAfterDelayAndHoldsUntilCenterOrExit()
     {
         var mid = screen / 2;
@@ -277,6 +335,7 @@ public class AssignmentTests
     public void PointingUsesLatestPositionAndFixedSpeedAcrossTheGameFrame()
     {
         var profile = Profile.Assignments();
+        profile.PanOnlyWhileMoving = false;
         profile.MapSpeed = 10;
         profile.InvertY = true;
         var reader = new AssignmentGestures(profile, events.Add);
