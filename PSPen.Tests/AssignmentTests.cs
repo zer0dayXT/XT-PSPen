@@ -11,6 +11,7 @@ public class AssignmentTests
     public AssignmentTests()
     {
         var profile = Profile.Assignments();
+        profile.Dial.Enabled = false; // Original swipe and touchpad bindings.
         profile.PanOnlyWhileMoving = false;
         pen = new(profile, events.Add);
     }

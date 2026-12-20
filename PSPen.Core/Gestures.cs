@@ -8,7 +8,7 @@ public enum Gesture
 {
     Tap, Hold, DoubleTap, SideTap, Drag, SideDrag, SwipeUp, SwipeDown, SwipeLeft, SwipeRight,
     TripleTap, SideDoubleTap, Clockwise, Counterclockwise, SideClockwise, SideSwipeUp, SideSwipeDown,
-    SideSwipeLeft, SideSwipeRight, Hover
+    SideSwipeLeft, SideSwipeRight, Hover, ZoomTurn
 }
 
 public sealed class Profile
@@ -42,6 +42,7 @@ public sealed class Profile
     public int HoverDelayMs { get; set; } = 1500;
     public int SnapMs { get; set; } = 600;
     public SnapZoom Zoom { get; set; } = new();
+    public ZoomDial Dial { get; set; } = new();
     [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnapTravel? OldFit { get; set; }
     [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }
@@ -55,7 +56,7 @@ public sealed class Profile
     public bool InvertY { get; set; }
     public bool UseAssignments { get; set; }
     [JsonIgnore] public IEnumerable<Gesture> Inputs => Enum.GetValues<Gesture>()
-        .Where(g => UseAssignments ? g != Gesture.Drag : g <= Gesture.SwipeRight);
+        .Where(g => UseAssignments ? g is not (Gesture.Drag or Gesture.ZoomTurn) : g <= Gesture.SwipeRight);
 
     public static Profile Assignments() => new()
     {
@@ -131,7 +132,7 @@ public sealed class Profiles
 internal partial class ProfileJson : JsonSerializerContext { }
 
 public record struct Signal(Gesture Gesture, Control Control, Vector2? Deflection = null, bool End = false,
-    bool Cancel = false, int SnapMs = 0);
+    bool Cancel = false, int SnapMs = 0, int ZoomDelta = 0);
 
 // Positions and edge distances are in dp, times use Android's monotonic clock.
 public interface IPenGestures

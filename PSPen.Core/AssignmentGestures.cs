@@ -26,9 +26,26 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     readonly SnapFeedback feedback = new();
     Vector2 snapOffset;
     int snapDuration;
+    readonly TurnZoom turn = new();
+    long pressedAt;
+    bool airButton;
 
-    public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
-        (down && !consumed && !dragging && (side ? moved : !moved));
+    public bool NeedsTimer => turn.Running || (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
+        (down && !turn.Locked && !consumed && !dragging && (side ? moved : !moved));
+
+    void Rotate(Vector2 p, long now)
+    {
+        if (!profile.Dial.Enabled) return;
+        int delta = turn.Add(p, now);
+        if (delta == 0) return;
+        feedback.Clear("zoom");
+        emit(new(Gesture.ZoomTurn, delta > 0 ? Control.R2 : Control.L2, ZoomDelta: delta));
+    }
+
+    void EndTurn()
+    {
+        if (turn.Stop()) emit(new(Gesture.ZoomTurn, Control.Off, End: true));
+    }
 
     // The tablet runs the pulse on its input worker. The preview, which has
     // no output device, uses the local deadline instead.
@@ -75,6 +92,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         length = 0;
         path.Clear();
         path.Add(p);
+        if (button) Rotate(p, now);
     }
 
     void Sample(Vector2 p, long now, bool button)
@@ -95,12 +113,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (!down || consumed) return;
         if (dragging) { Stick(Gesture.SideDrag, p - path[0]); return; }
+        if (button) Rotate(p, now);
+        if (turn.Locked)
+        {
+            Flush(now);
+            if (!button) { EndTurn(); consumed = true; }
+            return;
+        }
         Sample(p, now, button);
         Advance(now);
     }
 
     public void Advance(long now)
     {
+        if (turn.Running && now - turn.LastMotion >= 120) EndTurn();
+        if (turn.Locked) return;
         if (snapEnd != 0)
         {
             if (now >= snapEnd) StopSnap(now);
@@ -156,6 +183,16 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (!down) return;
         contactButtonHeld = button;
+        if (turn.Locked)
+        {
+            if (!consumed) Rotate(p, now);
+            EndTurn();
+            turn.Reset();
+            down = false;
+            hoverAfter = now + TapGap;
+            return;
+        }
+        turn.Reset();
         if (!consumed && !dragging) Sample(p, now, button);
         down = false;
         hoverAfter = Math.Max(hoverAfter, now + TapGap);
@@ -183,7 +220,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         if (Circle() is bool clockwise)
         {
-            if (!side || clockwise)
+            if (!side || (clockwise && !profile.Dial.Enabled))
                 Fire(side ? Gesture.SideClockwise : clockwise ? Gesture.Clockwise : Gesture.Counterclockwise, now);
             return;
         }
@@ -196,6 +233,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         var x = Math.Abs(delta.X);
         var y = Math.Abs(delta.Y);
         if (Math.Max(x, y) < SwipeDistance || Math.Max(x, y) < 1.4f * Math.Min(x, y)) return;
+        if (side && profile.Dial.Enabled && y > x &&
+            profile.Bindings[delta.Y < 0 ? Gesture.SideSwipeUp : Gesture.SideSwipeDown] is Control.L2 or Control.R2)
+            return;
         if (x > y)
             Fire(delta.X < 0 ? (side ? Gesture.SideSwipeLeft : Gesture.SwipeLeft)
                              : (side ? Gesture.SideSwipeRight : Gesture.SwipeRight), now);
@@ -239,7 +279,12 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
 
     public void Hover(Vector2 p, long now, bool button, Vector2 size = default)
     {
-        if (down || !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
+        if (down)
+        {
+            if (!button && turn.Locked) { EndTurn(); consumed = true; }
+            return;
+        }
+        if (!profile.Dial.Enabled && !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
         { Leave(); return; }
         // A button still held when the tip lifts belongs to the glass gesture.
         if (contactButtonHeld && button) return;
@@ -248,14 +293,29 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         {
             // Wait for release in the air. Touching down instead cancels the
             // pending click and belongs to the existing side-button gestures.
-            if (snapTarget == null)
+            if (!airButton)
             {
                 Leave();
-                if (profile.SnapMs > 0 && size.X > 0 && size.Y > 0)
+                airButton = true;
+                pressedAt = now;
+                if (profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
                     snapTarget = p - size / 2;
             }
+            Rotate(p, now);
             return;
         }
+        if (airButton)
+        {
+            airButton = false;
+            if (turn.Locked || now - pressedAt > HoldMs)
+            {
+                hoverPoint = p;
+                StopSnap(now);
+                return;
+            }
+            turn.Reset();
+        }
+        if (!Calibration.IsStick(profile.Bindings[Gesture.Hover])) return;
         if (snapTarget is { } target)
         {
             snapTarget = null;
@@ -377,6 +437,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     public void Leave() => Leave(false);
     void Leave(bool cancel)
     {
+        EndTurn();
+        turn.Reset();
+        airButton = false;
         if (snapEnd != 0) feedback.Clear("snap canceled");
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
