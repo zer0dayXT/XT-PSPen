@@ -12,6 +12,7 @@ public readonly record struct CameraRate(double UnitsPerSecond, RateSource Sourc
 }
 
 public sealed record CameraSample(Control Stick, int Zoom, int Speed, double UnitsPerSecond);
+public readonly record struct CameraDrive(double StickPercent, CameraRate Rate, bool Limited);
 
 public sealed class CameraMap
 {
@@ -27,9 +28,51 @@ public sealed class CameraMap
         if (zoom is < 1 or > 100 || motion.Speed is < 1 or > 100 || !motion.Reliable ||
             !Calibration.IsStick(motion.Stick) || !float.IsFinite(motion.Far))
             throw new ArgumentException("Expected a valid landmark measurement.");
-        Samples.RemoveAll(s => s.Zoom == zoom && s.Speed == motion.Speed && s.Stick == motion.Stick);
-        Samples.Add(new(motion.Stick, zoom, motion.Speed, motion.Far * 1000.0 / motion.FarMs));
+        int index = Samples.FindIndex(s => s.Zoom == zoom && s.Speed == motion.Speed && s.Stick == motion.Stick);
+        var sample = new CameraSample(motion.Stick, zoom, motion.Speed, motion.Far * 1000.0 / motion.FarMs);
+        // Keep the first calibration zoom stable when a cell is remeasured.
+        if (index < 0) Samples.Add(sample);
+        else Samples[index] = sample;
         rates = null;
+    }
+
+    // The slider selects a screen speed at the first calibration zoom. Find
+    // the constant deflection producing that same speed at the current zoom.
+    // Search all segments because noisy measurements need not be monotonic.
+    public CameraDrive Plan(Control stick, int zoom, int slider, int baseMs)
+    {
+        zoom = Math.Clamp(zoom, 1, 100);
+        slider = Math.Clamp(slider, 1, 100);
+        int reference = Samples.FirstOrDefault(s => s.Stick == stick)?.Zoom ?? 1;
+        var target = Lookup(stick, reference, slider, baseMs);
+        var active = rates![zoom, slider];
+        if (Math.Abs(active.UnitsPerSecond - target.UnitsPerSecond) < 1e-9)
+            return new(slider, active, false);
+
+        var best = new CameraDrive(slider, active, true);
+        double error = Math.Abs(active.UnitsPerSecond - target.UnitsPerSecond);
+        for (int i = 1; i <= 100; i++)
+        {
+            var a = rates[zoom, i];
+            double miss = Math.Abs(target.UnitsPerSecond - a.UnitsPerSecond);
+            if (miss < error)
+            {
+                best = new(i, a, miss > 1e-9);
+                error = miss;
+            }
+            if (i == 100) break;
+            var b = rates[zoom, i + 1];
+            if (a.UnitsPerSecond == b.UnitsPerSecond) continue;
+            double t = (target.UnitsPerSecond - a.UnitsPerSecond) / (b.UnitsPerSecond - a.UnitsPerSecond);
+            if (t <= 0 || t >= 1) continue;
+            if (!best.Limited && Math.Abs(i + t - slider) >= Math.Abs(best.StickPercent - slider)) continue;
+            var source = a.Source == RateSource.Model ? RateSource.Model :
+                a.Source == RateSource.Projected || b.Source == RateSource.Projected
+                    ? RateSource.Projected : RateSource.Interpolated;
+            best = new(i + t, new(target.UnitsPerSecond, source), false);
+            error = 0;
+        }
+        return best;
     }
 
     public CameraRate Lookup(Control stick, int zoom, int speed, int baseMs)

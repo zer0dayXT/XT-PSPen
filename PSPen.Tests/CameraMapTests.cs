@@ -23,9 +23,69 @@ public class CameraMapTests
         Assert.Equal(1500, p.SnapDuration(.25f));
         p.Rates.ZoomRatioPercent = 200;
         p.Dial.SetEstimate(p.Zoom, 100);
-        Assert.Equal(750, p.SnapDuration(.25f));
+        Assert.Equal(5, p.Drive.StickPercent, 5);
+        Assert.Equal(1500, p.SnapDuration(.25f));
         p.SnapMs = 800;
-        Assert.Equal(1000, p.SnapDuration(.25f));
+        Assert.Equal(2000, p.SnapDuration(.25f));
+    }
+
+    [Fact]
+    public void SliderSelectsConstantScreenSpeedAcrossZoomAndDistance()
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        var p = profiles.Active;
+        p.MapSpeed = 20;
+        p.Rates.Record(30, new(20, Control.LeftStick, 0, 0, .25f, 500));
+        p.Rates.Record(90, new(20, Control.LeftStick, 0, 0, .50f, 500));
+        // Recalibrating the reference must not turn the other zoom into the reference.
+        p.Rates.Record(30, new(20, Control.LeftStick, 0, 0, .25f, 500));
+        p = Profiles.Decode(profiles.Encode()).Active;
+        foreach (var zoom in new[] { 30, 45, 60, 75, 90 })
+        {
+            p.Dial.SetEstimate(p.Zoom, zoom);
+            Assert.Equal(500, p.Rate.PixelsPerSecond(2000), 5);
+            Assert.Equal(200, p.SnapDuration(.10f));
+            Assert.Equal(1000, p.SnapDuration(.50f));
+            Assert.Equal(p.Analog(new(50, 0), true).Length(), p.Analog(new(300, -400), true).Length(), 5);
+        }
+        Assert.Equal(.1f, p.Analog(new(100, 0), true).X, 5);
+        Assert.Equal(.2f, p.Analog(new(100, 0), true, calibrating: true).X, 5);
+        p.MapSpeed = 40;
+        Assert.Equal(.2f, p.Analog(new(100, 0), true).X, 5);
+        Assert.Equal(500, p.SnapDuration(.50f));
+    }
+
+    [Fact]
+    public void AtStickLimitsTimingUsesAchievableSpeed()
+    {
+        var p = Profile.Assignments();
+        p.MapSpeed = 80;
+        p.Rates.Record(10, new(80, Control.LeftStick, 0, 0, .50f, 500));
+        p.Rates.Record(70, new(80, Control.LeftStick, 0, 0, .20f, 500));
+        p.Dial.SetEstimate(p.Zoom, 70);
+        Assert.True(p.Drive.Limited);
+        Assert.Equal(100, p.Drive.StickPercent);
+        Assert.Equal(1000, p.SnapDuration(.5f));
+    }
+
+    [Fact]
+    public void HoverStartsLikeSnapAndOnlySettlesOnFirstMove()
+    {
+        var saved = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        var p = Profile.Assignments();
+        p.MapSpeed = 10;
+        List<Touch> touches = [];
+        var controller = new Controller(saved, touches.Add);
+        controller.Drag(Control.LeftStick, p.Analog(new(60, 0), true), true);
+        controller.Drag(Control.LeftStick, p.Analog(new(300, -400), true), true);
+        controller.Release();
+        Assert.Equal([0, Controller.SettleMs, 0, 0, 0], touches.Select(t => t.Delay));
+        var center = saved.Position(Control.LeftStick);
+        Assert.Equal(15.75f, Vector2.Distance(center, touches[1].Position), 3);
+        Assert.Equal(15.75f, Vector2.Distance(center, touches[2].Position), 3);
+        Assert.Equal(center, touches[^1].Position);
     }
 
     [Fact]

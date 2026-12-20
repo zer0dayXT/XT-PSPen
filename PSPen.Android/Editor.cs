@@ -53,11 +53,12 @@ public partial class MainActivity
         var readout = Label(body, "", 18, White, true);
         void RefreshRate()
         {
-            var rate = p.Rates.Lookup(stick, zoom, speed, p.SnapMs);
+            var drive = p.Rates.Plan(stick, zoom, speed, p.SnapMs);
+            var rate = drive.Rate;
             double distance = pixels * 2.0 / width;
             string limit = rate.Milliseconds(distance) > SnapTravel.ConfirmedLimitMs ? " (limited)" : "";
             readout.Text = p.SnapMs == 0 ? "Snap is off" :
-                $"{rate.Source}   ·   {rate.PixelsPerSecond(width):N0} px/s\n{pixels} px in {rate.Duration(distance)} ms{limit}";
+                $"{(drive.Limited ? "Limited" : rate.Source.ToString())}   ·   {rate.PixelsPerSecond(width):N0} px/s   ·   Stick {drive.StickPercent:F1}%\n{pixels} px in {rate.Duration(distance)} ms{limit}";
         }
         void Scale(string name, string unit, int max, int value, Action<int> set)
         {
@@ -72,7 +73,7 @@ public partial class MainActivity
             body.AddView(slider, new LinearLayout.LayoutParams(-1, D(48)));
         }
         Scale("Zoom", "%", 100, zoom, v => zoom = v);
-        Scale("Stick speed", "%", 100, speed, v => speed = v);
+        Scale("Map speed", "%", 100, speed, v => speed = v);
         Scale("Distance from center", " px", width * 3 / 5, pixels, v => pixels = v);
         RefreshRate();
         new AlertDialog.Builder(this)!.SetTitle("Offline camera map")!.SetView(scroll)!
@@ -200,7 +201,7 @@ public partial class MainActivity
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Map speed controls hover panning. If the camera stops moving at a low setting, raise it one point at a time. Drag sensitivity and full travel affect button drags only."
+            ? "Map speed sets the target for hover and snap. The offline map adjusts stick strength across zoom levels using your first calibration as the reference. Drag sensitivity and full travel affect button drags only."
             : "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update, Func<int, string>? display = null)
         {

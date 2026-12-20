@@ -147,6 +147,7 @@ public partial class PenService : AccessibilityService
     void Close()
     {
         monitor.RemoveCallbacksAndMessages(null);
+        EndStickCheck();
         EndTuning();
         CancelRange();
         if (mapping) Pause();
@@ -260,8 +261,23 @@ public partial class PenService : AccessibilityService
         button.SetMinimumWidth(D(52));
         button.SetPadding(D(12), D(4), D(12), D(4));
         button.SetAllCaps(false);
+        if (name.Length <= 32)
+        {
+            button.SetMaxLines(1);
+            button.SetMinWidth(Math.Max(D(52), (int)Math.Ceiling(button.Paint!.MeasureText(name)) + D(28)));
+        }
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
+        // Locate only PSPen's diagnostic controls for screen-free testing.
+        if (name is "Check layout" or "Test stick" or "Done")
+            ui.PostDelayed(() =>
+            {
+                using var bounds = new Rect();
+                if (!button.IsShown || !button.GetGlobalVisibleRect(bounds)) return;
+                int[] location = new int[2];
+                button.RootView!.GetLocationOnScreen(location);
+                Android.Util.Log.Info("PSPen", $"Tool {name} at {location[0] + bounds.CenterX()},{location[1] + bounds.CenterY()}");
+            }, 600);
         button.Click += (_, _) =>
         {
             try { action(); }
@@ -272,6 +288,7 @@ public partial class PenService : AccessibilityService
 
     void ShowBar()
     {
+        EndStickCheck();
         Remove(ref bar);
         zoomLabel = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -281,6 +298,13 @@ public partial class PenService : AccessibilityService
         {
             static string SpeedLabel(Profile p) => p.UseAssignments ? $"Map {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
             var active = Storage.LoadProfiles(this).Active;
+            if (active.UsingMap && map.Ready(active.Bindings[Gesture.Hover]) && Calibration.IsStick(active.Bindings[Gesture.Hover]))
+            {
+                float radius = map.Radii[active.Bindings[Gesture.Hover]] * map.Height;
+                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.Dial.Percent}%, " +
+                    $"stick radius {radius:F2} px, planned offset {radius * active.Drive.StickPercent / 100:F2} px, " +
+                    $"{active.Rate.Source} {active.Rate.PixelsPerSecond(game.Width()):F1} px/s");
+            }
             var sensitivity = Tool(SpeedLabel(active), () => { });
             sensitivity.Clickable = false;
             void Adjust(bool increase)
@@ -334,10 +358,16 @@ public partial class PenService : AccessibilityService
                 row.AddView(button);
             }
         }
-        bar = row;
-        var lp = Layout(-2, -2);
+        // Samsung can cap wrap-content overlay windows at 580 dp, giving
+        // buttons near the end of the row zero width. Size the window to
+        // the actual row and allow scrolling on narrower displays.
+        row.Measure(0, 0);
+        var strip = new HorizontalScrollView(this);
+        strip.AddView(row, new FrameLayout.LayoutParams(-2, -2));
+        bar = strip;
+        var lp = Layout(Math.Min(game.Width(), row.MeasuredWidth), -2);
         lp.Y = dockBottom ? game.Bottom - D(104) : Math.Max(D(42), game.Top + D(8));
-        wm.AddView(row, lp);
+        wm.AddView(strip, lp);
     }
 
     Calibration draft = new();
@@ -418,9 +448,10 @@ public partial class PenService : AccessibilityService
     {
         if (profile.UsingMap)
         {
-            var cell = profile.Rate;
+            var drive = profile.Drive;
+            var cell = drive.Rate;
             string goal = profile.Dial.Requested == profile.Dial.Percent ? "" : $" → {profile.Dial.Requested}%";
-            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {cell.Source} {cell.PixelsPerSecond(game.Width()):F0} px/s";
+            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
@@ -469,7 +500,8 @@ public partial class PenService : AccessibilityService
         {
             if (signal.SnapMs > 0)
             {
-                Android.Util.Log.Info("PSPen", $"Snap {signal.SnapMs} ms at {profile.MapSpeed}%, {ZoomText()}");
+                float travel = Vector2.Distance(map.Position(signal.Control), map.Deflect(signal.Control, v));
+                Android.Util.Log.Info("PSPen", $"Snap {signal.SnapMs} ms at slider {profile.MapSpeed}%, stick {v.Length():P2} ({travel:F2} px), {ZoomText()}");
                 pulsing = true;
                 Watch(Vector2.Normalize(v * new Vector2(profile.InvertX ? -1 : 1, profile.InvertY ? -1 : 1)));
                 reader!.WaitForStick();
@@ -480,7 +512,7 @@ public partial class PenService : AccessibilityService
                     reader?.StickReleased(sentMs);
                 });
             }
-            else controller?.Drag(signal.Control, v);
+            else controller?.Drag(signal.Control, v, settle: signal.Gesture == Gesture.Hover);
         }
         else
         {
@@ -537,14 +569,16 @@ public partial class PenService : AccessibilityService
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }
-            if (bar is LinearLayout row)
+            if (bar is HorizontalScrollView strip && strip.GetChildAt(0) is LinearLayout row)
             {
+                int[] location = new int[2];
+                strip.GetLocationOnScreen(location);
+                using var bounds = new Rect();
                 for (int i = 0; i < row.ChildCount; i++)
                 {
                     var child = row.GetChildAt(i)!;
-                    int[] xy = new int[2];
-                    child.GetLocationOnScreen(xy);
-                    if (p.X >= xy[0] && p.X < xy[0] + child.Width && p.Y >= xy[1] && p.Y < xy[1] + child.Height)
+                    if (child.GetGlobalVisibleRect(bounds) &&
+                        bounds.Contains((int)p.X - location[0], (int)p.Y - location[1]))
                     { reader?.Cancel(); child.PerformClick(); return; }
                 }
             }

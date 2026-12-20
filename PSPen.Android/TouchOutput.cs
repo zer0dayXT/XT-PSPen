@@ -62,6 +62,11 @@ internal sealed class TouchOutput(Action<string> failure)
                         Monitor.Wait(queue, (int)remaining);
                 }
                 if (version != generation) continue;
+                // During the initial neutral dwell a hover may change direction
+                // or stop altogether. Never send the obsolete first deflection.
+                if (lastPhase == Phase.Down && next is { Phase: Phase.Move, Delay: Controller.SettleMs } &&
+                    queue.First?.Value is { Phase: Phase.Move or Phase.Cancel, Delay: 0 })
+                    continue;
             }
             try
             {

@@ -101,16 +101,17 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         }
     }
 
-    public void Drag(Control key, Vector2 direction)
+    public void Drag(Control key, Vector2 direction, bool settle = false)
     {
         if (!Calibration.IsStick(key) || !map.Ready(key)) return;
-        if (held != key)
+        bool first = held != key;
+        if (first)
         {
             Release();
             held = key;
             Emit(Phase.Down, map.Position(key));
         }
-        Emit(Phase.Move, map.Deflect(key, direction));
+        Emit(Phase.Move, map.Deflect(key, direction), first && settle ? SettleMs : 0);
     }
 
     // Let Android establish the neutral contact before deflecting. Immediate
