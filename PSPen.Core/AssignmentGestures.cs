@@ -329,11 +329,23 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             snapOffset = target / (size.X / 2);
             if (!profile.UsingMap && feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
             trace?.Invoke($"Snap source {(profile.UsingMap ? profile.Rate.Source.ToString() : feedback.Status)}, target distance {snapOffset.Length():P2} of half width");
-            int duration = snapDuration = profile.SnapDuration(snapOffset.Length());
+            var adjusted = target;
+            float distance = snapOffset.Length();
+            if (profile.Rates.AimFor(profile) is { Aim: { } correction } source)
+            {
+                var command = correction.Correct(snapOffset);
+                distance = command.Length();
+                // Preserve original magnitude for the pen dead zone. Only
+                // direction and duration change, never the slider strength.
+                adjusted = Vector2.Normalize(command) * target.Length();
+                trace?.Invoke($"Aim from zoom {source.Zoom}% speed {source.Speed}% · target {snapOffset.X:F4},{snapOffset.Y:F4} · command {command.X:F4},{command.Y:F4}");
+            }
+            else if (!profile.UsingMap && profile.Zoom.Enabled && profile.TravelFit is { } fit)
+                adjusted = fit.Aim.Apply(target);
+            int duration = snapDuration = profile.SnapDuration(distance);
             snapEnd = now + duration;
             hoverPoint = p;
             hovering = true;
-            var adjusted = !profile.UsingMap && profile.Zoom.Enabled && profile.TravelFit is { } fit ? fit.Aim.Apply(target) : target;
             emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(adjusted, true), SnapMs: duration));
             return;
         }

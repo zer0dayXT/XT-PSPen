@@ -93,6 +93,19 @@ With the offline map disabled, **Legacy zoom and click learning** enables the pr
 - PSPen saves estimates with the profile. It interpolates between known steps and limits predictions beyond them. **Edit mappings → Reset zoom estimates → Save** clears the counter and saved samples. Turning off adaptation stops tracking and learning.
 - PSPen has no direct access to game coordinates. When tracking is unavailable only trigger timing and pen corrections inform the estimates. Direct controller or finger input, zoom limits, menus and switching maps can put the counter out of sync. Identical stick commands may also move the map differently due to camera acceleration or streaming latency.
 
+### Guided snap direction test
+
+Use **Tune aim** on the paused toolbar with **Use offline camera map** enabled. This measures both direction and speed. **Snap ✓** and **Tune snap** still open the shorter speed test below.
+
+1. Keep the same zoom and speed throughout. For each round, use the virtual stick with your finger to find a distinctive star near the middle before pressing **Start test**. For the vertical and diagonal tests, start a little below center to leave room above.
+2. Tap a star once and lift. PSPen pans automatically. The star should move left in the horizontal round, up in the vertical round, and up and left in the diagonal round.
+3. When prompted, tap the same star in its new position. Check both rings. **Next** keeps this round and advances. You can pick a different star for the next pair of taps. **Retry** repeats the current round and **Back** revisits a previous one.
+4. After the diagonal round, press **Save aim** to save all three readings together. **Cancel** leaves the saved profile unchanged. Resume with **▶ PSPen**, hover over a star and briefly click the pen button. **Aim ✓** reopens the test.
+
+PSPen uses the horizontal measurement for the speed grid. It uses the two axis measurements to correct sideways drift and unequal speeds, then uses the diagonal measurement to adjust intermediate angles. Only snaps receive these direction and timing corrections. The stick stays at the strength selected by the speed model.
+
+Opposite directions are estimated by reflection. When zoom or speed changes, the closest available calibration for this stick and axis inversion settings supplies the relative corrections. A new speed-only measurement retains these corrections. **Clear offline measurements** clears both speed and direction data on Save. Directional compensation depends on marking the same star accurately and cannot verify where the game stopped.
+
 ### Guided camera speed test
 
 1. Open the galaxy map with the virtual controller visible. Close game menus and choose your usual zoom. Pause **PSPen** and tap **Tune snap** or **Snap ✓**.

@@ -269,7 +269,7 @@ public partial class PenService : AccessibilityService
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
         // Locate only PSPen's diagnostic controls for screen-free testing.
-        if (name is "Check layout" or "Test stick" or "Done" or "Tune snap" or "Start test" or "Reposition" or "Cancel")
+        if (name is "Check layout" or "Test stick" or "Done" or "Tune snap" or "Tune aim" or "Start test" or "Reposition" or "Cancel")
             ui.PostDelayed(() =>
             {
                 using var bounds = new Rect();
@@ -324,7 +324,11 @@ public partial class PenService : AccessibilityService
                     ShowBar();
                 }));
             if (active.UseAssignments && active.SnapMs > 0 && Calibration.IsStick(active.Bindings[Gesture.Hover]))
-                row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", TuneSnap));
+            {
+                row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", () => TuneSnap()));
+                if (active.UsingMap)
+                    row.AddView(Tool(active.Rates.AimFor(active) == null ? "Tune aim" : "Aim ✓", () => TuneSnap(true)));
+            }
             if (active.UseAssignments && active.Dial.Enabled)
                 row.AddView(Tool("Tune zoom", TuneZoom));
             var suspects = map.SuspectTargets();

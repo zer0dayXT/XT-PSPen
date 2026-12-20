@@ -11,7 +11,10 @@ public readonly record struct CameraRate(double UnitsPerSecond, RateSource Sourc
         SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
 }
 
-public sealed record CameraSample(Control Stick, int Zoom, int Speed, double UnitsPerSecond);
+public sealed record CameraSample(Control Stick, int Zoom, int Speed, double UnitsPerSecond)
+{
+    public DirectionalAim? Aim { get; init; }
+}
 public readonly record struct CameraDrive(double StickPercent, CameraRate Rate, bool Limited);
 
 public sealed class CameraMap
@@ -23,17 +26,33 @@ public sealed class CameraMap
     CameraRate[,]? rates;
     (Control Stick, int BaseMs, int Ratio) key;
 
-    public void Record(int zoom, SnapTravel motion)
+    public void Record(int zoom, SnapTravel motion, DirectionalAim? aim = null)
     {
         if (zoom is < 1 or > 100 || motion.Speed is < 1 or > 100 || !motion.Reliable ||
             !Calibration.IsStick(motion.Stick) || !float.IsFinite(motion.Far))
             throw new ArgumentException("Expected a valid landmark measurement.");
         int index = Samples.FindIndex(s => s.Zoom == zoom && s.Speed == motion.Speed && s.Stick == motion.Stick);
-        var sample = new CameraSample(motion.Stick, zoom, motion.Speed, motion.Far * 1000.0 / motion.FarMs);
+        var sample = new CameraSample(motion.Stick, zoom, motion.Speed, motion.Far * 1000.0 / motion.FarMs)
+        {
+            Aim = aim ?? (index < 0 ? null : Samples[index].Aim)
+        };
         // Keep the first calibration zoom stable when a cell is remeasured.
         if (index < 0) Samples.Add(sample);
         else Samples[index] = sample;
         rates = null;
+    }
+
+    // Reuse relative axis response at nearby settings. The existing camera
+    // grid still supplies the horizontal rate at the actual stick strength.
+    public CameraSample? AimFor(Profile p)
+    {
+        if (!p.UsingMap) return null;
+        var stick = p.Bindings[Gesture.Hover];
+        double strength = p.Drive.StickPercent;
+        return Samples.Where(s => s.Stick == stick && s.Speed is >= 1 and <= 100 &&
+            s.Zoom is >= 1 and <= 100 && s.Aim?.Usable(p) == true)
+            .MinBy(s => Math.Pow((s.Zoom - p.Dial.Percent) / 50d, 2) +
+                Math.Pow(Math.Log2(s.Speed / strength), 2));
     }
 
     // The slider selects a screen speed at the first calibration zoom. Find

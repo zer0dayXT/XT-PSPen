@@ -45,7 +45,7 @@ public partial class PenService
         }
     }
 
-    void TuneSnap()
+    void TuneSnap(bool directional = false)
     {
         var profiles = Storage.LoadProfiles(this);
         var p = profiles.Active;
@@ -57,6 +57,10 @@ public partial class PenService
         }
         Remove(ref bar);
         int length = SnapTravel.SuggestedTest(p);
+        int round = 0;
+        var accepted = new AimReading[2];
+        string[] names = ["Horizontal", "Vertical", "Diagonal"];
+        string[] motion = ["left", "up", "up and left"];
         int sentMs = 0;
         Vector2 start = default;
 
@@ -67,19 +71,22 @@ public partial class PenService
             ShowBar();
         }
 
-        void Save(SnapTravel sample)
+        void Save(SnapTravel sample, DirectionalAim? aim = null)
         {
-            if (p.UsingMap) p.Rates.Record(p.Dial.Percent, sample);
+            if (p.UsingMap) p.Rates.Record(p.Dial.Percent, sample, aim);
             else p.TravelFit = sample;
             Storage.SaveProfiles(this, profiles);
             var saved = Storage.LoadProfiles(this).Active;
-            if (!saved.Tuned || (p.UsingMap ? saved.CalibrationRate != p.CalibrationRate : saved.TravelFit != sample))
+            bool verified = aim == null || saved.Rates.Samples.Any(s => s.Stick == key && s.Speed == p.MapSpeed &&
+                s.Zoom == p.Dial.Percent && s.Aim == aim);
+            if (!verified || !saved.Tuned || (p.UsingMap ? saved.CalibrationRate != p.CalibrationRate : saved.TravelFit != sample))
             {
                 Toast.MakeText(this, "Couldn't verify the measurement. Retry or cancel.", ToastLength.Long)!.Show();
                 return;
             }
             Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {p.SnapDuration(1)} ms to edge");
-            Toast.MakeText(this, $"Snap saved at zoom ≈{p.Dial.Percent}%, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
+            if (aim != null) Android.Util.Log.Info("PSPen", $"Saved directional calibration {aim}");
+            Toast.MakeText(this, $"{(aim == null ? "Speed" : "Aim and speed")} saved at zoom ≈{p.Dial.Percent}%, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
             Finish();
         }
 
@@ -113,6 +120,12 @@ public partial class PenService
             }
             string title, detail;
             void Setup() => Guide(SnapStep.Position);
+            void Next(AimReading reading)
+            {
+                accepted[round++] = reading;
+                length = SnapTravel.SuggestedTest(p);
+                Setup();
+            }
             bool shorter = length > 0;
             bool longer = length + 1 < SnapTravel.TestDurations.Length;
             switch (step)
@@ -120,6 +133,11 @@ public partial class PenService
                 case SnapStep.Position:
                     title = $"Camera speed test   ·   Map {p.MapSpeed}%   ·   {duration} ms";
                     detail = "Use your finger on the virtual stick now. Find a distinct star near the center, away from map edges. Keep the same zoom.";
+                    if (directional)
+                    {
+                        title = $"Map {p.MapSpeed}%   ·   {duration} ms";
+                        detail = $"Use the virtual stick now to put a star {(round == 0 ? "near center" : "just below center")}. Keep zoom fixed. The star should move {motion[round]}.";
+                    }
                     Add("Start test", () => Guide(SnapStep.First), true);
                     if (shorter) Add("Shorter", () => { length--; Setup(); });
                     if (longer) Add("Longer", () => { length++; Setup(); });
@@ -127,13 +145,18 @@ public partial class PenService
                 case SnapStep.First:
                     title = "1 of 2   ·   Tap the star once and lift";
                     detail = $"PSPen will pan for {duration} ms automatically. No dragging or pen button. Watch where the star goes.";
+                    if (directional)
+                    {
+                        title = "Tap a star and lift";
+                        detail = $"Watch that star move {motion[round]} during the automatic pan. No dragging or pen button.";
+                    }
                     Add("Reposition", Setup);
                     break;
                 case SnapStep.Second:
-                    title = "2 of 2   ·   Tap the same star where it is now";
+                    title = directional ? "Tap the same star again" : "2 of 2   ·   Tap the same star where it is now";
                     detail = "The amber ring marks its old position. Leave the map still and tap the star itself.";
                     if (longer) Add("No movement", () => { length++; Setup(); });
-                    else Add("No movement", () => { Finish(); Toast.MakeText(this, "Check the stick layout and increase Map speed.", ToastLength.Long)!.Show(); });
+                    else Add("No movement", () => { Setup(); Toast.MakeText(this, "Check for menus and map edges. Cancel to increase Map speed.", ToastLength.Long)!.Show(); });
                     Add("Lost star", () => { if (shorter) length--; Setup(); });
                     break;
                 default:
@@ -148,6 +171,33 @@ public partial class PenService
                             : "Cancel and raise Map speed on the paused toolbar. Check the virtual stick and close any game menus.";
                         if (longer) Add("Try longer", () => { length++; Setup(); }, true);
                     }
+                    else if (directional)
+                    {
+                        var reading = AimReading.Measure(p, round, start, point, game.Width(), sentMs);
+                        if (reading is not { } valid)
+                        {
+                            title = "Check the direction";
+                            detail = $"The star should move {motion[round]}. Retry away from map edges and mark the same star twice.";
+                        }
+                        else
+                        {
+                            Android.Util.Log.Info("PSPen", $"{names[round]} camera velocity {valid.Velocity.X:F1},{valid.Velocity.Y:F1} px/s");
+                            title = $"{valid.Velocity.Length():F0} px/s";
+                            detail = $"Star moved {pixels:F0} px in {sentMs} ms. Check that the rings mark the same star before and after the pan.";
+                            if (round < 2)
+                                Add($"Next · {names[round + 1]}", () => Next(valid), true);
+                            else if (DirectionalAim.Fit(p, accepted[0], accepted[1], valid) is { } fit)
+                            {
+                                detail = $"Horizontal {accepted[0].Velocity.Length():F0}   ·   Vertical {accepted[1].Velocity.Length():F0}   ·   Diagonal {valid.Velocity.Length():F0} px/s\nSave all three to correct snap direction and hold time.";
+                                Add("Save aim", () => Save(accepted[0].Travel, fit), true);
+                            }
+                            else
+                            {
+                                title = "Inconsistent directions";
+                                detail = "Retry the diagonal or go back to check an earlier round. Keep zoom fixed and avoid map edges.";
+                            }
+                        }
+                    }
                     else
                     {
                         title = $"{pixels * 1000 / sentMs:F0} px/s   ·   {pixels:F0} px in {sentMs} ms";
@@ -156,6 +206,12 @@ public partial class PenService
                     }
                     Add("Retry", Setup);
                     break;
+            }
+            if (directional)
+            {
+                if (round > 0 && step is SnapStep.Position or SnapStep.Review)
+                    Add("Back", () => { round--; length = SnapTravel.SuggestedTest(p); Setup(); });
+                title = $"{round + 1}/3  {names[round]}   ·   {title}";
             }
             Android.Util.Log.Info("PSPen", $"Tune snap · {title}");
             Label(title, 18, Color.Rgb(103, 229, 193));
@@ -230,7 +286,7 @@ public partial class PenService
                 tuningStick = new Controller(map, SendToGame);
                 // Measure the raw slider position, independent of any previous
                 // compensation. Recording a compensated input would bias the table.
-                var test = p.Analog(new Vector2(100, 0), true, calibrating: true);
+                var test = p.Analog(AimReading.Direction(round) * 100, true, calibrating: true);
                 var offset = map.Deflect(key, test) - map.Position(key);
                 Android.Util.Log.Info("PSPen", $"Testing {key} {offset.Length():F2} px from neutral at {p.MapSpeed}% for {duration} ms");
                 tuningStick.Pulse(key, test, duration, elapsed =>
