@@ -13,6 +13,8 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit)
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
     public bool SnapEnabled => HasHover && profile.SnapMs > 0;
     public bool PointToPan { get; } = profile.PointToPan;
+    public void WaitForStick() => (recognizer as AssignmentGestures)?.WaitForStick();
+    public void StickReleased() => (recognizer as AssignmentGestures)?.StickReleased(SystemClock.UptimeMillis());
 
     public void Read(MotionEvent e, Vector2 p, Vector2 size)
     {

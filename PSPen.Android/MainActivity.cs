@@ -168,6 +168,30 @@ public partial class MainActivity : Activity
             pad.Parent?.RequestDisallowInterceptTouchEvent(true);
         };
         diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(248)));
+        ActionButton(diagnostics, "Test snap timing", () =>
+        {
+            var visible = new Rect();
+            if (!PenService.Authorized || !HasWindowFocus || !pad.GetLocalVisibleRect(visible) ||
+                visible.Width() < D(100) || visible.Height() < D(30))
+            {
+                counts.Text = "Check Shizuku and scroll until the pad is visible.";
+                return;
+            }
+            int[] xy = new int[2];
+            pad.GetLocationOnScreen(xy);
+            var center = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
+            var map = new Calibration { Width = Resources!.DisplayMetrics!.WidthPixels, Height = Resources.DisplayMetrics.HeightPixels };
+            map.Place(Control.LeftStick, center);
+            if (!map.SetRadius(Control.LeftStick, center + new Vector2(visible.Width() / 4, 0))) return;
+            downs = moves = ups = cancels = 0;
+            probe?.Cancel();
+            var test = probe = new TouchOutput(message => counts.Text = message);
+            var stick = new Controller(map, test.Send);
+            stick.Pulse(Control.LeftStick, Vector2.UnitX, 320, () =>
+            {
+                if (probe == test && HasWindowFocus) stick.Pulse(Control.LeftStick, -Vector2.UnitX, 40, () => { });
+            });
+        });
     }
 
     void Launch(string package)

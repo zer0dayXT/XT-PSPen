@@ -28,9 +28,9 @@ public partial class PenService
             return;
         }
         Remove(ref bar);
-        int step = 0;
-        float first = 0;
-        Vector2 previous = default;
+        int[] lengths = [120, 320, 800, 1600];
+        int length = 1;
+        Vector2? start = null;
         SnapTravel? result = null;
 
         void Finish()
@@ -40,7 +40,15 @@ public partial class PenService
             ShowBar();
         }
 
-        void Prompt(string message, bool retry = false)
+        void Restart(int index)
+        {
+            length = index;
+            result = null;
+            start = null;
+            Prompt($"1/2   Tap a star near center. One {lengths[length]} ms pan at {p.MapSpeed}%.");
+        }
+
+        void Prompt(string message)
         {
             Remove(ref calibrator);
             var panel = new FrameLayout(this) { Clickable = true };
@@ -48,48 +56,55 @@ public partial class PenService
             var label = Tool(message, () => { });
             label.Clickable = false;
             row.AddView(label);
-            if (retry || result != null) row.AddView(Tool("Retry", TuneSnap));
-            row.AddView(Tool("Cancel", Finish));
             if (result != null)
                 row.AddView(Tool("Save", () =>
                 {
                     p.TravelFit = result;
                     Storage.SaveProfiles(this, profiles);
+                    var saved = Storage.LoadProfiles(this).Active;
+                    if (!saved.Tuned || saved.TravelFit != result)
+                    {
+                        Toast.MakeText(this, "Couldn't verify the measurement. Retry or cancel.", ToastLength.Long)!.Show();
+                        return;
+                    }
+                    Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {result.Duration(1)} ms to edge");
+                    Toast.MakeText(this, $"Snap saved at {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
                     Finish();
                 }));
+            if (start != null) row.AddView(Tool("Retry", () => Restart(length)));
+            if (length > 0) row.AddView(Tool("Shorter test", () => Restart(length - 1)));
+            if (length < lengths.Length - 1) row.AddView(Tool("Longer test", () => Restart(length + 1)));
+            row.AddView(Tool("Cancel", Finish));
             panel.AddView(row, new FrameLayout.LayoutParams(-2, -2, GravityFlags.Top | GravityFlags.CenterHorizontal)
                 { TopMargin = game.Top + D(52) });
             panel.Touch += (_, a) =>
             {
                 a.Handled = true;
-                if (retry || result != null || calibrator != panel || a.Event?.ActionMasked != MotionEventActions.Up) return;
+                if (result != null || calibrator != panel || a.Event?.ActionMasked != MotionEventActions.Up) return;
                 var location = new Vector2(a.Event.RawX, a.Event.RawY);
                 if (!game.Contains((int)location.X, (int)location.Y) || location.Y < game.Top + D(108)) return;
                 if (!RemoteFocused() || !Authorized) { Close(); return; }
-                if (step > 0)
+                int duration = lengths[length];
+                if (start is { } before)
                 {
-                    float shift = SnapTravel.Measure(previous, location, game.Width(), step == 1 ? 1 : -1);
-                    if (shift == 0) { Prompt("Too little travel or wrong direction. Check map speed and retry.", true); return; }
-                    if (step == 2)
-                    {
-                        result = SnapTravel.Fit(p, first, shift);
-                        if (result == null) Prompt("Inconsistent distances. Try again with the same star.", true);
-                        else Prompt($"Map {p.MapSpeed}%    ·    Estimated center to edge {result.Duration(1)} ms");
-                        return;
-                    }
-                    first = shift;
+                    result = SnapTravel.Measure(p, before, location, game.Width(), duration);
+                    float pixels = Vector2.Distance(before, location);
+                    Android.Util.Log.Info("PSPen", $"Snap sample {pixels:F0} px over {duration} ms at {p.MapSpeed}%");
+                    if (result == null)
+                        Prompt("No visible shift. Tap the star again or try a longer test.");
+                    else
+                        Prompt($"{pixels:F0} px in {duration} ms   ·   {pixels * 1000 / duration:F0} px/s" +
+                            (pixels < 40 ? "   ·   Small sample" : ""));
+                    return;
                 }
-                previous = location;
-                int duration = step == 0 ? SnapTravel.FirstMs : SnapTravel.ReturnMs(first);
-                int sign = step == 0 ? 1 : -1;
-                step++;
-                Pan(duration, sign);
+                start = location;
+                Pan(duration);
             };
             calibrator = panel;
             wm.AddView(panel, Layout(-1, -1));
         }
 
-        void Pan(int duration, int direction)
+        void Pan(int duration)
         {
             // Only a narrow strip may intercept touches during the measurement.
             // The stick must land on Remote Play, never the calibration panel.
@@ -105,22 +120,19 @@ public partial class PenService
                 if (!RemoteFocused() || !Authorized || map.WindowFrame != Frame) { Close(); return; }
                 blockedOutput = false;
                 tuningStick = new Controller(map, SendToGame);
-                tuningStick.Drag(key, p.Analog(new Vector2(direction * 100, 0), true));
-                ui.PostDelayed(() =>
+                tuningStick.Pulse(key, p.Analog(new Vector2(100, 0), true), duration, () =>
                 {
                     if (calibrator != strip) return;
-                    tuningStick?.Release();
                     tuningStick = null;
                     ui.PostDelayed(() =>
                     {
                         if (calibrator == strip)
-                            Prompt(step == 1 ? "2/3   Tap the same star. The map will pan back."
-                                : "3/3   Tap the same star once more.");
+                            Prompt("2/2   Tap the same star at its new position.");
                     }, 650);
-                }, duration);
+                });
             }, 180);
         }
 
-        Prompt("1/3   Tap a star near the center. The map will pan right.");
+        Restart(length);
     }
 }

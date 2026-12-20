@@ -50,11 +50,15 @@ The app selects this profile once on first launch after updating. **Switch profi
 ### Tune snap for your zoom level
 
 1. In Stellaris, choose your usual zoom level on an open part of the map, away from its edges. Pause PSPen and tap **Tune snap**.
-2. Tap a recognizable star near the center. PSPen briefly pans right. Wait for the next prompt.
-3. Tap the **same star** in its new position. PSPen pans back. Tap that star a third time and press **Save**.
+2. Tap a recognizable star near the center. PSPen pans once for 320 ms. Wait for the second prompt.
+3. Tap the **same star** in its new position. Check the travel in pixels and the speed in pixels per second. Press **Save**. The paused toolbar should show **Snap ✓** with your speed. Tap that button to measure again.
 4. Start PSPen and click the pen button over a target. Let the map stop before tapping to select.
 
-The two measurements estimate how long a stick movement should last for the distance from the crosshairs. The estimate uses the same scale in all directions. Zoom changes, camera acceleration and streaming lag can affect where it lands. PSPen does not capture game frames or verify the landing. Use **Retune snap** after changing zoom. The measurement applies only at the saved map speed and stick binding. Other speeds use the manual setting until tuned. **Edit mappings → Stick response → Manual snap duration** replaces the measurement with a fixed time to the side edge (default 600 ms, zero disables snaps).
+If the star hardly moves, choose **Longer test** and repeat both taps. If it disappears off the screen, choose **Shorter test**. PSPen accepts shifts of at least four pixels without requiring a matching return pan. Larger samples reduce the effect of small tapping errors. The test pans move the game map. **Cancel** discards the measurement.
+
+For a new measurement, PSPen divides the target's distance from the crosshairs by the measured speed. A star that travels 160 pixels in 320 ms gives a speed of 500 pixels per second, so a target 100 pixels away gets a 200 ms pan. Timed pans are limited to 17–5000 ms, and a single speed is used in all directions. The input worker times both tests and snaps from stick deflection to neutral. **Test snap timing** on the diagnostic pad runs a 320 ms and a 40 ms movement locally. The PSPen log shows the time between input commands.
+
+Zoom changes, camera acceleration and streaming lag can affect where the target lands. PSPen does not capture game frames or verify the landing. Repeat the measurement after changing zoom. The measurement applies only at the saved map speed and stick binding. Other speeds use the manual setting until tuned. **Edit mappings → Stick response → Manual snap duration** replaces the measurement with a fixed time to the side edge (default 600 ms, zero disables snaps).
 
 ## Original Stellaris defaults
 

@@ -10,6 +10,7 @@ internal sealed class TouchOutput(Action<string> failure)
     readonly LinkedList<Touch> queue = new();
     readonly Handler ui = new(Looper.MainLooper!);
     bool running;
+    long deflectedAt;
     int generation;
     Vector2? active;
     ShizukuBinderWrapper? input;
@@ -18,7 +19,8 @@ internal sealed class TouchOutput(Action<string> failure)
     {
         lock (queue)
         {
-            if (sample.Phase == Phase.Move && queue.Last?.Value.Phase == Phase.Move)
+            if (sample is { Phase: Phase.Move, Delay: 0 } &&
+                queue.Last?.Value is { Phase: Phase.Move, Delay: 0 })
                 queue.RemoveLast();
             queue.AddLast(sample);
             if (running) return;
@@ -50,7 +52,13 @@ internal sealed class TouchOutput(Action<string> failure)
                 version = generation;
                 next = queue.First.Value;
                 queue.RemoveFirst();
-                if (next.Delay > 0) Monitor.Wait(queue, next.Delay);
+                if (next.Delay > 0)
+                {
+                    long start = next.Phase == Phase.Move ? deflectedAt : SystemClock.UptimeMillis();
+                    long remaining;
+                    while (version == generation && (remaining = start + next.Delay - SystemClock.UptimeMillis()) > 0)
+                        Monitor.Wait(queue, (int)remaining);
+                }
                 if (version != generation) continue;
             }
             try
@@ -61,8 +69,20 @@ internal sealed class TouchOutput(Action<string> failure)
                     next.Position = active.Value;
                 }
                 if (next.Phase == Phase.Down) active = next.Position;
+                long sentAt = SystemClock.UptimeMillis();
                 Deliver(next);
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
+                if (next.Phase == Phase.Move)
+                {
+                    if (next.Delay > 0)
+                        Android.Util.Log.Info("PSPen", $"Stick requested {next.Delay} ms, sent {sentAt - deflectedAt} ms");
+                    deflectedAt = sentAt;
+                }
+                if (next.Completed is { } completed)
+                    ui.Post(() =>
+                    {
+                        if (version == Volatile.Read(ref generation)) completed();
+                    });
             }
             catch (Exception ex)
             {
@@ -85,7 +105,7 @@ internal sealed class TouchOutput(Action<string> failure)
         input ??= new ShizukuBinderWrapper(SystemServiceHelper.GetSystemService("input")
             ?? throw new InvalidOperationException("Input service unavailable"));
         BinderCommand.Run(input, ["touchscreen", "-d", "0", "motionevent", touch.Phase.ToString().ToUpperInvariant(),
-            ((int)touch.Position.X).ToString(), ((int)touch.Position.Y).ToString()]);
+            MathF.Round(touch.Position.X).ToString(), MathF.Round(touch.Position.Y).ToString()]);
     }
 }
 

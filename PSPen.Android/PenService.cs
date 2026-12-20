@@ -294,7 +294,7 @@ public partial class PenService : AccessibilityService
                     ShowBar();
                 }));
             if (active.UseAssignments && active.SnapMs > 0 && Calibration.IsStick(active.Bindings[Gesture.Hover]))
-                row.AddView(Tool(active.Tuned ? "Retune snap" : "Tune snap", TuneSnap));
+                row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", TuneSnap));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));
@@ -398,11 +398,18 @@ public partial class PenService : AccessibilityService
 
     Profile profile = new();
     PenReader? reader;
+    bool pulsing;
     Control missing;
 
     void Dispatch(Signal signal)
     {
-        if (signal.End) { controller?.Release(signal.Cancel); missing = Control.Off; return; }
+        if (signal.End)
+        {
+            if (pulsing) { pulsing = false; output.Cancel(); }
+            controller?.Release(signal.Cancel);
+            missing = Control.Off;
+            return;
+        }
         if (!mapping || signal.Control == Control.Off) return;
         if ((signal.Deflection == null || signal.SnapMs > 0) && !RemoteFocused()) { Close(); return; }
         if (!map.Ready(signal.Control))
@@ -415,8 +422,17 @@ public partial class PenService : AccessibilityService
         if (signal.Deflection is { } v)
         {
             if (signal.SnapMs > 0)
-                Android.Util.Log.Info("PSPen", $"Snap for {signal.SnapMs} ms, then {profile.HoverDelayMs} ms hover delay");
-            controller?.Drag(signal.Control, v);
+            {
+                Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "measured" : "manual")} {signal.SnapMs} ms at {profile.MapSpeed}%");
+                pulsing = true;
+                reader!.WaitForStick();
+                controller!.Pulse(signal.Control, v, signal.SnapMs, () =>
+                {
+                    pulsing = false;
+                    reader?.StickReleased();
+                });
+            }
+            else controller?.Drag(signal.Control, v);
         }
         else
         {
