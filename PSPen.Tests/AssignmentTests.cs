@@ -118,8 +118,50 @@ public class AssignmentTests
         pen.Hover(right, 1901, false, screen);
         pen.Advance(3400);
         Assert.Equal(4, events.Count);
-        pen.Advance(3401);
-        Assert.Equal(new Signal(Gesture.Hover, Control.LeftStick, Vector2.UnitX), events[4]);
+        pen.Hover(right + Vector2.One, 3401, false, screen);
+        pen.Advance(8000);
+        Assert.Equal(4, events.Count);
+        Assert.False(pen.NeedsTimer);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    [InlineData(5000)]
+    public void SnapStopsAtCenterAndTapSelectsWithoutAnotherStickTouch(int delay)
+    {
+        var profile = Profile.Assignments();
+        profile.MapSpeed = 10;
+        profile.HoverDelayMs = delay;
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        List<Touch> touches = [];
+        var output = new Controller(map, touches.Add);
+        var reader = new AssignmentGestures(profile, signal =>
+        {
+            if (signal.End) output.Release(signal.Cancel);
+            else if (signal.Deflection is { } v) output.Drag(signal.Control, v);
+            else output.Press(signal.Control);
+        });
+        var target = p + new Vector2(100, 0);
+        reader.Hover(target, 0, true, screen);
+        reader.Hover(target, 50, false, screen);
+        reader.Advance(200);
+        var center = map.Position(Control.LeftStick);
+        Assert.Equal(new Touch(Phase.Move, center), touches[^2]);
+        Assert.Equal(new Touch(Phase.Up, center), touches[^1]);
+        for (int t = 201; t < 6000; t += 16)
+        {
+            reader.Hover(target + new Vector2(t % 3, 0), t, false, screen);
+            reader.Advance(t);
+        }
+        reader.Leave();
+        reader.Begin(target, 6000, false, screen);
+        reader.Finish(target, 6040, false);
+        reader.Advance(6300);
+        Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up, Phase.Down, Phase.Up],
+            touches.Select(t => t.Phase));
+        Assert.Equal(map.Position(Control.Cross), touches[^1].Position);
     }
 
     [Fact]

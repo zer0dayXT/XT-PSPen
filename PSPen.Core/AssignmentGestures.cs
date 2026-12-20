@@ -21,6 +21,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     bool aimPending;
     Vector2? snapTarget;
     long snapEnd;
+    Vector2? parked;
 
     public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null) ||
         (down && !consumed && !dragging && (side ? moved : !moved));
@@ -82,7 +83,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         if (snapEnd != 0)
         {
-            if (now >= snapEnd) Leave(); // next hover starts a fresh delay
+            if (now >= snapEnd) StopSnap(now);
             return;
         }
         if (!down)
@@ -225,19 +226,32 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
             snapTarget = null;
             if (taps > 0 || now < hoverAfter || target.Length() <= Math.Max(8, profile.DeadZone))
             {
-                Leave();
+                hoverPoint = p;
+                StopSnap(now);
                 return;
             }
             int duration = Math.Clamp((int)MathF.Round(profile.SnapMs * target.Length() / (size.X / 2)), 65, 2500);
             snapEnd = now + duration;
+            hoverPoint = p;
             hovering = true;
             emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(target, true), SnapMs: duration));
             return;
         }
         if (snapEnd != 0)
         {
-            if (now >= snapEnd) Leave();
+            hoverPoint = p;
+            if (now >= snapEnd) StopSnap(now);
             return;
+        }
+        if (parked is { } resting)
+        {
+            // While the stick is neutral the user can move to the crosshairs
+            // to select. Don't let that travel or pen jitter queue another pan.
+            if (now - hoverStart < profile.HoverDelayMs) { parked = p; return; }
+            if (Vector2.Distance(resting, p) < Math.Max(12, profile.DeadZone)) return;
+            parked = null;
+            if (profile.PointToPan) aim = p - size / 2;
+            else anchor = hoverPoint = resting;
         }
         if (profile.PointToPan && size.X > 0 && size.Y > 0)
         {
@@ -262,6 +276,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
         if (!hovering && delta.Length() <= profile.DeadZone) return;
         hovering = true;
         Stick(Gesture.Hover, delta);
+    }
+
+    void StopSnap(long now)
+    {
+        Leave();
+        hoverStart = now;
+        parked = hoverPoint;
     }
 
     // The pen's offset from the game center controls direction. A stationary
@@ -296,6 +317,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     {
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
+        parked = null;
         aim = null;
         snapTarget = null;
         snapEnd = 0;
