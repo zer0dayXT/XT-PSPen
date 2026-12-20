@@ -25,18 +25,18 @@ public class SnapTravelTests
         var profile = Profile.Assignments();
         Assert.Equal(30, profile.SnapDuration(.05f));
         Assert.Equal(60, profile.SnapDuration(.10f));
-        var slow = SnapTravel.Measure(profile, Vector2.Zero, new(12, 0), 2960, 320)!;
+        var slow = SnapTravel.Measure(profile, Vector2.Zero, new(160, 0), 2960, 320)!;
         Assert.Equal(SnapTravel.LimitMs, slow.Duration(1.2f));
     }
 
     [Fact]
-    public void RejectsImperceptibleMovementButAcceptsPreviouslyRejectedTravel()
+    public void RejectsTinySamplesButAcceptsDiagonalTravel()
     {
         var a = new Vector2(500, 300);
         var profile = Profile.Assignments();
         Assert.Null(SnapTravel.Measure(profile, a, a, 2960, 320));
         Assert.Null(SnapTravel.Measure(profile, a, a + Vector2.One, 2960, 320));
-        Assert.NotNull(SnapTravel.Measure(profile, a, new(510, 300), 2960, 320));
+        Assert.Null(SnapTravel.Measure(profile, a, new(510, 300), 2960, 320));
         Assert.NotNull(SnapTravel.Measure(profile, a, new(400, 180), 2960, 320));
     }
 

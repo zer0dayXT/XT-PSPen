@@ -8,18 +8,22 @@ namespace PSPen.Core;
 public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs, float Far, int FarMs)
 {
     public const int MinimumMs = 17;
-    public const int LimitMs = 5000;
+    public const int LimitMs = 900;
+    public const float MinTravel = .08f;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Reliable => Near >= 0 && Far > Near && Far >= MinTravel &&
+        FarMs > NearMs && NearMs >= 0 && (Near == 0) == (NearMs == 0);
 
     public static SnapTravel? Measure(Profile profile, Vector2 before, Vector2 after, float width, int duration)
     {
         var distance = Vector2.Distance(before, after);
-        if (width <= 0 || duration <= 0 || !float.IsFinite(distance) || distance < 4) return null;
-        return new(profile.MapSpeed, profile.Bindings[Gesture.Hover], 0, 0, distance * 2 / width, duration);
+        if (width <= 0 || duration <= 0 || !float.IsFinite(distance)) return null;
+        var sample = new SnapTravel(profile.MapSpeed, profile.Bindings[Gesture.Hover], 0, 0, distance * 2 / width, duration);
+        return sample.Reliable ? sample : null;
     }
 
     public bool Matches(Profile profile) => Speed == profile.MapSpeed && profile.UseAssignments &&
-        Stick == profile.Bindings[Gesture.Hover] && Near >= 0 && Far > Near &&
-        FarMs > NearMs && NearMs >= 0 && (Near == 0) == (NearMs == 0);
+        Stick == profile.Bindings[Gesture.Hover] && Reliable;
 
     public int Duration(float distance)
     {
@@ -27,6 +31,6 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
         // With deceleration the fitted line may cross zero above zero travel.
         // For those close targets interpolate from the origin instead.
         if (Near > 0 && distance < Near) ms = Math.Max(ms, NearMs * distance / Near);
-        return (int)Math.Clamp(MathF.Round(ms), MinimumMs, LimitMs);
+        return (int)Math.Clamp(MathF.Round(ms), MinimumMs, Math.Min(LimitMs, FarMs * 3f));
     }
 }

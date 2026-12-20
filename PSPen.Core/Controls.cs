@@ -79,7 +79,7 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
 
-    public void Press(Control key)
+    public void Press(Control key, Action? completed = null)
     {
         if (!map.Ready(key) || Calibration.IsStick(key)) return;
         // A button (including a finger shortcut during hover) takes priority.
@@ -87,12 +87,12 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Release();
         var point = map.Position(key);
         Emit(Phase.Down, point);
-        Emit(Phase.Up, point, key switch
+        send(new(Phase.Up, point, key switch
         {
             Control.HoldTriangle => SpeedMs,
             Control.Triangle => TriangleTapMs,
             _ => 55
-        });
+        }, completed));
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {
             Emit(Phase.Down, point, 60);

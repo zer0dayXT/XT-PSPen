@@ -41,10 +41,14 @@ public sealed class Profile
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
     public int SnapMs { get; set; } = 600;
-    public SnapTravel? TravelFit { get; set; }
-    [JsonIgnore] public bool Tuned => SnapMs > 0 && TravelFit?.Matches(this) == true;
-    public int SnapDuration(float distance) => Tuned ? TravelFit!.Duration(distance)
-        : Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, 2500);
+    public SnapZoom Zoom { get; set; } = new();
+    [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnapTravel? OldFit { get; set; }
+    [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }
+    [JsonIgnore] public bool Tuned => SnapMs > 0 && TravelFit != null;
+    public int SnapDuration(float distance) => Zoom.Duration(this, distance);
+    internal int ManualDuration(float distance) =>
+        Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, SnapTravel.LimitMs);
     public bool PointToPan { get; set; } = true;
     public bool PanOnlyWhileMoving { get; set; } = true;
     public bool InvertX { get; set; }
@@ -109,7 +113,14 @@ public sealed class Profiles
             // Until v0.9 the same setting controlled both sticks. Zero was never
             // a valid speed, so a missing field can inherit the old setting once.
             foreach (var profile in result.Items.Values.Where(p => p.UseAssignments))
+            {
                 profile.MapSpeed = Math.Clamp(profile.MapSpeed == 0 ? profile.Sensitivity : profile.MapSpeed, 1, 100);
+                if (profile.OldFit is { } old)
+                {
+                    if (old.Reliable) profile.Zoom.Samples.Add(new(0, old));
+                    profile.OldFit = null;
+                }
+            }
             return result;
         }
         catch (JsonException) { return new(); }

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace PSPen.Core;
 
 // All points are in display dp. Android screen Y increases downwards.
-public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : IPenGestures
+public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null) : IPenGestures
 {
     const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
     const int Slop = 10, SwipeDistance = 26;
@@ -22,6 +22,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     Vector2? snapTarget;
     long snapEnd;
     Vector2? parked;
+    readonly SnapFeedback feedback = new();
+    Vector2 snapOffset;
+    int snapDuration;
 
     public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
         (down && !consumed && !dragging && (side ? moved : !moved));
@@ -36,7 +39,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void StickReleased(long now)
     {
-        if (WaitingForStick) StopSnap(now);
+        if (!WaitingForStick) return;
+        feedback.Completed(snapOffset, snapDuration, now);
+        StopSnap(now);
     }
 
     void Fire(Gesture g, long now)
@@ -58,6 +63,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Begin(Vector2 p, long now, bool button, Vector2 size)
     {
+        feedback.Clear();
         if (down) Cancel();
         Leave();
         if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
@@ -131,8 +137,11 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     }
 
     bool Straight(float ratio) => Vector2.Distance(path[0], path[^1]) >= length * ratio;
-    void Stick(Gesture g, Vector2 delta) =>
+    void Stick(Gesture g, Vector2 delta)
+    {
+        feedback.Clear();
         emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover)));
+    }
 
     public void Finish(Vector2 p, long now, bool button)
     {
@@ -243,7 +252,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
                 StopSnap(now);
                 return;
             }
-            int duration = profile.SnapDuration(target.Length() / (size.X / 2));
+            snapOffset = target / (size.X / 2);
+            if (feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
+            int duration = snapDuration = profile.SnapDuration(snapOffset.Length());
             snapEnd = now + duration;
             hoverPoint = p;
             hovering = true;
@@ -362,6 +373,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
 
     public void Cancel()
     {
+        feedback.Clear();
         Leave(true);
         if (dragging) emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true, Cancel: true));
         down = dragging = contactButtonHeld = false;
