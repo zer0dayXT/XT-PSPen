@@ -151,11 +151,11 @@ public class AssignmentTests
         var target = p + new Vector2(100, 0);
         reader.Hover(target, 0, true, screen);
         reader.Hover(target, 50, false, screen);
-        reader.Advance(200);
+        reader.Advance(350);
         var center = map.Position(Control.LeftStick);
         Assert.Equal(new Touch(Phase.Move, center), touches[^2]);
         Assert.Equal(new Touch(Phase.Up, center), touches[^1]);
-        for (int t = 201; t < 6000; t += 16)
+        for (int t = 351; t < 6000; t += 16)
         {
             reader.Hover(target + new Vector2(t % 3, 0), t, false, screen);
             reader.Advance(t);
@@ -218,6 +218,7 @@ public class AssignmentTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         profiles.Active.SnapMs = duration;
+        profiles.Active.Zoom.Enabled = false;
         profiles.Active.MapSpeed = 10;
         var reader = new AssignmentGestures(Profiles.Decode(profiles.Encode()).Active, events.Add);
         var target = p + new Vector2(distance, 0);
@@ -231,6 +232,26 @@ public class AssignmentTests
             reader.Leave();
             Assert.True(events[1].End);
         }
+    }
+
+    [Fact]
+    public void VerticalButtonStrokeAllowsTimeToZoomButLongerHoldStillDrags()
+    {
+        pen.Begin(p, 0, true, screen);
+        pen.Move(p - new Vector2(0, 50), 275, true);
+        pen.Finish(p - new Vector2(0, 80), 380, false);
+        Assert.Equal(Control.R2, Assert.Single(events).Control);
+        pen.Begin(p, 500, true, screen);
+        pen.Move(p + new Vector2(0, 50), 810, true);
+        pen.Finish(p + new Vector2(0, 75), 950, false);
+        Assert.Equal(Control.L2, events[1].Control);
+        pen.Begin(p, 1100, true, screen);
+        pen.Move(p + new Vector2(0, 50), 1400, true);
+        pen.Advance(1580);
+        pen.Finish(p, 1690, false);
+        Assert.Equal(Control.RightStick, events[2].Control);
+        Assert.True(events[3].End);
+        Assert.Equal(4, events.Count);
     }
 
     [Fact]

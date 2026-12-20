@@ -52,7 +52,7 @@ public class SnapTravelTests
         Assert.Equal(840, saved.SnapDuration(1));
         saved.AdjustSpeed(true);
         Assert.False(saved.Tuned);
-        Assert.Equal(600, saved.SnapDuration(1));
+        Assert.Equal(SnapTravel.LimitMs, saved.SnapDuration(1));
         saved.AdjustSpeed(false);
         Assert.True(saved.Tuned);
         saved.Bindings[Gesture.Hover] = Control.RightStick;

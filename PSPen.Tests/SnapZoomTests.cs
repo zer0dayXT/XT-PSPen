@@ -19,7 +19,7 @@ public class SnapZoomTests
         var saved = Profiles.Decode(profiles.Encode()).Active;
         Assert.Equal(usable, saved.Tuned);
         Assert.Null(saved.OldFit);
-        Assert.Equal(usable ? 499 : 600, saved.SnapDuration(1));
+        Assert.Equal(usable ? 499 : SnapTravel.LimitMs, saved.SnapDuration(1));
         Assert.Equal(usable, SnapTravel.Measure(saved, Vector2.Zero, new(shift, 0), 2960, 320) != null);
     }
 
@@ -44,14 +44,15 @@ public class SnapZoomTests
         p.Zoom.Step(Control.L2);
         Assert.Equal(400, p.SnapDuration(.5f));
         p.MapSpeed = 15;
-        Assert.Equal(300, p.SnapDuration(.5f));
+        Assert.Equal(400, p.SnapDuration(.5f));
+        Assert.False(p.Tuned);
         p.TravelFit = new(15, Control.LeftStick, 0, 0, .5f, 120);
         Assert.Equal(120, p.SnapDuration(.5f));
         p.MapSpeed = 10;
         Assert.Equal(400, p.SnapDuration(.5f));
         p.Bindings[Gesture.Hover] = Control.RightStick;
         Assert.False(p.Tuned);
-        Assert.Equal(300, p.SnapDuration(.5f));
+        Assert.Equal(600, p.SnapDuration(.5f));
     }
 
     [Fact]
@@ -81,7 +82,7 @@ public class SnapZoomTests
     [InlineData(0, .3f, 500)]
     [InlineData(.48f, 0, 500)]
     [InlineData(-.1f, 0, 80)]
-    [InlineData(-.1f, 0, 3000)]
+    [InlineData(-.1f, 0, 5001)]
     [InlineData(-1, 0, 500)]
     public void UnrelatedPointsAndMistimedClicksDoNotRetrain(float x, float y, int elapsed)
     {
@@ -105,7 +106,50 @@ public class SnapZoomTests
         p.Zoom.Enabled = true;
         feedback.Completed(new(.5f, 0), 300, 0);
         Assert.True(feedback.Correct(p, new(.3f, 0), 500));
-        Assert.Equal(375, p.SnapDuration(.5f));
+        Assert.Equal(592, p.SnapDuration(.5f));
         Assert.Equal(900, p.SnapDuration(1.5f));
+    }
+
+    [Fact]
+    public void LoggedPulseRatiosCanTeachSmallAlignedShortfallsWithoutManualCalibration()
+    {
+        // The device log had only timings, so model same-axis clicks using
+        // the prior 600 ms edge setting and recorded intervals.
+        var p = Profile.Assignments();
+        p.MapSpeed = 10;
+        p.HoverDelayMs = 1000;
+        List<Signal> events = [];
+        List<string> traces = [];
+        int learned = 0;
+        var reader = new AssignmentGestures(p, events.Add, () => learned++, traces.Add);
+        var size = new Vector2(1200, 800);
+        void Snap(int distance, int time)
+        {
+            var target = size / 2 + new Vector2(distance, 0);
+            reader.Hover(target, time - 60, true, size);
+            reader.Hover(target, time, false, size);
+            reader.WaitForStick();
+            reader.StickReleased(time + events[^1].SnapMs);
+        }
+        Snap(226, 100);
+        reader.Hover(size / 2 + new Vector2(200, 0), 3500, false, size);
+        reader.Advance(3700);
+        Snap(200, 4101);
+        Snap(161, 6717);
+        Assert.Equal(2, learned);
+        Assert.Equal([452, 800, 900], events.Where(e => e.SnapMs > 0).Select(e => e.SnapMs));
+        Assert.Contains("learned shortfall", traces[^1]);
+        Assert.True(p.Tuned);
+    }
+
+    [Fact]
+    public void MotionAwayFromTheSnapStillClearsFeedback()
+    {
+        var p = Profile.Assignments();
+        var feedback = new SnapFeedback();
+        feedback.Completed(new(.4f, 0), 200, 0);
+        feedback.ObservePan(Vector2.UnitY);
+        Assert.False(feedback.Correct(p, new(.35f, 0), 1200));
+        Assert.Equal("pan changed direction", feedback.Status);
     }
 }

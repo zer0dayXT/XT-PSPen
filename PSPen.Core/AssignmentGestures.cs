@@ -3,7 +3,8 @@ using System.Numerics;
 namespace PSPen.Core;
 
 // All points are in display dp. Android screen Y increases downwards.
-public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null) : IPenGestures
+public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null,
+    Action<string>? trace = null) : IPenGestures
 {
     const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
     const int Slop = 10, SwipeDistance = 26;
@@ -63,7 +64,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
 
     public void Begin(Vector2 p, long now, bool button, Vector2 size)
     {
-        feedback.Clear();
+        feedback.Clear("pen touched down");
         if (down) Cancel();
         Leave();
         if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
@@ -121,11 +122,12 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         // Reserve quick strokes for shoulder buttons. Curved strokes need to
         // close before they can be classified, so don't start a stick on arcs.
-        if (side && moved && now - began >= FlickMs && Straight(.98f))
+        if (side && moved && now - began >= SwipeWindow() && Straight(.98f))
         {
             if (Calibration.IsStick(profile.Bindings[Gesture.SideDrag]))
             {
                 dragging = true;
+                trace?.Invoke($"Button drag after {now - began} ms");
                 Stick(Gesture.SideDrag, path[^1] - path[0]);
             }
             else
@@ -136,10 +138,17 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
     }
 
+    int SwipeWindow()
+    {
+        var delta = path[^1] - path[0];
+        return Math.Abs(delta.Y) >= 1.4f * Math.Abs(delta.X) ? 480 : FlickMs;
+    }
+
     bool Straight(float ratio) => Vector2.Distance(path[0], path[^1]) >= length * ratio;
     void Stick(Gesture g, Vector2 delta)
     {
-        feedback.Clear();
+        if (g == Gesture.Hover) feedback.ObservePan(delta);
+        else feedback.Clear("other stick");
         emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover)));
     }
 
@@ -179,7 +188,11 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             return;
         }
         var delta = path[^1] - path[0];
-        if (!Straight(.87f) || (side && now - began >= FlickMs)) return;
+        if (!Straight(.87f) || (side && now - began >= SwipeWindow()))
+        {
+            if (side) trace?.Invoke($"Skipped curved or slow button stroke ({now - began} ms)");
+            return;
+        }
         var x = Math.Abs(delta.X);
         var y = Math.Abs(delta.Y);
         if (Math.Max(x, y) < SwipeDistance || Math.Max(x, y) < 1.4f * Math.Min(x, y)) return;
@@ -254,6 +267,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             snapOffset = target / (size.X / 2);
             if (feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
+            trace?.Invoke($"Snap feedback: {feedback.Status}, target distance {snapOffset.Length():P0} of half width");
             int duration = snapDuration = profile.SnapDuration(snapOffset.Length());
             snapEnd = now + duration;
             hoverPoint = p;

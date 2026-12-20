@@ -63,11 +63,16 @@ public sealed class SnapZoom
                     float ratio = estimate / previous.Travel.Duration(distance);
                     estimate *= Math.Clamp(MathF.Pow(ratio, steps), .8f, 1.2f);
                 }
-                return Math.Clamp((int)MathF.Round(estimate), SnapTravel.MinimumMs, p.ManualDuration(distance));
+                return Math.Clamp((int)MathF.Round(estimate), SnapTravel.MinimumMs, Fallback(p, distance));
             }
         }
-        return p.ManualDuration(distance);
+        return Enabled ? Fallback(p, distance) : p.ManualDuration(distance);
     }
+
+    // At low deflection the old fixed time barely moved the map. Give an
+    // untuned snap more time without changing the speed of normal panning.
+    static int Fallback(Profile p, float distance) =>
+        p.ManualDuration(distance * Math.Clamp(20f / Math.Max(1, p.MapSpeed), 1f, 2f));
 }
 
 // An immediate second click along the same axis may be a correction to
@@ -78,7 +83,20 @@ public sealed class SnapFeedback
     int duration;
     long ended;
 
-    public void Clear() => duration = 0;
+    public string Status { get; private set; } = "first click";
+    public void Clear(string reason = "interrupted")
+    {
+        duration = 0;
+        Status = reason;
+    }
+
+    public void ObservePan(Vector2 delta)
+    {
+        // Moving the tip toward the displaced star can also start a little
+        // ordinary hover pan. In-line travel is still evidence of a shortfall.
+        if (duration != 0 && Vector2.Dot(previous, delta) < .94f * previous.Length() * delta.Length())
+            Clear("pan changed direction");
+    }
 
     public void Completed(Vector2 offset, int ms, long now)
     {
@@ -89,28 +107,30 @@ public sealed class SnapFeedback
 
     public bool Correct(Profile p, Vector2 current, long now)
     {
+        if (duration == 0) return false;
         int ms = duration;
-        Clear();
-        if (!p.Zoom.Enabled || ms < 35 || now - ended is < 180 or > 2500) return false;
+        duration = 0;
+        bool Skip(string reason) { Status = reason; return false; }
+        if (!p.Zoom.Enabled) return Skip("disabled");
+        if (now - ended is < 150 or > 5000) return Skip($"outside window ({now - ended} ms)");
         float distance = previous.Length();
-        if (distance < .08f || current.Length() < .02f) return false;
+        if (distance < .04f || current.Length() < .012f) return Skip("inside center tolerance");
         var direction = previous / distance;
         float remaining = Vector2.Dot(current, direction);
         float drift = (current - remaining * direction).Length();
-        if (drift > Math.Max(.018f, current.Length() * .18f) ||
-            remaining > distance * .75f || remaining < -distance * 1.5f) return false;
+        if (drift > Math.Max(.022f, current.Length() * .24f) || remaining < -distance * 1.5f)
+            return Skip("different direction");
         float traveled = distance - remaining;
-        if (traveled < SnapTravel.MinTravel) return false;
-        // A reversal suggests overshoot. Shorten faster than we lengthen, and
-        // bound the impact of a coincidentally aligned second target.
+        if (traveled < Math.Max(.012f, distance * .06f)) return Skip("no clear progress");
+        // A small displacement is too noisy to use as an absolute speed.
+        // Bound each update and keep the hard limit on the actual pulse.
         float old = ms / distance;
         float measured = ms / traveled;
-        float gain = remaining < 0 ? .8f : .45f;
-        float edgeMs = Math.Clamp(old + gain * (measured - old), old * .5f, old * 1.25f);
-        var fit = new SnapTravel(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0,
-            ms / edgeMs, ms);
-        if (!fit.Matches(p)) return false;
+        float gain = remaining < 0 ? .8f : .65f;
+        float edgeMs = Math.Clamp(old + gain * (measured - old), old * .5f, old * 2f);
+        var fit = new SnapTravel(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0, 1, (int)MathF.Round(edgeMs));
         p.TravelFit = fit;
+        Status = $"learned {(remaining < 0 ? "overshoot" : "shortfall")}, {traveled / distance:P0} traveled, {ms} ms pulse";
         return true;
     }
 }
