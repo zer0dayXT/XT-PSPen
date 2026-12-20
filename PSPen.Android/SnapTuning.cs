@@ -30,6 +30,7 @@ public partial class PenService
         Remove(ref bar);
         int[] lengths = [120, 320, 800, 1600];
         int length = 1;
+        int sentMs = 0;
         Vector2? start = null;
         SnapTravel? result = null;
 
@@ -84,7 +85,7 @@ public partial class PenService
                 var location = new Vector2(a.Event.RawX, a.Event.RawY);
                 if (!game.Contains((int)location.X, (int)location.Y) || location.Y < game.Top + D(108)) return;
                 if (!RemoteFocused() || !Authorized) { Close(); return; }
-                int duration = lengths[length];
+                int duration = start.HasValue ? sentMs : lengths[length];
                 if (start is { } before)
                 {
                     result = SnapTravel.Measure(p, before, location, game.Width(), duration);
@@ -119,9 +120,10 @@ public partial class PenService
                 if (!RemoteFocused() || !Authorized || map.WindowFrame != Frame) { Close(); return; }
                 blockedOutput = false;
                 tuningStick = new Controller(map, SendToGame);
-                tuningStick.Pulse(key, p.Analog(new Vector2(100, 0), true), duration, () =>
+                tuningStick.Pulse(key, p.Analog(new Vector2(100, 0), true), duration, elapsed =>
                 {
                     if (calibrator != strip) return;
+                    sentMs = elapsed;
                     tuningStick = null;
                     ui.PostDelayed(() =>
                     {

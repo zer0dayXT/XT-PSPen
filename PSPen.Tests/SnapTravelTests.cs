@@ -116,14 +116,15 @@ public class SnapTravelTests
         map.Place(Control.LeftStick, center);
         map.SetRadius(Control.LeftStick, center + new Vector2(100, 0));
         List<Touch> touches = [];
-        bool done = false;
-        new Controller(map, touches.Add).Pulse(Control.LeftStick, new(.1f, 0), 40, () => done = true);
+        int sent = 0;
+        new Controller(map, touches.Add).Pulse(Control.LeftStick, new(.1f, 0), 40, elapsed => sent = elapsed);
         Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up], touches.Select(t => t.Phase));
         Assert.Equal([0, Controller.SettleMs, 40, 0], touches.Select(t => t.Delay));
         Assert.Equal(center + new Vector2(10, 0), touches[1].Position);
         Assert.Equal(center, touches[2].Position);
-        Assert.False(done);
+        touches[2].Elapsed!(43);
+        Assert.Equal(0, sent);
         touches[3].Completed!();
-        Assert.True(done);
+        Assert.Equal(43, sent);
     }
 }

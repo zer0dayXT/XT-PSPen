@@ -202,10 +202,10 @@ public partial class MainActivity : Activity
             testOrigin = center;
             testOffset = new Vector2(12.375f, -9.625f);
             var diagonal = testOffset.Value / (map.Radii[Control.LeftStick] * map.Height);
-            stick.Pulse(Control.LeftStick, diagonal, 320, () =>
+            stick.Pulse(Control.LeftStick, diagonal, 320, _ =>
             {
                 testOffset = null;
-                if (probe == test && HasWindowFocus) stick.Pulse(Control.LeftStick, -Vector2.UnitX, 40, () => { });
+                if (probe == test && HasWindowFocus) stick.Pulse(Control.LeftStick, -Vector2.UnitX, 40, _ => { });
             });
         });
     }

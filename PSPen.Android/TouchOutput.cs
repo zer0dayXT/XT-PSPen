@@ -75,7 +75,10 @@ internal sealed class TouchOutput(Action<string> failure)
                 Deliver(next);
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
                 if (next.Phase == Phase.Move && lastPhase == Phase.Move && next.Delay > 0)
+                {
+                    next.Elapsed?.Invoke((int)(sentAt - lastSentAt));
                     Android.Util.Log.Info("PSPen", $"Stick requested {next.Delay} ms, sent {sentAt - lastSentAt} ms");
+                }
                 // Binder setup can consume much of the neutral dwell. Count
                 // that dwell from the confirmed down, but keep both movement
                 // timestamps at dispatch so the pulse duration stays accurate.

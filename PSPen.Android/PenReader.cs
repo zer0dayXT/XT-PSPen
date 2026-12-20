@@ -15,7 +15,8 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Sys
     public bool SnapEnabled => HasHover && profile.SnapMs > 0;
     public bool PointToPan { get; } = profile.PointToPan;
     public void WaitForStick() => (recognizer as AssignmentGestures)?.WaitForStick();
-    public void StickReleased() => (recognizer as AssignmentGestures)?.StickReleased(SystemClock.UptimeMillis());
+    public void StickReleased(int sentMs) =>
+        (recognizer as AssignmentGestures)?.StickReleased(SystemClock.UptimeMillis(), sentMs);
 
     public void Read(MotionEvent e, Vector2 p, Vector2 size)
     {

@@ -48,7 +48,7 @@ public sealed class SnapZoom
                 // Interpolate ratios, keeping estimates between the measured bounds.
                 float t = (float)(Level - low.Level) / (high.Level - low.Level);
                 float a = low.Travel.Duration(distance), b = high.Travel.Duration(distance);
-                return (int)MathF.Round(a * MathF.Pow(b / a, t));
+                return Math.Min(SnapTravel.LimitMs, (int)MathF.Round(a * MathF.Pow(b / a, t)));
             }
             // Outside the measured range use the closest pair's slope, capped
             // at a 20% change. Never project a slow sample into a long pan.
@@ -82,27 +82,33 @@ public sealed class SnapFeedback
     Vector2 previous;
     int duration;
     long ended;
-    bool interveningPan;
+    // Keep only an adjacent pair. Neither a single misclick nor an old
+    // saturated estimate may authorize a long stick hold.
+    readonly record struct Observation(int Level, int Speed, Control Stick, float Shift, int Ms)
+    {
+        public float Rate => Shift / Ms;
+        public bool Agrees(Observation other) => Level == other.Level && Speed == other.Speed &&
+            Stick == other.Stick && Math.Max(Rate, other.Rate) <= Math.Min(Rate, other.Rate) * 1.4f;
+    }
+    Observation? candidate;
 
     public string Status { get; private set; } = "first click";
     public void Clear(string reason = "interrupted")
     {
         duration = 0;
+        candidate = null;
         Status = reason;
     }
 
     public void ObservePan(Vector2 delta)
     {
-        interveningPan = true;
-        // Moving the tip toward the displaced star can also start a little
-        // ordinary hover pan. In-line travel is still evidence of a shortfall.
-        if (duration != 0 && Vector2.Dot(previous, delta) < .94f * previous.Length() * delta.Length())
-            Clear("pan changed direction");
+        // Even a parallel pan adds unknown travel to the measured shift.
+        if (duration != 0) Clear(Vector2.Dot(previous, delta) < .94f * previous.Length() * delta.Length()
+            ? "pan changed direction" : "intervening pan");
     }
 
     public void Completed(Vector2 offset, int ms, long now)
     {
-        interveningPan = false;
         previous = offset;
         duration = ms;
         ended = now;
@@ -113,7 +119,7 @@ public sealed class SnapFeedback
         if (duration == 0) return false;
         int ms = duration;
         duration = 0;
-        bool Skip(string reason) { Status = reason; return false; }
+        bool Skip(string reason) { Clear(reason); return false; }
         if (!p.Zoom.Enabled) return Skip("disabled");
         if (now - ended is < 150 or > 5000) return Skip($"outside window ({now - ended} ms)");
         float distance = previous.Length();
@@ -127,28 +133,48 @@ public sealed class SnapFeedback
         float traveled = distance - remaining;
         if (traveled < Math.Max(.012f, distance * .06f)) return Skip("no clear progress");
         float error = MathF.Atan2(lateral, traveled) * (180 / MathF.PI);
-        bool nearTarget = !interveningPan && current.Length() <= distance * .55f &&
+        bool nearTarget = current.Length() <= distance * .55f &&
             traveled >= SnapTravel.MinTravel && Math.Abs(error) <= 23;
         if ((!nearTarget && Math.Abs(lateral) > Math.Max(.022f, current.Length() * .24f)) ||
             remaining < -distance * 1.5f)
             return Skip("different direction");
-        var aim = p.TravelFit?.Aim ?? default;
+        var prior = p.TravelFit;
+        var aim = prior?.Aim ?? default;
         if (nearTarget && Math.Abs(lateral) > .008f)
             aim = aim.Learn(direction, error);
-        // A small displacement is too noisy to use as an absolute speed.
-        // Bound each update and keep the hard limit on the actual pulse.
-        float old = ms / distance;
-        float measured = ms / displacement.Length();
-        float gain = remaining < 0 ? .8f : .65f;
-        float edgeMs = Math.Clamp(old + gain * (measured - old), old * .5f, old * 2f);
-        if (ms >= SnapTravel.LimitMs && remaining >= 0 && p.TravelFit is { } prior)
-            p.TravelFit = prior with { Aim = aim };
+        var sample = new Observation(p.Zoom.Level, p.MapSpeed, p.Bindings[Gesture.Hover], displacement.Length(), ms);
+        var last = candidate;
+        candidate = sample.Shift >= .03f && Math.Abs(error) <= 23 ? sample : null;
+        SnapTravel next;
+        if (candidate.HasValue && last is { } first && sample.Agrees(first) &&
+            sample.Shift + first.Shift >= SnapTravel.MinTravel &&
+            sample.Ms + first.Ms <= 12000 * (sample.Shift + first.Shift))
+        {
+            // Same units on both axes. Pool the actual displacement over
+            // both pulses, including pulses shortened by the old time cap.
+            float edgeMs = (sample.Ms + first.Ms) / (sample.Shift + first.Shift);
+            next = new(p.MapSpeed, sample.Stick, 0, 0, 1, (int)MathF.Round(edgeMs))
+                { Aim = aim, ConfirmedRate = true };
+        }
+        else if (prior != null && remaining >= 0 && (prior.ConfirmedRate || ms >= SnapTravel.LimitMs))
+            next = prior with { Aim = aim };
         else
-            p.TravelFit = new SnapTravel(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0, 1,
+        {
+            // A single correction can refine a short estimate only.
+            float old = ms / distance;
+            float measured = ms / sample.Shift;
+            float gain = remaining < 0 ? .8f : .65f;
+            float edgeMs = Math.Clamp(old + gain * (measured - old), old * .5f, old * 2f);
+            next = new(p.MapSpeed, sample.Stick, 0, 0, 1,
                 Math.Min(SnapTravel.MaxLearnedEdgeMs, (int)MathF.Round(edgeMs))) { Aim = aim };
+        }
         string kind = Math.Abs(lateral) > Math.Abs(remaining) ? "sideways" :
             remaining < 0 ? "overshoot" : "shortfall";
-        Status = $"learned {kind}, {traveled / distance:P0} traveled, {ms} ms pulse, aim {aim.Degrees(direction):F1}°";
+        bool changed = prior != next;
+        string update = changed ? "learned" : "unchanged";
+        Status = $"{update} {kind}, inferred {traveled / distance:P0} traveled, {ms} ms pulse, aim {aim.Degrees(direction):F1}°";
+        if (!changed) return false;
+        p.TravelFit = next;
         return true;
     }
 }

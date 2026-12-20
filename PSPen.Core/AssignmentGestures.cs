@@ -38,10 +38,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         if (snapEnd != 0) snapEnd = long.MaxValue;
     }
 
-    public void StickReleased(long now)
+    public void StickReleased(long now, int? sentMs = null)
     {
         if (!WaitingForStick) return;
-        feedback.Completed(snapOffset, snapDuration, now);
+        feedback.Completed(snapOffset, sentMs ?? snapDuration, now);
         StopSnap(now);
     }
 
@@ -267,7 +267,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             snapOffset = target / (size.X / 2);
             if (feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
-            trace?.Invoke($"Snap feedback: {feedback.Status}, target distance {snapOffset.Length():P0} of half width");
+            trace?.Invoke($"Snap feedback: {feedback.Status}, target distance {snapOffset.Length():P2} of half width");
             int duration = snapDuration = profile.SnapDuration(snapOffset.Length());
             snapEnd = now + duration;
             hoverPoint = p;
@@ -334,6 +334,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
 
     void StopSnap(long now)
     {
+        snapEnd = 0;
         Leave();
         hoverStart = now;
         parked = hoverPoint;
@@ -376,6 +377,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     public void Leave() => Leave(false);
     void Leave(bool cancel)
     {
+        if (snapEnd != 0) feedback.Clear("snap canceled");
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
         parked = null;

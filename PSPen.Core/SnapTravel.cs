@@ -8,9 +8,14 @@ namespace PSPen.Core;
 public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs, float Far, int FarMs)
 {
     public SnapAim Aim { get; init; }
+    // Two consistent observations of the same target at the current zoom.
+    // Older automatic fits can contain arbitrarily large times, so they
+    // must not opt in to longer holds when a profile is upgraded.
+    public bool ConfirmedRate { get; init; }
     public const int MinimumMs = 17;
     public const int LimitMs = 900;
     public const int MaxLearnedEdgeMs = 2400;
+    public const int ConfirmedLimitMs = 6500;
     public const float MinTravel = .08f;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Reliable => Near >= 0 && Far > Near && Far >= MinTravel &&
@@ -29,6 +34,8 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
 
     public int Duration(float distance)
     {
+        if (ConfirmedRate && Near == 0 && Far == 1)
+            return (int)Math.Clamp(MathF.Round(distance * FarMs), MinimumMs, ConfirmedLimitMs);
         // 0.17 could save a huge slope after repeatedly hitting the pulse
         // limit. Its automatic estimates use the origin and a unit distance.
         int farMs = Near == 0 && Far == 1 ? Math.Min(MaxLearnedEdgeMs, FarMs) : FarMs;

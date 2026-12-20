@@ -407,13 +407,19 @@ public partial class PenService : AccessibilityService
     Profiles session = new();
     Profile profile = new();
     Button? zoomLabel;
-    string ZoomText() => $"Zoom {profile.Zoom.Level:+0;-0;0} {(profile.Tuned ? "✓" : "~")}";
+    string ZoomText()
+    {
+        string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
+            ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
+            : profile.Tuned ? "✓" : "~";
+        return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}";
+    }
     void SaveZoom()
     {
         if (!mapping) return;
         Storage.SaveProfiles(this, session);
         if (zoomLabel != null) zoomLabel.Text = ZoomText();
-        Android.Util.Log.Info("PSPen", $"Relative zoom {profile.Zoom.Level}, {profile.SnapDuration(1)} ms to edge at {profile.MapSpeed}%");
+        Android.Util.Log.Info("PSPen", $"{ZoomText()}, edge command {profile.SnapDuration(1)} ms at {profile.MapSpeed}%");
     }
     PenReader? reader;
     bool pulsing;
@@ -444,10 +450,10 @@ public partial class PenService : AccessibilityService
                 Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "tuned" : "estimated")} {signal.SnapMs} ms at {profile.MapSpeed}%, zoom {profile.Zoom.Level}");
                 pulsing = true;
                 reader!.WaitForStick();
-                controller!.Pulse(signal.Control, v, signal.SnapMs, () =>
+                controller!.Pulse(signal.Control, v, signal.SnapMs, sentMs =>
                 {
                     pulsing = false;
-                    reader?.StickReleased();
+                    reader?.StickReleased(sentMs);
                 });
             }
             else controller?.Drag(signal.Control, v);

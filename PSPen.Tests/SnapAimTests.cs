@@ -105,7 +105,8 @@ public class SnapAimTests
         Assert.Equal(900, p.SnapDuration(.55f));
         var feedback = new SnapFeedback();
         feedback.Completed(new(.55f, 0), 900, 0);
-        Assert.True(feedback.Correct(p, new(.42f, 0), 600));
+        Assert.False(feedback.Correct(p, new(.42f, 0), 600));
+        Assert.Contains("unchanged", feedback.Status);
         Assert.Equal(288, p.SnapDuration(.12f));
         Assert.Equal(624, p.SnapDuration(.26f));
     }
