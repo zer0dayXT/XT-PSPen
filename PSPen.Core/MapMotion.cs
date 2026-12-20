@@ -1,0 +1,158 @@
+using System.Numerics;
+
+namespace PSPen.Core;
+
+// Coordinates in the reduced frame, relative to its center.
+public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
+{
+    readonly record struct Match(Vector2 From, Vector2 To);
+
+    // Track high-contrast patches in the central map, avoiding the HUD.
+    // Ambiguous matches (including uniform black frames) have no vote.
+    public static MapMotion? Compare(byte[] before, byte[] after, int width, int height)
+    {
+        if (width < 128 || height < 80 || before.Length != width * height || after.Length != before.Length)
+            return null;
+        const int radius = 3;
+        var matches = new List<Match>();
+        var center = new Vector2(width, height) / 2;
+        for (int row = 2; row < 8; row++)
+        for (int col = 2; col < 10; col++)
+        {
+            int x = 0, y = 0, contrast = 0;
+            for (int j = row * height / 10; j < (row + 1) * height / 10; j++)
+            for (int i = col * width / 12; i < (col + 1) * width / 12; i++)
+            {
+                int k = i + j * width;
+                int score = Math.Abs(before[k - 1] - before[k + 1]) + Math.Abs(before[k - width] - before[k + width]);
+                if (score > contrast) { x = i; y = j; contrast = score; }
+            }
+            if (contrast < 40) continue;
+            int best = 700, second = 700, bx = 0, by = 0;
+            for (int j = Math.Max(radius, y - 48); j <= Math.Min(height - radius - 1, y + 48); j++)
+            for (int i = Math.Max(radius, x - 56); i <= Math.Min(width - radius - 1, x + 56); i++)
+            {
+                int a = x + y * width, b = i + j * width;
+                if (Math.Abs(before[a] - after[b]) > 50) continue;
+                int error = 0;
+                for (int v = -radius; v <= radius && error < second; v++)
+                for (int u = -radius; u <= radius; u++)
+                    error += Math.Abs(before[a + v * width + u] - after[b + v * width + u]);
+                if (error < best) { second = best; best = error; bx = i; by = j; }
+                else if (error < second) second = error;
+            }
+            if (best + 10 < second * .82f)
+                matches.Add(new(new Vector2(x, y) - center, new Vector2(bx, by) - center));
+        }
+
+        // Fit a uniform scale plus translation by consensus, then refit
+        // using all inliers. Independent animations must not steer the map.
+        MapMotion bestFit = default;
+        for (int i = 0; i < matches.Count; i++)
+        for (int j = i + 1; j < matches.Count; j++)
+        {
+            var a = matches[i];
+            var b = matches[j];
+            var span = a.From - b.From;
+            if (span.Length() < width / 5f) continue;
+            float scale = Vector2.Dot(a.To - b.To, span) / span.LengthSquared();
+            if (scale is < .65f or > 1.5f) continue;
+            var shift = a.To - scale * a.From;
+            int count = 0;
+            foreach (var m in matches)
+                if (Vector2.DistanceSquared(scale * m.From + shift, m.To) <= 3) count++;
+            if (count > bestFit.Matches) bestFit = new(shift, scale, count);
+        }
+        if (bestFit.Matches < Math.Max(7, matches.Count * .6f)) return null;
+        var good = matches.Where(m => Vector2.DistanceSquared(bestFit.Scale * m.From + bestFit.Shift, m.To) <= 3).ToArray();
+        var from = Vector2.Zero;
+        var to = Vector2.Zero;
+        foreach (var m in good) { from += m.From; to += m.To; }
+        from /= good.Length;
+        to /= good.Length;
+        float factor = good.Sum(m => Vector2.Dot(m.From - from, m.To - to)) /
+            good.Sum(m => (m.From - from).LengthSquared());
+        return new(to - factor * from, factor, good.Length);
+    }
+}
+
+public sealed class CameraStats
+{
+    public int Samples { get; set; }
+    public double LatencyMs { get; set; }
+    public double Variance { get; set; }
+    public double JitterMs => Math.Sqrt(Math.Max(0, Variance));
+    public float PeakSpeed { get; set; }
+    public float Acceleration { get; set; }
+    public float Deceleration { get; set; }
+    public float Displacement { get; set; }
+    public double LogScalePerPoint { get; set; }
+
+    public bool LearnScale(Profile p, double start, double scale)
+    {
+        double change = p.Dial.Estimated - start;
+        if (Math.Abs(change) < 3 || !double.IsFinite(scale) || scale <= 0) return false;
+        double gain = Math.Log(scale) / change;
+        if (gain is < .001 or > .1) return false;
+        if (LogScalePerPoint == 0)
+        {
+            LogScalePerPoint = gain;
+            return true;
+        }
+        double measured = Math.Log(scale) / LogScalePerPoint;
+        double ratio = measured / change;
+        if (ratio is < .5 or > 2) return false;
+        p.Dial.SetEstimate(p.Zoom, start + measured);
+        // Correct the next turn, never send more input after release.
+        int range = p.Dial.Range(Math.Sign(change));
+        int corrected = (int)Math.Clamp(Math.Round(range * (.75 + .25 / ratio)), 500, 15000);
+        if (change > 0) p.Dial.InMs = corrected;
+        else p.Dial.OutMs = corrected;
+        return true;
+    }
+
+    public void ObserveLatency(double ms)
+    {
+        double weight = 1.0 / Math.Min(++Samples, 30);
+        double delta = ms - LatencyMs;
+        LatencyMs += weight * delta;
+        Variance = (1 - weight) * (Variance + weight * delta * delta);
+    }
+
+    // The total motion includes the coast after release. Estimate a net
+    // startup cost from two distinct moves instead of charging streaming
+    // delay twice (both edges of a command arrive late).
+    public static bool LearnPan(Profile p, Vector2 target, Vector2 motion, int heldMs)
+    {
+        float distance = motion.Length();
+        if (!p.Zoom.Enabled || distance < .04f || target.Length() < .02f || heldMs < 40 ||
+            heldMs / distance is < 100 or > 12000) return false;
+        var u = Vector2.Normalize(target);
+        float error = MathF.Atan2(u.X * motion.Y - u.Y * motion.X, Vector2.Dot(u, motion)) * 180 / MathF.PI;
+        if (Math.Abs(error) > 22) return false;
+        var prior = p.TravelFit;
+        int samples = prior?.VideoSamples ?? 0;
+        int startup = prior?.StartupMs ?? 0;
+        float edge = heldMs / distance;
+        if (prior != null && samples > 0)
+        {
+            if (Math.Abs(distance - prior.LastShift) > .08f)
+            {
+                float slope = (heldMs - prior.LastMs) / (distance - prior.LastShift);
+                float cost = heldMs - slope * distance;
+                if (slope is >= 100 and <= 12000 && cost is >= -100 and <= 220)
+                    startup = (int)MathF.Round(cost);
+            }
+            float observed = (heldMs - startup) / distance;
+            if (observed < prior.FarMs * .5f || observed > prior.FarMs * 2f) return false;
+            edge = (prior.LastMs + heldMs - 2 * startup) / (prior.LastShift + distance);
+        }
+        var aim = prior?.Aim ?? default;
+        p.TravelFit = new(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0, 1, (int)MathF.Round(edge))
+        {
+            ConfirmedRate = samples > 0, VideoSamples = samples + 1,
+            Aim = aim.Learn(u, error), LastMs = heldMs, LastShift = distance, StartupMs = startup
+        };
+        return true;
+    }
+}

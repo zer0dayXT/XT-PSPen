@@ -13,8 +13,10 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Sys
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
     public bool SnapEnabled => HasHover && profile.SnapMs > 0;
+    public bool UsesButtonInAir => SnapEnabled || (profile.UseAssignments && profile.Dial.Enabled);
     public bool PointToPan { get; } = profile.PointToPan;
     public void WaitForStick() => (recognizer as AssignmentGestures)?.WaitForStick();
+    public void Measured() => (recognizer as AssignmentGestures)?.Measured();
     public void StickReleased(int sentMs) =>
         (recognizer as AssignmentGestures)?.StickReleased(SystemClock.UptimeMillis(), sentMs);
 

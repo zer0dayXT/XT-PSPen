@@ -226,7 +226,7 @@ public partial class MainActivity : Activity
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);
-        AirCommand.Preview(hasFocus && preview?.SnapEnabled == true);
+        AirCommand.Preview(hasFocus && preview?.UsesButtonInAir == true);
     }
 
     protected override void OnPause()

@@ -11,13 +11,14 @@ internal sealed class TurnZoom
     float angle;
     int steps;
     public bool Locked { get; private set; }
+    public bool Curving { get; private set; }
     public bool Running { get; private set; }
     public long LastMotion { get; private set; }
 
     public void Reset()
     {
         arc.Clear();
-        Locked = Running = false;
+        Locked = Running = Curving = false;
         steps = 0;
         angle = 0;
     }
@@ -38,6 +39,7 @@ internal sealed class TurnZoom
         if (!Locked)
         {
             last = p;
+            Curving = false;
             if (arc.Count >= 128) arc.RemoveAt(0);
             arc.Add(p);
             if (arc.Count < 5) return 0;
@@ -58,7 +60,8 @@ internal sealed class TurnZoom
                 sum += step;
                 absolute += Math.Abs(step);
             }
-            if (Math.Abs(sum) < Math.Max(1.35f, absolute * .85f)) return 0;
+            Curving = Math.Abs(sum) >= Math.Max(.36f, absolute * .85f);
+            if (!Curving || Math.Abs(sum) < 1.35f) return 0;
             angle = sum;
             Locked = true;
         }

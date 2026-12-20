@@ -50,6 +50,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     // The tablet runs the pulse on its input worker. The preview, which has
     // no output device, uses the local deadline instead.
     public bool WaitingForStick => snapEnd == long.MaxValue;
+    public void Measured() => feedback.Clear("screen measurement");
     public void WaitForStick()
     {
         if (snapEnd != 0) snapEnd = long.MaxValue;
@@ -149,7 +150,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         // Reserve quick strokes for shoulder buttons. Curved strokes need to
         // close before they can be classified, so don't start a stick on arcs.
-        if (side && moved && now - began >= SwipeWindow() && Straight(.98f))
+        if (side && moved && !turn.Curving && now - began >= SwipeWindow() && Straight(.98f))
         {
             if (Calibration.IsStick(profile.Bindings[Gesture.SideDrag]))
             {

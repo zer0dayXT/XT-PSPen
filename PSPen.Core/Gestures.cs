@@ -43,6 +43,8 @@ public sealed class Profile
     public int SnapMs { get; set; } = 600;
     public SnapZoom Zoom { get; set; } = new();
     public ZoomDial Dial { get; set; } = new();
+    public bool AnalyzeMap { get; set; } = true;
+    public CameraStats Camera { get; set; } = new();
     [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnapTravel? OldFit { get; set; }
     [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }

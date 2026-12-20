@@ -15,6 +15,7 @@ public class TurnZoomTests
     [InlineData(false, 1, 30)]
     [InlineData(true, -1, 20)]
     [InlineData(false, -1, 50)]
+    [InlineData(true, 1, 65)]
     public void OneRevolutionDuringContactOrHoverIs25Points(bool contact, int sign, int period)
     {
         List<Signal> events = [];

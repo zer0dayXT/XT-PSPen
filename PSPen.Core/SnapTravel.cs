@@ -12,6 +12,10 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
     // Older automatic fits can contain arbitrarily large times, so they
     // must not opt in to longer holds when a profile is upgraded.
     public bool ConfirmedRate { get; init; }
+    public int VideoSamples { get; init; }
+    public int StartupMs { get; init; }
+    public float LastShift { get; init; }
+    public int LastMs { get; init; }
     public const int MinimumMs = 17;
     public const int LimitMs = 900;
     public const int MaxLearnedEdgeMs = 2400;
@@ -35,7 +39,7 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
     public int Duration(float distance)
     {
         if (ConfirmedRate && Near == 0 && Far == 1)
-            return (int)Math.Clamp(MathF.Round(distance * FarMs), MinimumMs, ConfirmedLimitMs);
+            return (int)Math.Clamp(MathF.Round(distance * FarMs + StartupMs), MinimumMs, ConfirmedLimitMs);
         // 0.17 could save a huge slope after repeatedly hitting the pulse
         // limit. Its automatic estimates use the origin and a unit distance.
         int farMs = Near == 0 && Far == 1 ? Math.Min(MaxLearnedEdgeMs, FarMs) : FarMs;

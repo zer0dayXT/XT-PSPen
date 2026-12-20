@@ -112,7 +112,7 @@ public partial class PenService : AccessibilityService
                     ShowBar();
                 }
                 else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame)) { Close(); Schedule(); }
-                else if (mapping && !Authorized) StopWithMessage("Shizuku disconnected.");
+                else if ((mapping || measuringRange) && !Authorized) StopWithMessage("Shizuku disconnected.");
             }
             catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); Close(); }
         });
@@ -148,6 +148,7 @@ public partial class PenService : AccessibilityService
     {
         monitor.RemoveCallbacksAndMessages(null);
         EndTuning();
+        CancelRange();
         if (mapping) Pause();
         Remove(ref calibrator);
         Remove(ref bar);
@@ -164,6 +165,8 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
+        StopScans();
+        StopZoom();
         AirCommand.Mapping(false);
         Remove(ref pointer);
         reader?.Cancel();
@@ -198,7 +201,8 @@ public partial class PenService : AccessibilityService
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
-            AirCommand.Mapping(reader.SnapEnabled);
+            StartScans();
+            AirCommand.Mapping(reader.UsesButtonInAir);
             if (reader.HasHover)
             {
                 var lp = Layout(game.Width(), game.Height());
@@ -297,6 +301,8 @@ public partial class PenService : AccessibilityService
                 }));
             if (active.UseAssignments && active.SnapMs > 0 && Calibration.IsStick(active.Bindings[Gesture.Hover]))
                 row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", TuneSnap));
+            if (active.UseAssignments && active.Dial.Enabled)
+                row.AddView(Tool("Tune zoom", TuneZoom));
             var suspects = map.SuspectTargets();
             if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));
@@ -306,7 +312,7 @@ public partial class PenService : AccessibilityService
         }
         else
         {
-            if (reader?.SnapEnabled == true && profile.Zoom.Enabled)
+            if (reader?.UsesButtonInAir == true || scanStatus != "")
             {
                 zoomLabel = Tool(ZoomText(), () => { });
                 zoomLabel.Clickable = false;
@@ -314,6 +320,7 @@ public partial class PenService : AccessibilityService
             }
             foreach (var key in profile.Shortcuts.Where(k => k != Control.Off))
             {
+                if (profile.UseAssignments && profile.Dial.Enabled && key is Control.L2 or Control.R2) continue;
                 var button = Tool(key.ToString(), () =>
                 {
                     if (RemoteFocused())
@@ -412,7 +419,14 @@ public partial class PenService : AccessibilityService
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
             : profile.Tuned ? "✓" : "~";
-        return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}";
+        var dial = profile.Dial;
+        if (!dial.Enabled) return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}  {scanStatus}";
+        double current = dial.Estimated;
+        if (heldTrigger != 0)
+            current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.Range(heldTrigger);
+        int shown = (int)Math.Clamp(Math.Round(current), 1, 100);
+        string request = dial.Requested != shown ? $" → {dial.Requested}%" : "";
+        return $"Zoom ≈{shown}%{request}  {rate}  {scanStatus}";
     }
     void SaveZoom()
     {
@@ -427,14 +441,16 @@ public partial class PenService : AccessibilityService
 
     void Dispatch(Signal signal)
     {
+        if (signal.Gesture == Gesture.ZoomTurn) { Turn(signal); return; }
         if (signal.End)
         {
-            if (pulsing) { pulsing = false; output.Cancel(); }
+            if (pulsing) { pulsing = false; observation = null; output.Cancel(); }
             controller?.Release(signal.Cancel);
             missing = Control.Off;
             return;
         }
         if (!mapping || signal.Control == Control.Off) return;
+        observation = null;
         if ((signal.Deflection == null || signal.SnapMs > 0) && !RemoteFocused()) { Close(); return; }
         if (!map.Ready(signal.Control))
         {
@@ -449,10 +465,12 @@ public partial class PenService : AccessibilityService
             {
                 Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "tuned" : "estimated")} {signal.SnapMs} ms at {profile.MapSpeed}%, zoom {profile.Zoom.Level}");
                 pulsing = true;
+                Watch(Vector2.Normalize(v * new Vector2(profile.InvertX ? -1 : 1, profile.InvertY ? -1 : 1)));
                 reader!.WaitForStick();
                 controller!.Pulse(signal.Control, v, signal.SnapMs, sentMs =>
                 {
                     pulsing = false;
+                    FinishWatch(sentMs);
                     reader?.StickReleased(sentMs);
                 });
             }

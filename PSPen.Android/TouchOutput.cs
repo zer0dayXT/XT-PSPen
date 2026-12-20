@@ -11,7 +11,7 @@ internal sealed class TouchOutput(Action<string> failure)
     readonly LinkedList<Touch> queue = new();
     readonly Handler ui = new(Looper.MainLooper!);
     bool running;
-    long lastSentAt;
+    long lastSentAt, downAt;
     Phase lastPhase;
     int generation;
     Vector2? active;
@@ -73,6 +73,8 @@ internal sealed class TouchOutput(Action<string> failure)
                 if (next.Phase == Phase.Down) active = next.Position;
                 long sentAt = SystemClock.UptimeMillis();
                 Deliver(next);
+                if (next.Phase == Phase.Down) downAt = sentAt;
+                if (next.Phase == Phase.Up) next.Elapsed?.Invoke((int)(sentAt - downAt));
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
                 if (next.Phase == Phase.Move && lastPhase == Phase.Move && next.Delay > 0)
                 {

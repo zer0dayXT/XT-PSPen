@@ -1,0 +1,184 @@
+using Android.Graphics;
+using PSPen.Core;
+using System.Numerics;
+
+namespace PSPen.Droid;
+
+public partial class PenService
+{
+    const int ScanWidth = 320;
+    readonly Handler scans = new(Looper.MainLooper!);
+    int epoch, scanFailures;
+    byte[]? previousFrame;
+    long frameAt;
+    string scanStatus = "";
+    Observation? observation;
+
+    sealed class Observation(long start, Vector2 target, double initialZoom)
+    {
+        public readonly long Start = start;
+        public readonly Vector2 Target = target;
+        public readonly double InitialZoom = initialZoom;
+        public bool Zooming => Target == Vector2.Zero;
+        public Vector2 Shift;
+        public double Scale = 1;
+        public long End, FirstMotion;
+        public int HoldMs;
+        public float Speed, Peak, Accel, Decel;
+    }
+
+    void StartScans()
+    {
+        StopScans();
+        if (!profile.UseAssignments || !profile.AnalyzeMap) return;
+        scanStatus = "Scanning";
+        scanFailures = 0;
+        ScheduleScan(0);
+    }
+
+    void StopScans()
+    {
+        epoch++;
+        scans.RemoveCallbacksAndMessages(null);
+        previousFrame = null;
+        frameAt = 0;
+        observation = null;
+        scanStatus = "";
+    }
+
+    void ScheduleScan(int delay = 360)
+    {
+        int token = epoch;
+        scans.PostDelayed(() =>
+        {
+            if (token != epoch || !mapping) return;
+            using var window = Windows?.FirstOrDefault(w => w.IsFocused && w.DisplayId == 0);
+            using var root = window?.GetRoot(0);
+            if (window == null || root?.PackageName != Remote || !RemoteFocused()) { Close(); return; }
+            try
+            {
+                TakeScreenshotOfWindow(window.Id, MainExecutor!, new FrameCallback(this, token));
+            }
+            catch (Exception) { ScanFailed(token, 2); }
+        }, delay);
+    }
+
+    void ScanFailed(int token, int code)
+    {
+        if (epoch != token || !mapping) return;
+        previousFrame = null;
+        observation = null;
+        if (code is not (2 or 6) && ++scanFailures < 3) { ScheduleScan(600); return; }
+        StopScans();
+        scanStatus = code == 6 ? "Protected" : "No frames";
+        Android.Util.Log.Info("PSPen", $"Camera analysis unavailable, Android code {code}");
+        RefreshZoom();
+    }
+
+    sealed class FrameCallback(PenService owner, int token) : Java.Lang.Object, ITakeScreenshotCallback
+    {
+        public void OnFailure(int code) => owner.ScanFailed(token, code);
+
+        public async void OnSuccess(ScreenshotResult result)
+        {
+            using var buffer = result.HardwareBuffer;
+            using var space = result.ColorSpace;
+            long at = result.Timestamp;
+            if (owner.epoch != token || !owner.mapping) return;
+            byte[]? before = owner.previousFrame;
+            try
+            {
+                var (frame, motion) = await Task.Run(() =>
+                {
+                    using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
+                    int height = original.Height * ScanWidth / original.Width;
+                    using var small = Bitmap.CreateScaledBitmap(original, ScanWidth, height, true);
+                    using var image = small.Copy(Bitmap.Config.Argb8888!, false)!;
+                    var pixels = new int[ScanWidth * height];
+                    image.GetPixels(pixels, 0, ScanWidth, 0, 0, ScanWidth, height);
+                    var gray = new byte[pixels.Length];
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        int rgb = pixels[i];
+                        gray[i] = (byte)((((rgb >> 16) & 255) + 2 * ((rgb >> 8) & 255) + (rgb & 255)) / 4);
+                    }
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, ScanWidth, height));
+                });
+                owner.ui.Post(() =>
+                {
+                    if (owner.epoch != token || !owner.mapping) return;
+                    owner.previousFrame = frame;
+                    owner.ScanFrame(at, motion);
+                });
+            }
+            catch (Exception) { owner.ui.Post(() => owner.ScanFailed(token, 1)); }
+        }
+    }
+
+    void Watch(Vector2 target)
+    {
+        long now = SystemClock.UptimeMillis();
+        observation = previousFrame == null || now - frameAt > 800 ? null :
+            new Observation(now, target, profile.Dial.Estimated);
+    }
+
+    void FinishWatch(int heldMs)
+    {
+        if (observation is not { } o) return;
+        o.End = SystemClock.UptimeMillis();
+        o.HoldMs = heldMs;
+    }
+
+    void ScanFrame(long at, MapMotion? motion)
+    {
+        scanFailures = 0;
+        long dt = at - frameAt;
+        frameAt = at;
+        ScheduleScan();
+        if (motion is not { } m || dt is <= 0 or > 900)
+        {
+            observation = null;
+            scanStatus = "No track";
+            RefreshZoom();
+            return;
+        }
+        float speed = m.Shift.Length() * game.Width() / ScanWidth * 1000 / dt;
+        scanStatus = speed > 1 ? $"{speed:F0} px/s" : "Tracking";
+        if (observation is not { } o || at <= o.Start) { RefreshZoom(); return; }
+        float acceleration = (speed - o.Speed) * 1000 / dt;
+        o.Peak = Math.Max(o.Peak, speed);
+        o.Accel = Math.Max(o.Accel, acceleration);
+        o.Decel = Math.Max(o.Decel, -acceleration);
+        o.Speed = speed;
+        o.Shift = o.Shift * m.Scale + m.Shift;
+        o.Scale *= m.Scale;
+        bool moving = o.Zooming ? Math.Abs(m.Scale - 1) > .005 : m.Shift.Length() > .7f;
+        if (moving && o.FirstMotion == 0) o.FirstMotion = at;
+        scanStatus = o.Zooming ? $"×{o.Scale:F2}" : $"{speed:F0} px/s";
+        RefreshZoom();
+        if (o.End == 0 || at < o.End + 300) return;
+        if (at > o.End + 1800) { observation = null; return; }
+        if (moving || o.FirstMotion == 0) return;
+        observation = null;
+        var stats = profile.Camera;
+        if (o.Zooming)
+        {
+            if (o.Shift.Length() > 10 || !stats.LearnScale(profile, o.InitialZoom, o.Scale)) return;
+        }
+        else
+        {
+            if (Math.Abs(o.Scale - 1) > .025) return;
+            var pan = -o.Shift * (2f / ScanWidth);
+            if (!CameraStats.LearnPan(profile, o.Target, pan, o.HoldMs)) return;
+            reader?.Measured();
+            stats.Displacement = pan.Length() * game.Width() / 2;
+            stats.PeakSpeed = o.Peak;
+            stats.Acceleration = o.Accel;
+            stats.Deceleration = o.Decel;
+        }
+        stats.ObserveLatency(o.FirstMotion - o.Start);
+        SaveZoom();
+        Android.Util.Log.Info("PSPen", $"Map scale {o.Scale:F3}, displacement {o.Shift.Length() * game.Width() / ScanWidth:F1} px, " +
+            $"peak {o.Peak:F0} px/s, acceleration +{o.Accel:F0}/-{o.Decel:F0} px/s², first motion {stats.LatencyMs:F0} ± {stats.JitterMs:F0} ms");
+    }
+}

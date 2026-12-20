@@ -1,3 +1,3 @@
 <resources>
-  <string name="service_description">PSPen checks which window has focus and translates S Pen gestures into touches while mapping is active in PS Remote Play. No screen recordings or game data are collected.</string>
+  <string name="service_description">PSPen maps pen gestures in Remote Play. When map analysis is enabled it compares frames of the active Remote Play window locally. Only numeric calibration data is saved.</string>
 </resources>

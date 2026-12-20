@@ -50,17 +50,25 @@ public partial class MainActivity
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
-              snap + "Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
-              "Draw on the screen ↺ to pause or resume, ↻ for speed, or button + ↻ for the touchpad. See Edit mappings for all bindings."
+              snap + (profiles.Active.Dial.Enabled
+                ? "Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests 25%. Touchpad is on the toolbar.\n"
+                : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
+              "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
+            if (signal.Gesture == Gesture.ZoomTurn)
+            {
+                profiles.Active.Dial.Request(signal.ZoomDelta);
+                recognized.Text = $"Zoom request {profiles.Active.Dial.Requested}%   {(signal.End ? "stopped" : signal.Control)}";
+                return;
+            }
             var action = signal.End ? "released" : signal.SnapMs > 0 ? $"Snap {signal.SnapMs} ms" :
                 signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
             recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
         });
-        AirCommand.Preview(HasWindowFocus && preview.SnapEnabled);
+        AirCommand.Preview(HasWindowFocus && preview.UsesButtonInAir);
     }
 
     void Save(Profiles profiles)
@@ -166,6 +174,26 @@ public partial class MainActivity
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
+            Label(form, "Zoom", 20, Mint, true);
+            var rotate = new CheckBox(this) { Text = "Hold the button and circle to zoom", Checked = p.Dial.Enabled };
+            rotate.CheckedChange += (_, e) => p.Dial.Enabled = e.IsChecked;
+            form.AddView(rotate);
+            Label(form, "Replaces L2/R2 swipes, trigger shortcuts and button + ↻. Turn off to restore them. Set the current zoom estimate and the time each trigger takes to cover the full range.", 14, Subtle);
+            Slider("Zoom estimate", 1, 100, p.Dial.Percent, v =>
+            {
+                p.Dial.Requested = v;
+                p.Dial.SetEstimate(p.Zoom, v);
+            }, v => $"{v}%");
+            Slider("R2 · zoom in", 5, 150, p.Dial.InMs / 100, v => p.Dial.InMs = v * 100, v => $"{v / 10f:F1} s");
+            Slider("L2 · zoom out", 5, 150, p.Dial.OutMs / 100, v => p.Dial.OutMs = v * 100, v => $"{v / 10f:F1} s");
+            var analyze = new CheckBox(this) { Text = "Analyze Remote Play map movement", Checked = p.AnalyzeMap };
+            analyze.CheckedChange += (_, e) => p.AnalyzeMap = e.IsChecked;
+            form.AddView(analyze);
+            Label(form, "Compares frames only while mapping. Frames stay in memory. Protected windows use timing estimates only.", 14, Subtle);
+            var stats = p.Camera;
+            if (stats.Samples > 0)
+                Label(form, $"Last pan {stats.Displacement:F0} px · peak {stats.PeakSpeed:F0} px/s · +{stats.Acceleration:F0}/−{stats.Deceleration:F0} px/s²\n" +
+                    $"First visible response {stats.LatencyMs:F0} ms · jitter {stats.JitterMs:F0} ms · {stats.Samples} samples", 14, Mint);
             var adaptive = new CheckBox(this) { Text = "Adapt snaps to zoom", Checked = p.Zoom.Enabled };
             adaptive.CheckedChange += (_, e) => p.Zoom.Enabled = e.IsChecked;
             form.AddView(adaptive);
@@ -173,6 +201,7 @@ public partial class MainActivity
             ActionButton(form, "Reset zoom estimates", () =>
             {
                 p.Zoom = new SnapZoom { Enabled = adaptive.Checked };
+                p.Camera = new();
                 Toast.MakeText(this, "Save to reset the zoom counter and measurements.", ToastLength.Short)!.Show();
             });
             Slider("Manual snap duration", 0, 40, p.SnapMs / 50, v => { p.SnapMs = v * 50; p.TravelFit = null; },

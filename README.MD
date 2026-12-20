@@ -24,8 +24,8 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Draw a clockwise circle ↻ | Hold Triangle (1.2 s) | Change speed |
 | Button + swipe left | L1 | Previous tab |
 | Button + swipe right | R1 | Next tab |
-| Button + swipe down | L2 | Zoom out |
-| Button + swipe up | R2 | Zoom in |
+| Button + counterclockwise turn ↺ | Timed L2 | Zoom out |
+| Button + clockwise turn ↻ | Timed R2 | Zoom in |
 | Button + tap | L3 | Focus camera |
 | Button + double tap | R3 | Toggle map |
 | Hover off-center for 1.5 seconds | Left stick | Pan toward the pen at a fixed speed |
@@ -34,7 +34,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Swipe down | D-pad down | Alerts and time or navigate down |
 | Swipe left | D-pad left | Empire management or navigate left |
 | Swipe right | D-pad right | Outliner or navigate right |
-| Button + clockwise circle ↻ | Touchpad click | Cycle homeworlds |
+| Touchpad shortcut | Touchpad click | Cycle homeworlds |
 | Triple tap | Options | Pause menu |
 
 - **Button** means the S Pen side button. Hold it before touching down and through the gesture. Tap repeatedly near the same spot within 240 ms between taps. PSPen waits for the next tap before sending a single or double tap.
@@ -42,22 +42,41 @@ The app selects this profile once on first launch after updating. **Switch profi
 - The paused toolbar shows the current mode. Tap **Pan on move** to switch to **Pan continuously** or tap again to switch back. The same choice is available under **Edit mappings → Stick response → Pan only while moving the pen**. It defaults to on for new and existing profiles.
 - To restore the original hover behavior, turn off **Edit mappings → Stick response → Pan toward pen while hovering** and tap **Save**. The ring stays centered and moving the pen pans relative to its starting point. Holding still for 160 ms stops panning in this mode.
 - **Edit mappings → Stick response → Map speed** sets the fixed hover stick deflection from 1% to 100%. Moving farther past the dead zone keeps the speed constant. Try 10% for slower movement. If the game ignores small inputs, raise the setting one point at a time. **Drag sensitivity** and **Full travel** adjust button drags independently. Existing profiles inherit their previous hover speed until you change it.
-- Swipe anywhere in the game view. With the button held, move straight at least 26 dp and lift within 480 ms for vertical zoom swipes or 260 ms for horizontal swipes. Keep the tip down past that window to use the right stick, then steer freely. Lift to release.
+- Swipe anywhere in the game view. With the button held, flick left or right at least 26 dp within 260 ms for L1/R1. Hold a straight drag past 260 ms (480 ms vertically) to use the right stick, then steer freely. Lift to release.
 - **Click the button in the air** to interrupt ordinary panning and aim at the point where you pressed it. Release in the air. Once confirmed, the pan finishes even if the pen leaves hover range. Touch down to interrupt it. The stick returns to center and releases, then the full hover delay begins. Tap to select at the crosshairs. Ordinary panning requires fresh movement after the delay, even in continuous mode.
 - Draw one continuous loop on the glass, at least 16 dp across, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
 
+### Zoom with the S Pen
+
+Hold the side button and trace a circle in hover or on the glass. Start curving immediately. Clockwise zooms in and counterclockwise zooms out. One revolution requests 25 percentage points, clamped to 1–100%. The first distinct arc establishes the center. After that each 14.4° changes the request by one point. Reverse to change direction. Release the button or stop turning for 120 ms to stop input. A stationary hover press longer than 460 ms cancels the snap.
+
+The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. A fast turn can outpace the game. PSPen ends input on release and leaves the difference visible. The starting estimate is 50% with a three-second full range in either direction. These are assumptions. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
+
+#### Set the zoom range once
+
+1. Pause PSPen and use Remote Play to zoom all the way out. Tap **Tune zoom → At minimum · 1%**.
+2. Tap **Start R2 from min**. This sends a real trigger hold. When the game reaches maximum zoom, tap **Stop at maximum**.
+3. Tap **Start L2 from max**, then **Stop at minimum** when the game reaches the other end. Tap **Done**. Each hold has a 15-second timeout.
+4. If the estimate drifts, return to a known endpoint and mark it again. Edit mappings also allows direct adjustment of the estimated zoom and each trigger time. Timing includes your reaction time and can vary with the game.
+
+### Map analysis
+
+**Analyze Remote Play map movement** defaults to on for S Pen 19. Only while mapping, PSPen requests the focused Remote Play window through Android's window screenshot API. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
+
+Where frames are available, the tracker estimates a common map translation and relative scale from high-contrast patches. Consistent observations refine subsequent snap duration, direction and trigger timings. Edit mappings shows the last accepted pan's displacement, peak speed and acceleration/deceleration, plus first visible response time and its variation. Samples are spaced at least 360 ms apart. Short motions can occur between samples, so latency is approximate and speed and acceleration are interval averages. The zoom percentage is always an estimate. A screen scale change alone cannot establish the game's absolute zoom.
+
 ### Automatic snap estimates
 
-Leave **Adapt snaps to zoom** on. Click the pen button over your target as usual. Use PSPen's L2 and R2 controls to zoom (button + swipe down or up by default). No calibration step is required when you change zoom.
+Leave **Adapt snaps to zoom** on. Briefly click the pen button in hover over your target. PSPen uses the screen-center offset, fixed stick deflection and the timing estimate for this zoom and speed. There is no separate calibration step each time you change zoom.
 
-- The toolbar shows a **relative** zoom counter, starting at zero. Each R2 command sent through PSPen adds a step and L2 subtracts one. A check mark means PSPen has timing data for this step, map speed and stick. A tilde means it estimates travel from nearby steps or falls back to the manual duration.
+- A check mark means PSPen has timing data for this step, map speed and stick. A tilde means it estimates travel from nearby steps or falls back to the manual duration. With circle zoom disabled the original relative L2/R2 counter returns.
 - If a snap misses, point at the same star in its new position and click again within 5 seconds of the map stopping. Repeat if needed. A tap, ordinary hover pan or canceled snap breaks the sequence. Unrelated clicks can be mistaken for corrections.
 - When two consecutive corrections suggest similar speeds, the toolbar shows an estimate in **px/s**. PSPen divides the total displacement between clicks by the combined stick time. On each new click it measures the straight-line distance from the center to the pen and divides by this speed. This works the same on both axes and diagonals. At 250 px/s, 300 pixels takes 1.2 seconds and 600 pixels takes 2.4 seconds. The limit for this estimate is 6.5 seconds. **Touch the screen to interrupt a move** or use Pause to stop mapping. A normal pen tap still selects.
 - A correction past center suggests overshoot and shortens the next move. For a star landing beside the crosshairs, PSPen estimates the angle of the star’s movement between clicks. It adjusts aim for similar directions by up to 4° per observation and 12° overall. Ordinary hover panning keeps its original direction. The PSPen log distinguishes updates from unchanged estimates.
 - At map speeds below 20%, adaptive mode gives untuned snaps up to twice the manual duration, capped at 900 ms. This leaves ordinary hover movement unchanged. Turn adaptation off to use the unscaled manual duration at an untuned step.
 - PSPen saves estimates with the profile. It interpolates between known steps and limits predictions beyond them. **Edit mappings → Reset zoom estimates → Save** clears the counter and saved samples. Turning off adaptation stops tracking and learning.
-- PSPen cannot read the camera position, zoom or landing in Remote Play. Direct controller or finger input, zoom limits, menus and switching maps can put the counter out of sync. Identical stick commands may also move the map differently due to camera acceleration or streaming latency.
+- PSPen has no direct access to game coordinates. When tracking is unavailable only trigger timing and pen corrections inform the estimates. Direct controller or finger input, zoom limits, menus and switching maps can put the counter out of sync. Identical stick commands may also move the map differently due to camera acceleration or streaming latency.
 
 ### Optional manual measurement
 
