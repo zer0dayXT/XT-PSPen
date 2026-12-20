@@ -97,10 +97,9 @@ With the offline map disabled, **Legacy zoom and click learning** enables the pr
 
 Use **Tune aim** on the paused toolbar with **Use offline camera map** enabled. This measures both direction and speed. **Snap ✓** and **Tune snap** still open the shorter speed test below.
 
-1. Keep the same zoom and speed throughout. For each round, use the virtual stick with your finger to find a distinctive star near the middle before pressing **Start test**. For the vertical and diagonal tests, start a little below center to leave room above.
-2. Tap a star once and lift. PSPen pans automatically. The star should move left in the horizontal round, up in the vertical round, and up and left in the diagonal round.
-3. When prompted, tap the same star in its new position. Check both rings. **Next** keeps this round and advances. You can pick a different star for the next pair of taps. **Retry** repeats the current round and **Back** revisits a previous one.
-4. After the diagonal round, press **Save aim** to save all three readings together. **Cancel** leaves the saved profile unchanged. Resume with **▶ PSPen**, hover over a star and briefly click the pen button. **Aim ✓** reopens the test.
+Tap a star near the center. Each time the map stops and the next prompt appears, tap that same star at its new position. It should move left, then up, then down and right. The fourth valid tap saves all three measurements automatically. Press **▶ PSPen** to resume. **Aim ✓** reopens the test.
+
+If the star barely moves, tap it again. PSPen tries a longer pan when available. If you lose the star, **New star** lets you pick another one near the center while keeping completed directions. **Cancel** discards unfinished readings and leaves the saved calibration unchanged.
 
 PSPen uses the horizontal measurement for the speed grid. It uses the two axis measurements to correct sideways drift and unequal speeds, then uses the diagonal measurement to adjust intermediate angles. Only snaps receive these direction and timing corrections. The stick stays at the strength selected by the speed model.
 
