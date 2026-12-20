@@ -70,6 +70,7 @@ internal sealed class TurnZoom
             float step = Turn(last - center, p - center);
             last = p;
             if (Math.Abs(step) > 1.6f || (p - center).Length() < 5) return 0;
+            if (Math.Abs(step) >= .02f) LastMotion = now;
             angle += step;
         }
         int next = (int)MathF.Round(angle * 25 / MathF.Tau);
@@ -83,12 +84,16 @@ internal sealed class TurnZoom
 public sealed class ZoomDial
 {
     public bool Enabled { get; set; } = true;
+    // Independent of the stored endpoint calibration. Some games zoom a
+    // whole step on every down, even for an extremely short trigger press.
+    public int MaxTurnMs { get; set; } = 120;
     public int InMs { get; set; } = 3000;
     public int OutMs { get; set; } = 3000;
     public int Requested { get; set; } = 50;
     public double Estimated { get; set; } = 50;
     public int Percent => (int)Math.Round(Estimated);
     public int Range(int sign) => Math.Clamp(sign > 0 ? InMs : OutMs, 500, 15000);
+    public double CommandRange(int sign) => Math.Min(Range(sign), Math.Clamp(MaxTurnMs, 40, 1500) * 99.0 / 25);
 
     public void Request(int delta) => Requested = Math.Clamp(Requested + delta, 1, 100);
 
@@ -100,8 +105,24 @@ public sealed class ZoomDial
     }
 
     public void Delivered(SnapZoom zoom, int sign, long ms) =>
-        SetEstimate(zoom, Estimated + sign * ms * 99.0 / Range(sign));
+        SetEstimate(zoom, Estimated + sign * ms * 99.0 / CommandRange(sign));
 
     public int RemainingMs(int sign) =>
-        Math.Max(0, (int)Math.Round((Requested - Estimated) * sign * Range(sign) / 99));
+        Math.Max(0, (int)Math.Round((Requested - Estimated) * sign * CommandRange(sign) / 99));
+}
+
+// Only a fresh angular sample can start a pulse. A stationary pen cannot
+// spend leftover time from a fast turn, even if a callback arrives late.
+public sealed class ZoomPulses
+{
+    long earliest;
+    public int Next(ZoomDial dial, int sign, long now)
+    {
+        int ms = dial.RemainingMs(sign);
+        if (now < earliest || ms == 0) return 0;
+        // A short final step must still be able to reach 1% and 100%.
+        if (ms < 32 && dial.Requested is not (1 or 100)) return 0;
+        earliest = now + 150;
+        return Math.Clamp(ms, 32, 48);
+    }
 }

@@ -76,6 +76,7 @@ public class TurnZoomTests
         profiles.AddAssignments();
         var p = profiles.Active;
         var dial = p.Dial;
+        dial.MaxTurnMs = 1000;
         dial.InMs = 3960;
         dial.OutMs = 1980;
         dial.Request(25);
