@@ -82,6 +82,7 @@ public sealed class SnapFeedback
     Vector2 previous;
     int duration;
     long ended;
+    bool interveningPan;
 
     public string Status { get; private set; } = "first click";
     public void Clear(string reason = "interrupted")
@@ -92,6 +93,7 @@ public sealed class SnapFeedback
 
     public void ObservePan(Vector2 delta)
     {
+        interveningPan = true;
         // Moving the tip toward the displaced star can also start a little
         // ordinary hover pan. In-line travel is still evidence of a shortfall.
         if (duration != 0 && Vector2.Dot(previous, delta) < .94f * previous.Length() * delta.Length())
@@ -100,6 +102,7 @@ public sealed class SnapFeedback
 
     public void Completed(Vector2 offset, int ms, long now)
     {
+        interveningPan = false;
         previous = offset;
         duration = ms;
         ended = now;
@@ -117,20 +120,35 @@ public sealed class SnapFeedback
         if (distance < .04f || current.Length() < .012f) return Skip("inside center tolerance");
         var direction = previous / distance;
         float remaining = Vector2.Dot(current, direction);
-        float drift = (current - remaining * direction).Length();
-        if (drift > Math.Max(.022f, current.Length() * .24f) || remaining < -distance * 1.5f)
-            return Skip("different direction");
+        // The second click indicates where the same star landed. Its residual
+        // can be perpendicular to the requested pan even for a small miss.
+        var displacement = previous - current;
+        float lateral = direction.X * displacement.Y - direction.Y * displacement.X;
         float traveled = distance - remaining;
         if (traveled < Math.Max(.012f, distance * .06f)) return Skip("no clear progress");
+        float error = MathF.Atan2(lateral, traveled) * (180 / MathF.PI);
+        bool nearTarget = !interveningPan && current.Length() <= distance * .55f &&
+            traveled >= SnapTravel.MinTravel && Math.Abs(error) <= 23;
+        if ((!nearTarget && Math.Abs(lateral) > Math.Max(.022f, current.Length() * .24f)) ||
+            remaining < -distance * 1.5f)
+            return Skip("different direction");
+        var aim = p.TravelFit?.Aim ?? default;
+        if (nearTarget && Math.Abs(lateral) > .008f)
+            aim = aim.Learn(direction, error);
         // A small displacement is too noisy to use as an absolute speed.
         // Bound each update and keep the hard limit on the actual pulse.
         float old = ms / distance;
-        float measured = ms / traveled;
+        float measured = ms / displacement.Length();
         float gain = remaining < 0 ? .8f : .65f;
         float edgeMs = Math.Clamp(old + gain * (measured - old), old * .5f, old * 2f);
-        var fit = new SnapTravel(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0, 1, (int)MathF.Round(edgeMs));
-        p.TravelFit = fit;
-        Status = $"learned {(remaining < 0 ? "overshoot" : "shortfall")}, {traveled / distance:P0} traveled, {ms} ms pulse";
+        if (ms >= SnapTravel.LimitMs && remaining >= 0 && p.TravelFit is { } prior)
+            p.TravelFit = prior with { Aim = aim };
+        else
+            p.TravelFit = new SnapTravel(p.MapSpeed, p.Bindings[Gesture.Hover], 0, 0, 1,
+                Math.Min(SnapTravel.MaxLearnedEdgeMs, (int)MathF.Round(edgeMs))) { Aim = aim };
+        string kind = Math.Abs(lateral) > Math.Abs(remaining) ? "sideways" :
+            remaining < 0 ? "overshoot" : "shortfall";
+        Status = $"learned {kind}, {traveled / distance:P0} traveled, {ms} ms pulse, aim {aim.Degrees(direction):F1}°";
         return true;
     }
 }

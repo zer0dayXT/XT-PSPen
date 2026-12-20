@@ -272,7 +272,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             snapEnd = now + duration;
             hoverPoint = p;
             hovering = true;
-            emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(target, true), SnapMs: duration));
+            var adjusted = profile.Zoom.Enabled && profile.TravelFit is { } fit ? fit.Aim.Apply(target) : target;
+            emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(adjusted, true), SnapMs: duration));
             return;
         }
         if (snapEnd != 0)

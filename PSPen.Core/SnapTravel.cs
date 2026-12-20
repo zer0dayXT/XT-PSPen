@@ -7,8 +7,10 @@ namespace PSPen.Core;
 // so the two nonzero samples saved by 0.14 continue to work.
 public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs, float Far, int FarMs)
 {
+    public SnapAim Aim { get; init; }
     public const int MinimumMs = 17;
     public const int LimitMs = 900;
+    public const int MaxLearnedEdgeMs = 2400;
     public const float MinTravel = .08f;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Reliable => Near >= 0 && Far > Near && Far >= MinTravel &&
@@ -27,7 +29,10 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
 
     public int Duration(float distance)
     {
-        float ms = NearMs + (distance - Near) * (FarMs - NearMs) / (Far - Near);
+        // 0.17 could save a huge slope after repeatedly hitting the pulse
+        // limit. Its automatic estimates use the origin and a unit distance.
+        int farMs = Near == 0 && Far == 1 ? Math.Min(MaxLearnedEdgeMs, FarMs) : FarMs;
+        float ms = NearMs + (distance - Near) * (farMs - NearMs) / (Far - Near);
         // With deceleration the fitted line may cross zero above zero travel.
         // For those close targets interpolate from the origin instead.
         if (Near > 0 && distance < Near) ms = Math.Max(ms, NearMs * distance / Near);

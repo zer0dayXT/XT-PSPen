@@ -137,7 +137,7 @@ public class SnapZoomTests
         Snap(200, 4101);
         Snap(161, 6717);
         Assert.Equal(2, learned);
-        Assert.Equal([452, 800, 900], events.Where(e => e.SnapMs > 0).Select(e => e.SnapMs));
+        Assert.Equal([452, 800, 644], events.Where(e => e.SnapMs > 0).Select(e => e.SnapMs));
         Assert.Contains("learned shortfall", traces[^1]);
         Assert.True(p.Tuned);
     }

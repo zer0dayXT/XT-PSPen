@@ -119,7 +119,7 @@ public class SnapTravelTests
         bool done = false;
         new Controller(map, touches.Add).Pulse(Control.LeftStick, new(.1f, 0), 40, () => done = true);
         Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up], touches.Select(t => t.Phase));
-        Assert.Equal([0, 0, 40, 0], touches.Select(t => t.Delay));
+        Assert.Equal([0, Controller.SettleMs, 40, 0], touches.Select(t => t.Delay));
         Assert.Equal(center + new Vector2(10, 0), touches[1].Position);
         Assert.Equal(center, touches[2].Position);
         Assert.False(done);

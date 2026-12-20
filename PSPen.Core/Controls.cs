@@ -112,8 +112,10 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Emit(Phase.Move, map.Deflect(key, direction));
     }
 
-    // Both calibration and gameplay use this same four-event contact. The
-    // delay is between deflecting the stick and returning it to neutral.
+    // Let Android establish the neutral contact before deflecting. Immediate
+    // movement was extrapolated to 150% on the SM-X930. This neutral dwell
+    // is separate from the requested time at full deflection.
+    public const int SettleMs = 40;
     public void Pulse(Control key, Vector2 direction, int duration, Action completed)
     {
         if (!Calibration.IsStick(key) || !map.Ready(key) || duration <= 0)
@@ -121,7 +123,7 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Release();
         var center = map.Position(key);
         Emit(Phase.Down, center);
-        Emit(Phase.Move, map.Deflect(key, direction));
+        Emit(Phase.Move, map.Deflect(key, direction), SettleMs);
         Emit(Phase.Move, center, duration);
         send(new(Phase.Up, center, Completed: completed));
     }
