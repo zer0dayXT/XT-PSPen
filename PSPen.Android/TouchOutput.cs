@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Globalization;
 using PSPen.Core;
 using Rikka.Shizuku;
 
@@ -10,7 +11,8 @@ internal sealed class TouchOutput(Action<string> failure)
     readonly LinkedList<Touch> queue = new();
     readonly Handler ui = new(Looper.MainLooper!);
     bool running;
-    long deflectedAt;
+    long lastSentAt;
+    Phase lastPhase;
     int generation;
     Vector2? active;
     ShizukuBinderWrapper? input;
@@ -54,7 +56,7 @@ internal sealed class TouchOutput(Action<string> failure)
                 queue.RemoveFirst();
                 if (next.Delay > 0)
                 {
-                    long start = next.Phase == Phase.Move ? deflectedAt : SystemClock.UptimeMillis();
+                    long start = next.Phase == Phase.Move ? lastSentAt : SystemClock.UptimeMillis();
                     long remaining;
                     while (version == generation && (remaining = start + next.Delay - SystemClock.UptimeMillis()) > 0)
                         Monitor.Wait(queue, (int)remaining);
@@ -72,12 +74,13 @@ internal sealed class TouchOutput(Action<string> failure)
                 long sentAt = SystemClock.UptimeMillis();
                 Deliver(next);
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
-                if (next.Phase == Phase.Move)
-                {
-                    if (next.Delay > 0)
-                        Android.Util.Log.Info("PSPen", $"Stick requested {next.Delay} ms, sent {sentAt - deflectedAt} ms");
-                    deflectedAt = sentAt;
-                }
+                if (next.Phase == Phase.Move && lastPhase == Phase.Move && next.Delay > 0)
+                    Android.Util.Log.Info("PSPen", $"Stick requested {next.Delay} ms, sent {sentAt - lastSentAt} ms");
+                // Binder setup can consume much of the neutral dwell. Count
+                // that dwell from the confirmed down, but keep both movement
+                // timestamps at dispatch so the pulse duration stays accurate.
+                lastSentAt = next.Phase == Phase.Down ? SystemClock.UptimeMillis() : sentAt;
+                lastPhase = next.Phase;
                 if (next.Completed is { } completed)
                     ui.Post(() =>
                     {
@@ -105,7 +108,8 @@ internal sealed class TouchOutput(Action<string> failure)
         input ??= new ShizukuBinderWrapper(SystemServiceHelper.GetSystemService("input")
             ?? throw new InvalidOperationException("Input service unavailable"));
         BinderCommand.Run(input, ["touchscreen", "-d", "0", "motionevent", touch.Phase.ToString().ToUpperInvariant(),
-            MathF.Round(touch.Position.X).ToString(), MathF.Round(touch.Position.Y).ToString()]);
+            touch.Position.X.ToString("0.###", CultureInfo.InvariantCulture),
+            touch.Position.Y.ToString("0.###", CultureInfo.InvariantCulture)]);
     }
 }
 

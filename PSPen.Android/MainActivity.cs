@@ -102,6 +102,8 @@ public partial class MainActivity : Activity
         recognized = Label(diagnostics, "Gesture preview", 16, Mint);
         var pad = new HoverPointer(this) { Background = Shape(Ink) };
         int downs = 0, moves = 0, ups = 0, cancels = 0;
+        Vector2? testOffset = null;
+        Vector2 testOrigin = default;
         var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
         ActionButton(diagnostics, "Test touch delivery", () =>
         {
@@ -121,6 +123,7 @@ public partial class MainActivity : Activity
             downs = moves = ups = cancels = 0;
             probe?.Cancel();
             var test = probe = new TouchOutput(message => counts.Text = message);
+            testOffset = null;
             var point = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
             test.Send(new(Phase.Down, point));
             for (int i = 1; i <= 4; i++)
@@ -156,6 +159,15 @@ public partial class MainActivity : Activity
         {
             var e = args.Event!;
             Preview(e);
+            if (testOffset is { } expected && e.ActionMasked == MotionEventActions.Move)
+            {
+                var observed = new Vector2(e.RawX, e.RawY) - testOrigin;
+                if (observed.Length() > 1)
+                {
+                    Android.Util.Log.Info("PSPen", $"Pad diagonal expected {expected.X:F3},{expected.Y:F3} received {observed.X:F3},{observed.Y:F3}");
+                    testOffset = null;
+                }
+            }
             switch (e.ActionMasked)
             {
                 case MotionEventActions.Down: downs++; break;
@@ -187,8 +199,12 @@ public partial class MainActivity : Activity
             probe?.Cancel();
             var test = probe = new TouchOutput(message => counts.Text = message);
             var stick = new Controller(map, test.Send);
-            stick.Pulse(Control.LeftStick, Vector2.UnitX, 320, () =>
+            testOrigin = center;
+            testOffset = new Vector2(12.375f, -9.625f);
+            var diagonal = testOffset.Value / (map.Radii[Control.LeftStick] * map.Height);
+            stick.Pulse(Control.LeftStick, diagonal, 320, () =>
             {
+                testOffset = null;
                 if (probe == test && HasWindowFocus) stick.Pulse(Control.LeftStick, -Vector2.UnitX, 40, () => { });
             });
         });

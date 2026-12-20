@@ -169,7 +169,7 @@ public partial class MainActivity
             var adaptive = new CheckBox(this) { Text = "Adapt snaps to zoom", Checked = p.Zoom.Enabled };
             adaptive.CheckedChange += (_, e) => p.Zoom.Enabled = e.IsChecked;
             form.AddView(adaptive);
-            Label(form, "PSPen counts its own L2 and R2 presses. A quick second click on the same target helps correct the distance. Zoom changes made outside PSPen are invisible.", 14, Subtle);
+            Label(form, "PSPen counts its own L2 and R2 presses. Click the same target again within five seconds to help correct distance and direction. Zoom changes outside PSPen are invisible.", 14, Subtle);
             ActionButton(form, "Reset zoom estimates", () =>
             {
                 p.Zoom = new SnapZoom { Enabled = adaptive.Checked };
