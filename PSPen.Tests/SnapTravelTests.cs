@@ -8,42 +8,36 @@ public class SnapTravelTests
     [Theory]
     [InlineData(2960)]
     [InlineData(1280)]
-    public void ThreeTapsEstimateTravelAndStartupAtAnyResolution(int width)
+    public void TwoTapsMeasurePixelsPerMillisecondAtAnyResolution(int width)
     {
         var a = new Vector2(width * .50f, 400);
-        var b = new Vector2(width * .425f, 402);
-        var c = new Vector2(width * .60f, 397);
-        float first = SnapTravel.Measure(a, b, width, 1);
-        float second = SnapTravel.Measure(b, c, width, -1);
-        var fit = SnapTravel.Fit(Profile.Assignments(), first, second)!;
-        Assert.Equal(160, fit.Duration(.15f));
-        Assert.Equal(320, fit.Duration(.35f));
-        Assert.Equal(240, fit.Duration(.25f));
-        Assert.Equal(840, fit.Duration(1));
-        Assert.Equal(80, fit.Duration(.05f));
+        var b = a + new Vector2(-120, 90);
+        var fit = SnapTravel.Measure(Profile.Assignments(), a, b, width, 320)!;
+        Assert.Equal(320, fit.Duration(150f / (width / 2)));
+        Assert.Equal(160, fit.Duration(75f / (width / 2)));
+        Assert.Equal(640, fit.Duration(300f / (width / 2)));
+        Assert.Equal(32, fit.Duration(15f / (width / 2)));
     }
 
     [Fact]
-    public void FastAndSlowMapsAdaptTheReturnPulseAndLimitLongMoves()
+    public void ShortMovementsRemainDistinctAndLongMovesAreBounded()
     {
         var profile = Profile.Assignments();
-        var fast = SnapTravel.Fit(profile, .6f, .3f)!;
-        Assert.Equal(80, fast.Duration(.3f));
-        Assert.Equal(160, fast.Duration(.6f));
-        var slow = SnapTravel.Fit(profile, .03f, .08f)!;
-        Assert.Equal(480, slow.Duration(.08f));
+        Assert.Equal(30, profile.SnapDuration(.05f));
+        Assert.Equal(60, profile.SnapDuration(.10f));
+        var slow = SnapTravel.Measure(profile, Vector2.Zero, new(12, 0), 2960, 320)!;
         Assert.Equal(SnapTravel.LimitMs, slow.Duration(1.2f));
     }
 
     [Fact]
-    public void RejectsWrongDirectionUnrelatedStarsAndStationaryMap()
+    public void RejectsImperceptibleMovementButAcceptsPreviouslyRejectedTravel()
     {
         var a = new Vector2(500, 300);
-        Assert.Equal(0, SnapTravel.Measure(a, a, 1000, 1));
-        Assert.Equal(0, SnapTravel.Measure(a, new(600, 300), 1000, 1));
-        Assert.Equal(0, SnapTravel.Measure(a, new(400, 180), 1000, 1));
-        Assert.Null(SnapTravel.Fit(Profile.Assignments(), .2f, .21f));
-        Assert.Null(SnapTravel.Fit(Profile.Assignments(), .2f, 0));
+        var profile = Profile.Assignments();
+        Assert.Null(SnapTravel.Measure(profile, a, a, 2960, 320));
+        Assert.Null(SnapTravel.Measure(profile, a, a + Vector2.One, 2960, 320));
+        Assert.NotNull(SnapTravel.Measure(profile, a, new(510, 300), 2960, 320));
+        Assert.NotNull(SnapTravel.Measure(profile, a, new(400, 180), 2960, 320));
     }
 
     [Fact]
@@ -52,7 +46,7 @@ public class SnapTravelTests
         var bank = new Profiles();
         bank.AddAssignments();
         bank.Active.MapSpeed = 10;
-        bank.Active.TravelFit = SnapTravel.Fit(bank.Active, .15f, .35f);
+        bank.Active.TravelFit = SnapTravel.Measure(bank.Active, Vector2.Zero, new(400, 0), 2100, 320);
         var saved = Profiles.Decode(bank.Encode()).Active;
         Assert.True(saved.Tuned);
         Assert.Equal(840, saved.SnapDuration(1));
@@ -70,7 +64,7 @@ public class SnapTravelTests
     {
         var profile = Profile.Assignments();
         profile.MapSpeed = 10;
-        profile.TravelFit = SnapTravel.Fit(profile, .15f, .35f);
+        profile.TravelFit = new(10, Control.LeftStick, .15f, 160, .35f, 320);
         var events = new List<Signal>();
         IPenGestures reader = new AssignmentGestures(profile, events.Add);
         var size = new Vector2(800, 600);
@@ -89,5 +83,47 @@ public class SnapTravelTests
         reader.Cancel();
         Assert.True(events[3].End && events[3].Cancel);
         Assert.False(reader.NeedsTimer);
+    }
+
+    [Fact]
+    public void DeliveryCompletionStartsCooldownEvenIfUiDeadlineWasMissed()
+    {
+        var profile = Profile.Assignments();
+        profile.HoverDelayMs = 1000;
+        List<Signal> events = [];
+        var reader = new AssignmentGestures(profile, events.Add);
+        var size = new Vector2(800, 600);
+        reader.Hover(Vector2.Zero, 0, true, size);
+        reader.Hover(Vector2.Zero, 10, false, size);
+        reader.WaitForStick();
+        Assert.False(reader.NeedsTimer);
+        reader.Advance(1000);
+        reader.Hover(size, 1010, false, size);
+        Assert.Single(events);
+        reader.StickReleased(1020);
+        Assert.True(events[1].End);
+        reader.Hover(Vector2.Zero, 2019, false, size);
+        Assert.Equal(2, events.Count);
+        reader.Hover(size, 2020, false, size);
+        Assert.Equal(3, events.Count);
+    }
+
+    [Fact]
+    public void PulsesHoldBetweenDeflectionAndNeutralAndCompleteOnUp()
+    {
+        var map = new Calibration { Width = 1000, Height = 800 };
+        var center = new Vector2(250, 400);
+        map.Place(Control.LeftStick, center);
+        map.SetRadius(Control.LeftStick, center + new Vector2(100, 0));
+        List<Touch> touches = [];
+        bool done = false;
+        new Controller(map, touches.Add).Pulse(Control.LeftStick, new(.1f, 0), 40, () => done = true);
+        Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up], touches.Select(t => t.Phase));
+        Assert.Equal([0, 0, 40, 0], touches.Select(t => t.Delay));
+        Assert.Equal(center + new Vector2(10, 0), touches[1].Position);
+        Assert.Equal(center, touches[2].Position);
+        Assert.False(done);
+        touches[3].Completed!();
+        Assert.True(done);
     }
 }

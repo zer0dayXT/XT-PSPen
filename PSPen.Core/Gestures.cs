@@ -44,7 +44,7 @@ public sealed class Profile
     public SnapTravel? TravelFit { get; set; }
     [JsonIgnore] public bool Tuned => SnapMs > 0 && TravelFit?.Matches(this) == true;
     public int SnapDuration(float distance) => Tuned ? TravelFit!.Duration(distance)
-        : Math.Clamp((int)MathF.Round(SnapMs * distance), 65, 2500);
+        : Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, 2500);
     public bool PointToPan { get; set; } = true;
     public bool PanOnlyWhileMoving { get; set; } = true;
     public bool InvertX { get; set; }

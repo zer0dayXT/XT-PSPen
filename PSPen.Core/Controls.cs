@@ -69,7 +69,7 @@ public sealed class Calibration
 }
 
 public enum Phase { Down, Move, Up, Cancel }
-public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0);
+public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
@@ -110,6 +110,20 @@ public sealed class Controller(Calibration map, Action<Touch> send)
             Emit(Phase.Down, map.Position(key));
         }
         Emit(Phase.Move, map.Deflect(key, direction));
+    }
+
+    // Both calibration and gameplay use this same four-event contact. The
+    // delay is between deflecting the stick and returning it to neutral.
+    public void Pulse(Control key, Vector2 direction, int duration, Action completed)
+    {
+        if (!Calibration.IsStick(key) || !map.Ready(key) || duration <= 0)
+            throw new ArgumentException("A timed pan requires a calibrated stick and positive duration.");
+        Release();
+        var center = map.Position(key);
+        Emit(Phase.Down, center);
+        Emit(Phase.Move, map.Deflect(key, direction));
+        Emit(Phase.Move, center, duration);
+        send(new(Phase.Up, center, Completed: completed));
     }
 
     public void Release(bool cancel = false)

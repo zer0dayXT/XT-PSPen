@@ -23,8 +23,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit) : I
     long snapEnd;
     Vector2? parked;
 
-    public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null) ||
+    public bool NeedsTimer => (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
         (down && !consumed && !dragging && (side ? moved : !moved));
+
+    // The tablet runs the pulse on its input worker. The preview, which has
+    // no output device, uses the local deadline instead.
+    public bool WaitingForStick => snapEnd == long.MaxValue;
+    public void WaitForStick()
+    {
+        if (snapEnd != 0) snapEnd = long.MaxValue;
+    }
+
+    public void StickReleased(long now)
+    {
+        if (WaitingForStick) StopSnap(now);
+    }
 
     void Fire(Gesture g, long now)
     {
