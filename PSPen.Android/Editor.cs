@@ -46,7 +46,8 @@ public partial class MainActivity
             : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
         string snap = profiles.Active.UseAssignments && profiles.Active.SnapMs > 0 && Calibration.IsStick(profiles.Active.Bindings[Gesture.Hover])
             ? "Click in the air for one pan. Hold still, then tap to select at the crosshairs. " +
-              (profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar for your zoom level. ") : "";
+              (profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
+                profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + "Hold the button on the glass to flick for L1/R1 (left/right) or L2/R2 (down/up), or drag for the right stick.\n" +
@@ -165,6 +166,15 @@ public partial class MainActivity
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
+            var adaptive = new CheckBox(this) { Text = "Adapt snaps to zoom", Checked = p.Zoom.Enabled };
+            adaptive.CheckedChange += (_, e) => p.Zoom.Enabled = e.IsChecked;
+            form.AddView(adaptive);
+            Label(form, "PSPen counts its own L2 and R2 presses. A quick second click on the same target helps correct the distance. Zoom changes made outside PSPen are invisible.", 14, Subtle);
+            ActionButton(form, "Reset zoom estimates", () =>
+            {
+                p.Zoom = new SnapZoom { Enabled = adaptive.Checked };
+                Toast.MakeText(this, "Save to reset the zoom counter and measurements.", ToastLength.Short)!.Show();
+            });
             Slider("Manual snap duration", 0, 40, p.SnapMs / 50, v => { p.SnapMs = v * 50; p.TravelFit = null; },
                 v => v == 0 ? "Off" : $"{v * 50} ms to side edge");
             Label(form, "Use Tune snap on the paused toolbar to measure how far the map moves at your zoom and speed. Moving this slider replaces the measurement. Increase it if you stop short or reduce it if you overshoot.", 14, Subtle);

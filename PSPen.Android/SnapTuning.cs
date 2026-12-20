@@ -68,7 +68,7 @@ public partial class PenService
                         return;
                     }
                     Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {result.Duration(1)} ms to edge");
-                    Toast.MakeText(this, $"Snap saved at {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
+                    Toast.MakeText(this, $"Snap saved at zoom {p.Zoom.Level}, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
                     Finish();
                 }));
             if (start != null) row.AddView(Tool("Retry", () => Restart(length)));
@@ -91,10 +91,9 @@ public partial class PenService
                     float pixels = Vector2.Distance(before, location);
                     Android.Util.Log.Info("PSPen", $"Snap sample {pixels:F0} px over {duration} ms at {p.MapSpeed}%");
                     if (result == null)
-                        Prompt("No visible shift. Tap the star again or try a longer test.");
+                        Prompt($"Shift too small ({pixels:F0} px). Try a longer test or raise map speed.");
                     else
-                        Prompt($"{pixels:F0} px in {duration} ms   ·   {pixels * 1000 / duration:F0} px/s" +
-                            (pixels < 40 ? "   ·   Small sample" : ""));
+                        Prompt($"Zoom {p.Zoom.Level}   ·   {pixels:F0} px in {duration} ms   ·   {pixels * 1000 / duration:F0} px/s");
                     return;
                 }
                 start = location;

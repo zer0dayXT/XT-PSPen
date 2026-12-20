@@ -191,8 +191,9 @@ public partial class PenService : AccessibilityService
             if (map.Targets.Count == 0) { StartCalibration(); return; }
             blockedOutput = false;
             controller = new Controller(map, SendToGame);
-            profile = Storage.LoadProfiles(this).Active;
-            reader = new PenReader(profile, Dispatch);
+            session = Storage.LoadProfiles(this);
+            profile = session.Active;
+            reader = new PenReader(profile, Dispatch, SaveZoom);
             Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
@@ -268,6 +269,7 @@ public partial class PenService : AccessibilityService
     void ShowBar()
     {
         Remove(ref bar);
+        zoomLabel = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
@@ -304,6 +306,12 @@ public partial class PenService : AccessibilityService
         }
         else
         {
+            if (reader?.SnapEnabled == true && profile.Zoom.Enabled)
+            {
+                zoomLabel = Tool(ZoomText(), () => { });
+                zoomLabel.Clickable = false;
+                row.AddView(zoomLabel);
+            }
             foreach (var key in profile.Shortcuts.Where(k => k != Control.Off))
             {
                 var button = Tool(key.ToString(), () =>
@@ -396,7 +404,17 @@ public partial class PenService : AccessibilityService
         wm.AddView(canvas, Layout(-1, -1));
     }
 
+    Profiles session = new();
     Profile profile = new();
+    Button? zoomLabel;
+    string ZoomText() => $"Zoom {profile.Zoom.Level:+0;-0;0} {(profile.Tuned ? "✓" : "~")}";
+    void SaveZoom()
+    {
+        if (!mapping) return;
+        Storage.SaveProfiles(this, session);
+        if (zoomLabel != null) zoomLabel.Text = ZoomText();
+        Android.Util.Log.Info("PSPen", $"Relative zoom {profile.Zoom.Level}, {profile.SnapDuration(1)} ms to edge at {profile.MapSpeed}%");
+    }
     PenReader? reader;
     bool pulsing;
     Control missing;
@@ -438,7 +456,17 @@ public partial class PenService : AccessibilityService
         {
             if (signal.Gesture is Gesture.Clockwise or Gesture.Counterclockwise or Gesture.SideClockwise)
                 Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
-            controller?.Press(signal.Control);
+            if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && profile.Zoom.Enabled)
+            {
+                var owner = reader;
+                controller?.Press(signal.Control, () =>
+                {
+                    if (reader != owner || !mapping) return;
+                    profile.Zoom.Step(signal.Control);
+                    SaveZoom();
+                });
+            }
+            else controller?.Press(signal.Control);
         }
     }
 
