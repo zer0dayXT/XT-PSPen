@@ -152,11 +152,12 @@ public class AssignmentTests
         var target = p + new Vector2(100, 0);
         reader.Hover(target, 0, true, screen);
         reader.Hover(target, 50, false, screen);
-        reader.Advance(350);
+        var ended = 50 + profile.SnapDuration(.25f);
+        reader.Advance(ended);
         var center = map.Position(Control.LeftStick);
         Assert.Equal(new Touch(Phase.Move, center), touches[^2]);
         Assert.Equal(new Touch(Phase.Up, center), touches[^1]);
-        for (int t = 351; t < 6000; t += 16)
+        for (int t = ended + 1; t < 6000; t += 16)
         {
             reader.Hover(target + new Vector2(t % 3, 0), t, false, screen);
             reader.Advance(t);
@@ -219,6 +220,7 @@ public class AssignmentTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         profiles.Active.SnapMs = duration;
+        profiles.Active.OfflineMap = false;
         profiles.Active.Zoom.Enabled = false;
         profiles.Active.MapSpeed = 10;
         var reader = new AssignmentGestures(Profiles.Decode(profiles.Encode()).Active, events.Add);

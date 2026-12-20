@@ -30,7 +30,7 @@ public partial class PenService
     void StartScans()
     {
         StopScans();
-        if (!profile.UseAssignments || !profile.AnalyzeMap) return;
+        if (!profile.UseAssignments || profile.UsingMap || !profile.AnalyzeMap) return;
         scanStatus = "Scanning";
         scanFailures = 0;
         ScheduleScan(0);

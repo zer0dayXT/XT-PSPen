@@ -416,6 +416,12 @@ public partial class PenService : AccessibilityService
     Button? zoomLabel;
     string ZoomText()
     {
+        if (profile.UsingMap)
+        {
+            var cell = profile.Rate;
+            string goal = profile.Dial.Requested == profile.Dial.Percent ? "" : $" → {profile.Dial.Requested}%";
+            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {cell.Source} {cell.PixelsPerSecond(game.Width()):F0} px/s";
+        }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
             : profile.Tuned ? "✓" : "~";
@@ -423,7 +429,7 @@ public partial class PenService : AccessibilityService
         if (!dial.Enabled) return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}  {scanStatus}";
         double current = dial.Estimated;
         if (heldTrigger != 0)
-            current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.Range(heldTrigger);
+            current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.CommandRange(heldTrigger);
         int shown = (int)Math.Clamp(Math.Round(current), 1, 100);
         string request = dial.Requested != shown ? $" → {dial.Requested}%" : "";
         return $"Zoom ≈{shown}%{request}  {rate}  {scanStatus}";
@@ -463,7 +469,7 @@ public partial class PenService : AccessibilityService
         {
             if (signal.SnapMs > 0)
             {
-                Android.Util.Log.Info("PSPen", $"Snap {(profile.Tuned ? "tuned" : "estimated")} {signal.SnapMs} ms at {profile.MapSpeed}%, zoom {profile.Zoom.Level}");
+                Android.Util.Log.Info("PSPen", $"Snap {signal.SnapMs} ms at {profile.MapSpeed}%, {ZoomText()}");
                 pulsing = true;
                 Watch(Vector2.Normalize(v * new Vector2(profile.InvertX ? -1 : 1, profile.InvertY ? -1 : 1)));
                 reader!.WaitForStick();
@@ -482,13 +488,18 @@ public partial class PenService : AccessibilityService
                 Gesture.SideSwipeUp or Gesture.SideSwipeDown or Gesture.SwipeUp or Gesture.SwipeDown ||
                 signal.Control is Control.L2 or Control.R2)
                 Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
-            if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && profile.Zoom.Enabled)
+            if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && (profile.UsingMap || profile.Zoom.Enabled))
             {
                 var owner = reader;
                 controller?.Press(signal.Control, () =>
                 {
                     if (reader != owner || !mapping) return;
-                    profile.Zoom.Step(signal.Control);
+                    if (profile.UsingMap)
+                    {
+                        profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, 55);
+                        profile.Dial.Requested = profile.Dial.Percent;
+                    }
+                    else profile.Zoom.Step(signal.Control);
                     SaveZoom();
                 });
             }

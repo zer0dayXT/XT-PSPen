@@ -68,6 +68,7 @@ public class MapMotionTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         var p = profiles.Active;
+        p.OfflineMap = false;
         var dir = Vector2.UnitX;
         Assert.False(CameraStats.LearnPan(p, dir, -dir, 500));
         Assert.False(CameraStats.LearnPan(p, dir, dir * .01f, 500));

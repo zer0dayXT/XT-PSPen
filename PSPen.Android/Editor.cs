@@ -29,6 +29,54 @@ public partial class MainActivity
             });
         });
         ActionButton(row, "Edit mappings", () => Edit(Storage.LoadProfiles(this)), true);
+        ActionButton(card, "Explore camera map", ShowCameraMap);
+    }
+
+    void ShowCameraMap()
+    {
+        var p = Storage.LoadProfiles(this).Active;
+        if (!p.UseAssignments || !Calibration.IsStick(p.Bindings[Gesture.Hover]))
+        {
+            Toast.MakeText(this, "Select a profile with hover mapped to a stick.", ToastLength.Short)!.Show();
+            return;
+        }
+        var body = Stack();
+        body.SetPadding(D(24), D(8), D(24), D(22));
+        var scroll = new ScrollView(this);
+        scroll.AddView(body);
+        int width = Storage.LoadMap(this).Width;
+        if (width <= 0) width = Resources!.DisplayMetrics!.WidthPixels;
+        var stick = p.Bindings[Gesture.Hover];
+        int zoom = p.Dial.Percent, speed = p.MapSpeed, pixels = width / 4;
+        Label(body, $"{stick}   ·   {p.Rates.Samples.Count(s => s.Stick == stick)} measured cells of 10,000", 16, Mint);
+        Label(body, "Preview only. Model values assume proportional stick response. Use Tune snap to add a landmark measurement.", 14, Subtle);
+        var readout = Label(body, "", 18, White, true);
+        void RefreshRate()
+        {
+            var rate = p.Rates.Lookup(stick, zoom, speed, p.SnapMs);
+            double distance = pixels * 2.0 / width;
+            string limit = rate.Milliseconds(distance) > SnapTravel.ConfirmedLimitMs ? " (limited)" : "";
+            readout.Text = p.SnapMs == 0 ? "Snap is off" :
+                $"{rate.Source}   ·   {rate.PixelsPerSecond(width):N0} px/s\n{pixels} px in {rate.Duration(distance)} ms{limit}";
+        }
+        void Scale(string name, string unit, int max, int value, Action<int> set)
+        {
+            var caption = Label(body, $"{name}   {value}{unit}");
+            var slider = new SeekBar(this) { Max = max - 1, Progress = value - 1 };
+            slider.ProgressChanged += (_, e) =>
+            {
+                caption.Text = $"{name}   {e.Progress + 1}{unit}";
+                set(e.Progress + 1);
+                RefreshRate();
+            };
+            body.AddView(slider, new LinearLayout.LayoutParams(-1, D(48)));
+        }
+        Scale("Zoom", "%", 100, zoom, v => zoom = v);
+        Scale("Stick speed", "%", 100, speed, v => speed = v);
+        Scale("Distance from center", " px", width * 3 / 5, pixels, v => pixels = v);
+        RefreshRate();
+        new AlertDialog.Builder(this)!.SetTitle("Offline camera map")!.SetView(scroll)!
+            .SetPositiveButton("Done", (_, _) => { })!.Show();
     }
 
     void LoadPreview()
@@ -46,7 +94,8 @@ public partial class MainActivity
             : "Move to pan. The ring marks the center. Stop moving or lift away to stop.";
         string snap = profiles.Active.UseAssignments && profiles.Active.SnapMs > 0 && Calibration.IsStick(profiles.Active.Bindings[Gesture.Hover])
             ? "Click in the air for one pan. Hold still, then tap to select at the crosshairs. " +
-              (profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
+              (profiles.Active.UsingMap ? "Offline camera map active. " :
+                profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
@@ -186,7 +235,21 @@ public partial class MainActivity
             }, v => $"{v}%");
             Slider("R2 · zoom in", 5, 150, p.Dial.InMs / 100, v => p.Dial.InMs = v * 100, v => $"{v / 10f:F1} s");
             Slider("L2 · zoom out", 5, 150, p.Dial.OutMs / 100, v => p.Dial.OutMs = v * 100, v => $"{v / 10f:F1} s");
-            var analyze = new CheckBox(this) { Text = "Analyze Remote Play map movement", Checked = p.AnalyzeMap };
+            Slider("Zoom strength per circle", 4, 150, p.Dial.MaxTurnMs / 10, v => p.Dial.MaxTurnMs = v * 10,
+                v => $"{v * 10} ms");
+            Label(form, "Lower this if one circle moves too far. Short trigger pulses stop when you release. Fast turns can fall short of the requested 25%.", 14, Subtle);
+            Label(form, "Camera timing", 20, Mint, true);
+            var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
+            form.AddView(offline);
+            Label(form, "Uses saved Tune snap entries and estimates other cells. No screen analysis or learning from normal clicks. With no entries, the full-stick edge time sets the scale.", 14, Subtle);
+            Slider("Relative speed at maximum zoom", 5, 80, p.Rates.ZoomRatioPercent / 5,
+                v => p.Rates.ZoomRatioPercent = v * 5, v => $"{v * 5}% of minimum zoom");
+            ActionButton(form, "Clear offline measurements", () =>
+            {
+                p.Rates = new CameraMap { ZoomRatioPercent = p.Rates.ZoomRatioPercent };
+                Toast.MakeText(this, "Save to clear offline measurements.", ToastLength.Short)!.Show();
+            });
+            var analyze = new CheckBox(this) { Text = "Analyze Remote Play map movement", Checked = p.AnalyzeMap, Enabled = !p.OfflineMap };
             analyze.CheckedChange += (_, e) => p.AnalyzeMap = e.IsChecked;
             form.AddView(analyze);
             Label(form, "Compares frames only while mapping. Frames stay in memory. Protected windows use timing estimates only.", 14, Subtle);
@@ -194,19 +257,24 @@ public partial class MainActivity
             if (stats.Samples > 0)
                 Label(form, $"Last pan {stats.Displacement:F0} px · peak {stats.PeakSpeed:F0} px/s · +{stats.Acceleration:F0}/−{stats.Deceleration:F0} px/s²\n" +
                     $"First visible response {stats.LatencyMs:F0} ms · jitter {stats.JitterMs:F0} ms · {stats.Samples} samples", 14, Mint);
-            var adaptive = new CheckBox(this) { Text = "Adapt snaps to zoom", Checked = p.Zoom.Enabled };
+            var adaptive = new CheckBox(this) { Text = "Legacy zoom and click learning", Checked = p.Zoom.Enabled, Enabled = !p.OfflineMap };
+            offline.CheckedChange += (_, e) =>
+            {
+                p.OfflineMap = e.IsChecked;
+                analyze.Enabled = adaptive.Enabled = !e.IsChecked;
+            };
             adaptive.CheckedChange += (_, e) => p.Zoom.Enabled = e.IsChecked;
             form.AddView(adaptive);
-            Label(form, "Use PSPen’s L2 and R2 to zoom. If a snap misses, click the same star again within five seconds. Two consistent corrections show the estimated speed in px/s and allow longer moves. Touch down to stop.", 14, Subtle);
+            Label(form, "Legacy mode can mistake two different stars for one correction. Use the offline map for independent clicks.", 14, Subtle);
             ActionButton(form, "Reset zoom estimates", () =>
             {
                 p.Zoom = new SnapZoom { Enabled = adaptive.Checked };
                 p.Camera = new();
                 Toast.MakeText(this, "Save to reset the zoom counter and measurements.", ToastLength.Short)!.Show();
             });
-            Slider("Manual snap duration", 0, 40, p.SnapMs / 50, v => { p.SnapMs = v * 50; p.TravelFit = null; },
+            Slider("Base snap duration", 0, 40, p.SnapMs / 50, v => { p.SnapMs = v * 50; if (!p.OfflineMap) p.TravelFit = null; },
                 v => v == 0 ? "Off" : $"{v * 50} ms to side edge");
-            Label(form, "Use Tune snap on the paused toolbar to measure how far the map moves at your zoom and speed. Moving this slider replaces the measurement. Increase it if you stop short or reduce it if you overshoot.", 14, Subtle);
+            Label(form, "Offline mode uses this as the full-stick time to pan from center to edge at minimum zoom before calibration. Raise it if you stop short or reduce it if you overshoot. Zero disables snaps.", 14, Subtle);
         }
         Slider(p.UseAssignments ? "Drag sensitivity (%)" : "Sensitivity (%)", 25, 250, p.Sensitivity, v => p.Sensitivity = v);
         Slider("Dead zone (dp)", 0, 32, p.DeadZone, v => p.DeadZone = v);

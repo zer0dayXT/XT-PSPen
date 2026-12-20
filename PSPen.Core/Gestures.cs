@@ -43,13 +43,17 @@ public sealed class Profile
     public int SnapMs { get; set; } = 600;
     public SnapZoom Zoom { get; set; } = new();
     public ZoomDial Dial { get; set; } = new();
+    public bool OfflineMap { get; set; } = true;
+    public CameraMap Rates { get; set; } = new();
+    [JsonIgnore] public bool UsingMap => UseAssignments && OfflineMap;
+    [JsonIgnore] public CameraRate Rate => Rates.Lookup(Bindings[Gesture.Hover], Dial.Percent, MapSpeed, SnapMs);
     public bool AnalyzeMap { get; set; } = true;
     public CameraStats Camera { get; set; } = new();
     [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnapTravel? OldFit { get; set; }
     [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }
-    [JsonIgnore] public bool Tuned => SnapMs > 0 && TravelFit != null;
-    public int SnapDuration(float distance) => Zoom.Duration(this, distance);
+    [JsonIgnore] public bool Tuned => SnapMs > 0 && (UsingMap ? Rate.Source == RateSource.Measured : TravelFit != null);
+    public int SnapDuration(float distance) => UsingMap ? Rate.Duration(distance) : Zoom.Duration(this, distance);
     internal int ManualDuration(float distance) =>
         Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, SnapTravel.LimitMs);
     public bool PointToPan { get; set; } = true;

@@ -47,11 +47,24 @@ The app selects this profile once on first launch after updating. **Switch profi
 - Draw one continuous loop on the glass, at least 16 dp across, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
 
+### Offline camera map
+
+The S Pen profile defaults to **Use offline camera map**. Briefly click the side button in hover to send a timed, fixed-strength pan toward the tip. This mode never requests a screenshot and never trains on ordinary clicks. It ignores earlier timing samples and inferred corrections.
+
+**Explore camera map** previews the 100 zoom levels × 100 stick speeds without sending input or editing your profile. The toolbar shows the estimated zoom, the cell type and the predicted screen speed. PSPen divides distance from the center by that speed. Hold times are limited to 17–6500 ms. Touch down to interrupt movement.
+
+- **Model** means the grid has no measurements for this stick. At minimum zoom, full deflection covers half the display width in **Base snap duration** (default 600 ms). The initial model assumes proportional stick response and equal screen speed at every zoom. **Relative speed at maximum zoom** changes the ratio between the two zoom extremes, with geometric interpolation between them.
+- **Measured** uses a new landmark measurement you explicitly saved with **Tune snap** at this estimated zoom and speed. Saving again replaces only this cell.
+- **Interpolated** uses the surrounding measurements, interpolating log speed against zoom and log stick deflection.
+- **Projected** uses the nearest measured boundary and extends it with the model's ratios. Each controller stick has separate data. The profile stores the measurements and regenerates the grid locally. **Clear offline measurements** takes effect on Save.
+
+These are timing predictions. The model cannot determine the game’s actual zoom, camera acceleration, dead zone or landing position from controller commands alone. A percentage change made outside PSPen can put the estimate out of sync.
+
 ### Zoom with the S Pen
 
 Hold the side button and trace a circle in hover or on the glass. Start curving immediately. Clockwise zooms in and counterclockwise zooms out. One revolution requests 25 percentage points, clamped to 1–100%. The first distinct arc establishes the center. After that each 14.4° changes the request by one point. Reverse to change direction. Release the button or stop turning for 120 ms to stop input. A stationary hover press longer than 460 ms cancels the snap.
 
-The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. A fast turn can outpace the game. PSPen ends input on release and leaves the difference visible. The starting estimate is 50% with a three-second full range in either direction. These are assumptions. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
+The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. The starting estimate for a new profile is 50%. **Zoom strength per circle** defaults to a 120 ms trigger budget per full turn, subject to the configured endpoint timings. PSPen groups steps into short pulses of 32–48 ms spaced at least 150 ms apart. A fast turn can fall short. Releasing stops the command and drops any remaining movement. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
 
 #### Set the zoom range once
 
@@ -60,15 +73,15 @@ The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom 
 3. Tap **Start L2 from max**, then **Stop at minimum** when the game reaches the other end. Tap **Done**. Each hold has a 15-second timeout.
 4. If the estimate drifts, return to a known endpoint and mark it again. Edit mappings also allows direct adjustment of the estimated zoom and each trigger time. Timing includes your reaction time and can vary with the game.
 
-### Map analysis
+### Optional legacy map analysis
 
-**Analyze Remote Play map movement** defaults to on for S Pen 19. Only while mapping, PSPen requests the focused Remote Play window through Android's window screenshot API. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
+Only when the offline map is disabled and **Analyze Remote Play map movement** is enabled, PSPen requests the focused Remote Play window through Android's window screenshot API during mapping. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
 
 Where frames are available, the tracker estimates a common map translation and relative scale from high-contrast patches. Consistent observations refine subsequent snap duration, direction and trigger timings. Edit mappings shows the last accepted pan's displacement, peak speed and acceleration/deceleration, plus first visible response time and its variation. Samples are spaced at least 360 ms apart. Short motions can occur between samples, so latency is approximate and speed and acceleration are interval averages. The zoom percentage is always an estimate. A screen scale change alone cannot establish the game's absolute zoom.
 
-### Automatic snap estimates
+### Legacy automatic snap estimates
 
-Leave **Adapt snaps to zoom** on. Briefly click the pen button in hover over your target. PSPen uses the screen-center offset, fixed stick deflection and the timing estimate for this zoom and speed. There is no separate calibration step each time you change zoom.
+With the offline map disabled, **Legacy zoom and click learning** enables the previous behavior.
 
 - A check mark means PSPen has timing data for this step, map speed and stick. A tilde means it estimates travel from nearby steps or falls back to the manual duration. With circle zoom disabled the original relative L2/R2 counter returns.
 - If a snap misses, point at the same star in its new position and click again within 5 seconds of the map stopping. Repeat if needed. A tap, ordinary hover pan or canceled snap breaks the sequence. Unrelated clicks can be mistaken for corrections.
@@ -87,9 +100,9 @@ Leave **Adapt snaps to zoom** on. Briefly click the pen button in hover over you
 
 If the star hardly moves, choose **Longer test** and repeat both taps. If it disappears off the screen, choose **Shorter test**. Samples must span at least 4% of screen width (119 pixels on the SM-X930) to avoid large timing errors. The test pans move the game map. **Cancel** discards the measurement.
 
-For a new measurement, PSPen divides the target's distance from the crosshairs by the measured speed. A star that travels 160 pixels in 320 ms gives a speed of 500 pixels per second, so a target 100 pixels away gets a 200 ms pan. A single manual measurement predicts up to three times its original test duration, limited to 17–900 ms. PSPen waits 40 ms at neutral after contact, then times the movement from deflection to neutral. **Test snap timing** on the diagnostic pad runs a 320 ms diagonal and a 40 ms horizontal movement locally. The PSPen log shows the requested and received diagonal offsets and the time between input commands.
+For a new measurement, PSPen divides the target's distance from the crosshairs by the measured speed. A star that travels 160 pixels in 320 ms gives a speed of 500 pixels per second, so a target 100 pixels away gets a 200 ms pan. In legacy mode a single manual measurement predicts up to three times its original test duration, limited to 17–900 ms. PSPen waits 40 ms at neutral after contact, then times the movement from deflection to neutral. **Test snap timing** on the diagnostic pad runs a 320 ms diagonal and a 40 ms horizontal movement locally. The PSPen log shows the requested and received diagonal offsets and the time between input commands.
 
-**Edit mappings → Stick response → Manual snap duration** adjusts the fallback time to the side edge (default 600 ms, zero disables snaps). Changing the slider removes the measurement at the current step, speed and stick.
+**Edit mappings → Stick response → Base snap duration** adjusts the fallback time to the side edge (default 600 ms, zero disables snaps). In legacy mode changing the slider removes the measurement at the current step, speed and stick.
 
 ## Original Stellaris defaults
 

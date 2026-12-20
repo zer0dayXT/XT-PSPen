@@ -60,16 +60,17 @@ public partial class PenService
             if (result != null)
                 row.AddView(Tool("Save", () =>
                 {
-                    p.TravelFit = result;
+                    if (p.UsingMap) p.Rates.Record(p.Dial.Percent, result);
+                    else p.TravelFit = result;
                     Storage.SaveProfiles(this, profiles);
                     var saved = Storage.LoadProfiles(this).Active;
-                    if (!saved.Tuned || saved.TravelFit != result)
+                    if (!saved.Tuned || (p.UsingMap ? saved.Rate != p.Rate : saved.TravelFit != result))
                     {
                         Toast.MakeText(this, "Couldn't verify the measurement. Retry or cancel.", ToastLength.Long)!.Show();
                         return;
                     }
-                    Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {result.Duration(1)} ms to edge");
-                    Toast.MakeText(this, $"Snap saved at zoom {p.Zoom.Level}, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
+                    Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {p.SnapDuration(1)} ms to edge");
+                    Toast.MakeText(this, $"Snap saved at zoom ≈{p.Dial.Percent}%, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
                     Finish();
                 }));
             if (start != null) row.AddView(Tool("Retry", () => Restart(length)));
@@ -94,7 +95,7 @@ public partial class PenService
                     if (result == null)
                         Prompt($"Shift too small ({pixels:F0} px). Try a longer test or raise map speed.");
                     else
-                        Prompt($"Zoom {p.Zoom.Level}   ·   {pixels:F0} px in {duration} ms   ·   {pixels * 1000 / duration:F0} px/s");
+                        Prompt($"Zoom ≈{p.Dial.Percent}%   ·   {pixels:F0} px in {duration} ms   ·   {pixels * 1000 / duration:F0} px/s");
                     return;
                 }
                 start = location;

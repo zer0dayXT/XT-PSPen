@@ -14,6 +14,7 @@ public class SnapZoomTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         var p = profiles.Active;
+        p.OfflineMap = false;
         p.MapSpeed = 10;
         p.OldFit = new(10, Control.LeftStick, 0, 0, shift / 1480f, 320);
         var saved = Profiles.Decode(profiles.Encode()).Active;
@@ -29,6 +30,7 @@ public class SnapZoomTests
         var bank = new Profiles();
         bank.AddAssignments();
         var p = bank.Active;
+        p.OfflineMap = false;
         p.MapSpeed = 10;
         p.TravelFit = new(10, Control.LeftStick, 0, 0, .5f, 400);
         p.Zoom.Step(Control.R2);
@@ -59,6 +61,7 @@ public class SnapZoomTests
     public void CorrectionOnTheOtherSideOfCenterShortensTheNextMove()
     {
         var p = Profile.Assignments();
+        p.OfflineMap = false;
         var events = new List<Signal>();
         int saves = 0;
         var pen = new AssignmentGestures(p, events.Add, () => saves++);
@@ -97,6 +100,7 @@ public class SnapZoomTests
     public void CanDisableLearningAndNeverApplyAnUnboundedCorrection()
     {
         var p = Profile.Assignments();
+        p.OfflineMap = false;
         var feedback = new SnapFeedback();
         p.Zoom.Enabled = false;
         p.Zoom.Step(Control.R2);
@@ -116,6 +120,7 @@ public class SnapZoomTests
         // The device log had only timings, so model same-axis clicks using
         // the prior 600 ms edge setting and recorded intervals.
         var p = Profile.Assignments();
+        p.OfflineMap = false;
         p.MapSpeed = 10;
         p.HoverDelayMs = 1000;
         List<Signal> events = [];
@@ -150,6 +155,7 @@ public class SnapZoomTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         var p = profiles.Active;
+        p.OfflineMap = false;
         p.MapSpeed = 10;
         p.Zoom.Level = 3;
         var direction = new Vector2(x, y);

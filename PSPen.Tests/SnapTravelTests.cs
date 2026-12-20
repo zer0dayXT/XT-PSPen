@@ -46,6 +46,7 @@ public class SnapTravelTests
         var bank = new Profiles();
         bank.AddAssignments();
         bank.Active.MapSpeed = 10;
+        bank.Active.OfflineMap = false;
         bank.Active.TravelFit = SnapTravel.Measure(bank.Active, Vector2.Zero, new(400, 0), 2100, 320);
         var saved = Profiles.Decode(bank.Encode()).Active;
         Assert.True(saved.Tuned);
@@ -64,6 +65,7 @@ public class SnapTravelTests
     {
         var profile = Profile.Assignments();
         profile.MapSpeed = 10;
+        profile.OfflineMap = false;
         profile.TravelFit = new(10, Control.LeftStick, .15f, 160, .35f, 320);
         var events = new List<Signal>();
         IPenGestures reader = new AssignmentGestures(profile, events.Add);

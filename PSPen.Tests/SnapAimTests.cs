@@ -44,6 +44,7 @@ public class SnapAimTests
         var bank = new Profiles();
         bank.AddAssignments();
         var p = bank.Active;
+        p.OfflineMap = false;
         p.MapSpeed = 10;
         p.PanOnlyWhileMoving = false;
         var feedback = new SnapFeedback();
@@ -99,6 +100,7 @@ public class SnapAimTests
     public void SaturatedTimingDoesNotTurnEveryDistanceIntoTheSamePulse()
     {
         var p = Profile.Assignments();
+        p.OfflineMap = false;
         p.TravelFit = new(p.MapSpeed, Control.LeftStick, 0, 0, 1, 15000);
         Assert.Equal(288, p.SnapDuration(.12f));
         Assert.Equal(624, p.SnapDuration(.26f));

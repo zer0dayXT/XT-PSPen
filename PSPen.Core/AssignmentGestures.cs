@@ -59,7 +59,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     public void StickReleased(long now, int? sentMs = null)
     {
         if (!WaitingForStick) return;
-        feedback.Completed(snapOffset, sentMs ?? snapDuration, now);
+        if (!profile.UsingMap) feedback.Completed(snapOffset, sentMs ?? snapDuration, now);
         StopSnap(now);
     }
 
@@ -327,13 +327,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 return;
             }
             snapOffset = target / (size.X / 2);
-            if (feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
-            trace?.Invoke($"Snap feedback: {feedback.Status}, target distance {snapOffset.Length():P2} of half width");
+            if (!profile.UsingMap && feedback.Correct(profile, snapOffset, now)) learned?.Invoke();
+            trace?.Invoke($"Snap source {(profile.UsingMap ? profile.Rate.Source.ToString() : feedback.Status)}, target distance {snapOffset.Length():P2} of half width");
             int duration = snapDuration = profile.SnapDuration(snapOffset.Length());
             snapEnd = now + duration;
             hoverPoint = p;
             hovering = true;
-            var adjusted = profile.Zoom.Enabled && profile.TravelFit is { } fit ? fit.Aim.Apply(target) : target;
+            var adjusted = !profile.UsingMap && profile.Zoom.Enabled && profile.TravelFit is { } fit ? fit.Aim.Apply(target) : target;
             emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], profile.Analog(adjusted, true), SnapMs: duration));
             return;
         }
