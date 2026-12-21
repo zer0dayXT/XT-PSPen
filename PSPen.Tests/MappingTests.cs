@@ -174,8 +174,8 @@ public class MappingTests
         Assert.Equal(16, repaired.Targets.Count);
         Assert.Equal(10, saved.SuspectTargets().Length);
         foreach (var k in saved.Targets.Keys.Except(bad)) Assert.Equal(saved.Position(k), repaired.Position(k));
-        Assert.InRange(repaired.Position(Control.Cross).X, 2661, 2856);
-        Assert.InRange(repaired.Position(Control.Cross).Y, 1049, 1244);
+        Assert.InRange(repaired.Position(Control.Cross).X, 2664, 2800);
+        Assert.InRange(repaired.Position(Control.Cross).Y, 1703, 1839);
         Assert.Null(TabletLayout.Repair(repaired, 1.75f));
     }
 
@@ -188,7 +188,7 @@ public class MappingTests
         Assert.All(Enum.GetValues<Control>().Except([Control.Off]), k => Assert.True(map.Ready(k)));
         foreach (var key in new[] { Control.LeftStick, Control.RightStick })
         {
-            Assert.Equal(157.5f, map.Radii[key] * map.Height, 2);
+            Assert.Equal(188f, map.Radii[key] * map.Height, 2);
             Assert.InRange(map.Position(key).Y, 758, 1757);
         }
         empty.WindowFrame = "31,61,1503,1750";
@@ -219,12 +219,12 @@ public class MappingTests
         {
             controller.Drag(stick, active.Analog(new(36, 0)));
             controller.Release();
-            Assert.Equal(157.5f * .4f * percent / 100, touches[1].Position.X - touches[0].Position.X, 2);
+            Assert.Equal(188f * .4f * percent / 100, touches[1].Position.X - touches[0].Position.X, 2);
             Assert.Equal(touches[0].Position, touches[^1].Position);
             touches.Clear();
         }
         controller.Press(active.Bindings[Gesture.Tap]);
-        Assert.Equal(new Vector2(2759, 1147), touches[0].Position);
+        Assert.Equal(new Vector2(2732, 1771), touches[0].Position);
         Assert.Equal(touches[0].Position, touches[1].Position);
     }
 

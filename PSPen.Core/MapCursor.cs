@@ -2,28 +2,39 @@ namespace PSPen.Core;
 
 public static class MapCursor
 {
-    // Look for opposite bright strokes at equal radii around the fixed
-    // center. Require both axes, with local contrast to reject solid fills.
-    // This is a visual heuristic, not game state.
-    public static bool Visible(byte[] frame, int width, int height)
+    // Sample a 96 × 96 center crop at the SM-X930 scale. The gray and
+    // highlighted reticles have the same four thin arms and 17 px inner ring.
+    // Downsampling the whole screen first can erase an entire arm.
+    public const int Crop = 96;
+    public static bool Reticle(ReadOnlySpan<byte> patch)
     {
-        if (width < 128 || height < 80 || frame.Length != width * height) return false;
-        int cx = width / 2, cy = height / 2;
-        int outer = Math.Min(height / 4, Math.Max(6, width / 38));
-        int At(int x, int y) => frame[(cy + y) * width + cx + x];
-        int Contrast(int x, int y, int u, int v)
+        if (patch.Length != Crop * Crop) return false;
+        const int center = Crop / 2;
+        int arms = 0;
+        foreach (int dir in new[] { 1, -1, Crop, -Crop })
         {
-            int bright = Math.Max(At(x, y), At(x - 1, y - 1));
-            int background = (At(x + u, y + v) + At(x - u, y - v)) / 2;
-            return bright > 95 ? bright - background : 0;
+            int across = Math.Abs(dir) == 1 ? Crop : 1;
+            int strong = 0;
+            for (int r = 8; r <= 22; r++)
+            {
+                int k = center * Crop + center + r * dir;
+                int line = Math.Max(patch[k], Math.Max(patch[k - across], patch[k + across]));
+                int ground = (patch[k - 4 * across] + patch[k + 4 * across]) / 2;
+                if (line >= 40 && line - ground >= 18) strong++;
+            }
+            if (strong >= 6) arms++;
         }
-        int pairs = 0;
-        for (int r = 2; r <= outer; r++)
+        if (arms < 3) return false;
+        int ring = 0;
+        for (int i = 0; i < 24; i++)
         {
-            int a = Contrast(r, 0, 0, 3), b = Contrast(-r, 0, 0, 3);
-            int c = Contrast(0, r, 3, 0), d = Contrast(0, -r, 3, 0);
-            if (Math.Min(Math.Min(a, b), Math.Min(c, d)) > 28) pairs++;
+            double a = (i + .5) * Math.PI / 12;
+            int Index(int r) => (center + (int)Math.Round(Math.Sin(a) * r)) * Crop
+                + center + (int)Math.Round(Math.Cos(a) * r);
+            int peak = Math.Max(patch[Index(16)], Math.Max(patch[Index(17)], patch[Index(18)]));
+            if (peak >= 28 && peak - (patch[Index(13)] + patch[Index(21)]) / 2 >= 12) ring++;
         }
-        return pairs >= 2;
+        return ring >= 9;
     }
+
 }

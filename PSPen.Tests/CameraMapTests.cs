@@ -83,8 +83,8 @@ public class CameraMapTests
         controller.Release();
         Assert.Equal([0, Controller.SettleMs, 0, 0, 0], touches.Select(t => t.Delay));
         var center = saved.Position(Control.LeftStick);
-        Assert.Equal(15.75f, Vector2.Distance(center, touches[1].Position), 3);
-        Assert.Equal(15.75f, Vector2.Distance(center, touches[2].Position), 3);
+        Assert.Equal(18.8f, Vector2.Distance(center, touches[1].Position), 3);
+        Assert.Equal(18.8f, Vector2.Distance(center, touches[2].Position), 3);
         Assert.Equal(center, touches[^1].Position);
     }
 

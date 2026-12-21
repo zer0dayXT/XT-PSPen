@@ -112,18 +112,22 @@ public class MapTapTests
     [Fact]
     public void RecognizesCenteredCrosshairAndRejectsSolidOrOffCenterFrames()
     {
-        byte[] frame = new byte[480 * 300];
+        const int size = MapCursor.Crop;
+        byte[] frame = new byte[size * size];
         Array.Fill(frame, (byte)150);
-        Assert.False(MapCursor.Visible(frame, 480, 300));
-        Array.Clear(frame);
-        foreach (int offset in new[] { 70, 0 })
+        Assert.False(MapCursor.Reticle(frame));
+        foreach (int offset in new[] { 15, 0 })
+        foreach (byte intensity in new byte[] { 60, 190 })
         {
-            for (int i = -6; i <= 6; i++)
+            Array.Clear(frame);
+            for (int y = -24; y <= 24; y++)
+            for (int x = -24; x <= 24; x++)
             {
-                frame[150 * 480 + 240 + offset + i] = 220;
-                frame[(150 + i) * 480 + 240 + offset] = 220;
+                double r = Math.Sqrt(x * x + y * y);
+                if (Math.Abs(r - 17) < 1.5 || ((x == 0 || y == 0) && r >= 7 && r <= 22))
+                    frame[(y + size / 2) * size + x + offset + size / 2] = intensity;
             }
-            Assert.Equal(offset == 0, MapCursor.Visible(frame, 480, 300));
+            Assert.Equal(offset == 0, MapCursor.Reticle(frame));
         }
     }
 }

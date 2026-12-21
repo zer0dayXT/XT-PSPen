@@ -104,6 +104,12 @@ public partial class PenService : AccessibilityService
                     map = Storage.LoadMap(this);
                     if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame))
                         map = new Calibration { Width = bounds.Width(), Height = bounds.Height(), Rotation = Rotation, WindowFrame = Frame };
+                    if (map.Targets.Count == 0 && Build.Model == "SM-X930" &&
+                        TabletLayout.Repair(map, Density) is { } preset)
+                    {
+                        map = preset;
+                        Storage.SaveMap(this, map);
+                    }
                     Android.Util.Log.Info("PSPen", $"PXPlay stream {Frame}, rotation {Rotation}, {map.Targets.Count} targets");
                     ShowBar();
                 }

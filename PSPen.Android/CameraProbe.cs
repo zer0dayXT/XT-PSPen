@@ -31,11 +31,28 @@ public partial class PenService
             Toast.MakeText(this, message, ToastLength.Long)!.Show();
     }
 
-    static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width)
+    static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width, out bool cursor)
     {
         using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
+        cursor = false;
+        if (width == TapWidth)
+        {
+            int side = Math.Clamp((int)Math.Round(original.Width * MapCursor.Crop / 2960d),
+                1, Math.Min(original.Width, original.Height));
+            using var crop = Bitmap.CreateBitmap(original, (original.Width - side) / 2,
+                (original.Height - side) / 2, side, side);
+            cursor = MapCursor.Reticle(Gray(crop, MapCursor.Crop, MapCursor.Crop));
+        }
         int height = original.Height * width / original.Width;
-        using var small = Bitmap.CreateScaledBitmap(original, width, height, true);
+        // A second filtering pass preserves thin orbit lines, stars and
+        // text edges that would otherwise flicker with subpixel movement.
+        using var half = Bitmap.CreateScaledBitmap(original, 2 * width, 2 * height, true);
+        return Gray(half, width, height);
+    }
+
+    static byte[] Gray(Bitmap source, int width, int height)
+    {
+        using var small = Bitmap.CreateScaledBitmap(source, width, height, true);
         using var image = small.Copy(Bitmap.Config.Argb8888!, false)!;
         var pixels = new int[width * height];
         image.GetPixels(pixels, 0, width, 0, 0, width, height);
@@ -60,10 +77,10 @@ public partial class PenService
             using var space = result.ColorSpace;
             try
             {
-                var (frame, motion) = await Task.Run(() =>
+                var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, TapWidth);
-                    return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth));
+                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible);
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth), visible);
                 });
                 if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
                 if (before == null)
@@ -78,7 +95,6 @@ public partial class PenService
                     }, 420);
                     return;
                 }
-                bool cursor = MapCursor.Visible(frame, TapWidth, frame.Length / TapWidth);
                 owner.ReportProbe($"PXPlay · {motion?.Matches ?? 0} matching patches · {(cursor ? "cursor visible" : "no cursor")} · contrast {frame.Max() - frame.Min()}");
             }
             catch (Exception ex) { owner.ReportProbe($"Frame check failed · {ex.GetType().Name}"); }
@@ -166,10 +182,9 @@ public partial class PenService
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, width);
+                    var gray = ReadFrame(buffer, space, width, out bool visible);
                     int height = gray.Length / width;
-                    bool cursor = experiment && MapCursor.Visible(gray, width, height);
-                    return (gray, before == null ? null : MapMotion.Compare(before, gray, width, height), cursor);
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, width, height), visible);
                 });
                 owner.ui.Post(() =>
                 {
