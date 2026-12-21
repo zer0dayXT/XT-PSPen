@@ -106,7 +106,7 @@ public partial class MainActivity
               "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
-            instructions.Text = $"Map auto or Map ≈   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus and hover controls.\n" + instructions.Text;
+            instructions.Text = $"Map auto or Map lock   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus and hover controls.\n" + instructions.Text;
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
@@ -219,7 +219,7 @@ public partial class MainActivity
             var taps = new CheckBox(this) { Text = "Tap to move on the map", Checked = p.TapToMove };
             taps.CheckedChange += (_, e) => p.TapToMove = e.IsChecked;
             form.AddView(taps);
-            Label(form, "Uses the offline camera map and temporary PXPlay frames in memory. If capture is blocked, tap Map off on the active toolbar to switch to approximate map taps. Switch back for menus.", 14, Subtle);
+            Label(form, "Uses the offline camera map and PXPlay frames in memory. Tap Auto · menus to lock visual tracking if the cursor is missed. Switch off before using menus. Map ≈ means timing only when Android blocks capture.", 14, Subtle);
             Slider("Second tap for Cross", 1, 50, p.SelectWindowMs / 100, v => p.SelectWindowMs = v * 100,
                 v => $"{v / 10f:F1} s");
             Slider("Distance from first tap", 4, 80, p.SelectRadiusDp, v => p.SelectRadiusDp = v, v => $"{v} dp");

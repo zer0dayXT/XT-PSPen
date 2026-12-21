@@ -9,7 +9,7 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
 
     // Track high-contrast patches in the central map, avoiding the HUD.
     // Ambiguous matches (including uniform black frames) have no vote.
-    public static MapMotion? Compare(byte[] before, byte[] after, int width, int height)
+    public static MapMotion? Compare(byte[] before, byte[] after, int width, int height, bool mapPan = false)
     {
         if (width < 128 || height < 80 || before.Length != width * height || after.Length != before.Length)
             return null;
@@ -23,12 +23,16 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
             for (int j = row * height / 10; j < (row + 1) * height / 10; j++)
             for (int i = col * width / 12; i < (col + 1) * width / 12; i++)
             {
+                // Ignore the fixed reticle, PXPlay control rims and the outliner.
+                if (mapPan && (i > width * .785f || j > height * .755f ||
+                    (j < height * .26f && i < width * .18f) ||
+                    (Math.Abs(i - center.X) < width / 32 && Math.Abs(j - center.Y) < width / 32))) continue;
                 int k = i + j * width;
                 int score = Math.Abs(before[k - 1] - before[k + 1]) + Math.Abs(before[k - width] - before[k + width]);
                 if (score > contrast) { x = i; y = j; contrast = score; }
             }
             if (contrast < 40) continue;
-            int best = 700, second = 700, bx = 0, by = 0;
+            int best = mapPan ? 1050 : 700, second = best, bx = 0, by = 0;
             for (int j = Math.Max(radius, y - 48); j <= Math.Min(height - radius - 1, y + 48); j++)
             for (int i = Math.Max(radius, x - 56); i <= Math.Min(width - radius - 1, x + 56); i++)
             {
@@ -43,6 +47,33 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
             }
             if (best + 10 < second * .82f)
                 matches.Add(new(new Vector2(x, y) - center, new Vector2(bx, by) - center));
+        }
+
+        // Map labels translate without resizing. Distinguish their motion
+        // from the stationary HUD and slowly shifting background stars.
+        if (mapPan)
+        {
+            Vector2 sum = default;
+            int votes = 0;
+            foreach (var candidate in matches)
+            {
+                var shift = candidate.To - candidate.From;
+                Vector2 total = default;
+                int count = 0;
+                bool spread = false;
+                foreach (var m in matches)
+                {
+                    if (Vector2.DistanceSquared(m.To - m.From, shift) > 2) continue;
+                    total += m.To - m.From;
+                    count++;
+                    if (Vector2.Distance(m.From, candidate.From) >= width / 9f) spread = true;
+                }
+                if (!spread || count <= votes) continue;
+                sum = total;
+                votes = count;
+            }
+            if (votes < Math.Max(5, matches.Count * .45f)) return null;
+            return new(sum / votes, 1, votes);
         }
 
         // Fit a uniform scale plus translation by consensus, then refit

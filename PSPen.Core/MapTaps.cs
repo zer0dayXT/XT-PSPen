@@ -44,6 +44,24 @@ public sealed class MapTaps
 
 public readonly record struct TapPulse(Vector2 Stick, int Duration);
 
+// Each measurement is relative to the same pre-pulse frame. A blurred or
+// missing frame cannot add a spurious displacement or double-count travel.
+public sealed class PanReference(byte[] origin)
+{
+    MapMotion? last;
+
+    public MapMotion? Measure(byte[] frame, int width) =>
+        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true);
+
+    public bool Settled(MapMotion? sample, long sinceReleaseMs)
+    {
+        var prior = last;
+        last = sample;
+        return sinceReleaseMs >= 350 && prior is { } a && sample is { } b &&
+            Vector2.DistanceSquared(a.Shift, b.Shift) <= 1;
+    }
+}
+
 // All offsets use half the screen width as one unit, including vertical
 // distances. MapMotion describes the stars' motion, opposite to camera travel.
 public sealed class TapPan(Vector2 target, bool visual)
@@ -67,7 +85,7 @@ public sealed class TapPan(Vector2 target, bool visual)
         {
             // Stay inside the image matcher's search area with room for
             // unexpected camera speed. Slow down near the target.
-            ms *= Math.Min(.88, .16 / Remaining.Length());
+            ms *= Math.Min(.88, (Steps == 0 ? .10 : .14) / Remaining.Length());
         }
         int duration = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs,
             visual ? 850 : SnapTravel.ConfirmedLimitMs);
@@ -87,7 +105,12 @@ public sealed class TapPan(Vector2 target, bool visual)
         if (Centered) return true;
         var actual = previous - Remaining;
         if (Steps >= 18 || !float.IsFinite(Remaining.Length())) return false;
-        if (actual.Length() < .003f) return ++misses < 2;
+        if (actual.Length() < .003f)
+        {
+            // A short command can be swallowed by stick startup latency.
+            ratio = Math.Min(5, ratio * 1.5f);
+            return ++misses < 2;
+        }
         misses = 0;
         float dot = Vector2.Dot(previous, actual);
         if (dot <= 0 || Remaining.Length() >= previous.Length() * 1.15f) return false;

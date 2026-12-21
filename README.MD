@@ -1,32 +1,32 @@
 # PSPen
 
-PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remote Play app. The included profile is for Stellaris on PS5. PSPen does not connect to your console or sign in to PlayStation.
+PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move experiment · 0.26
+## Tap to move · 0.29
 
-The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. This branch imports that version’s settings and writes to separate profile and controller layout keys. To return to the original behavior within 0.26, turn off **Tap to move on the map** under **Edit mappings** and save.
+1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
+2. Tap a point on the map once with the S Pen. PSPen pans in short steps and checks progress after each step. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.
+3. Set **Edit mappings → Map taps → Second tap for Cross** to 0.1–5 seconds and **Distance from first tap** to 4–80 dp. The defaults are 2 seconds and 24 dp. Pause and resume mapping after editing.
+4. **Auto · menus** means the centered reticle has not been detected. Ordinary menu gestures and hover panning are available. If the reticle is visible and detection misses it, press **Auto · menus** for **Map lock** to keep using screenshots. Tap the active mode for **Map off** before navigating menus. Pause and resume to reset the override.
 
-1. Start **▶ PSPen** with the S Pen 19 profile, **Use offline camera map** enabled, and a calibrated hover stick and Cross.
-2. With the Stellaris map visible, check the toolbar. **Map auto** means PSPen detected a centered crosshair in successive frames. **Auto · menus** uses ordinary gestures. If capture is protected, press **Map off** to turn on **Map ≈** for approximate movement using your saved calibration. Press **Map ≈** again before navigating menus. The manual override resets on pause.
-3. Tap once to move. Tap near the **original screen position** within two seconds for one Cross press. If the pan is still running, PSPen queues Cross until it finishes. A distant or late tap replaces the target. Cross is discarded if tracking fails or the move is interrupted.
-4. Under **Edit mappings → Map taps**, adjust **Second tap for Cross** from 0.1 to 5 seconds and **Distance from first tap** from 4 to 80 dp (default 24 dp). The map controls replace plain taps, multi-taps and hover panning only while active. Other gestures remain available.
+**Check frames** on the paused toolbar compares two PXPlay screenshots without moving the map. A contrast value alone cannot verify tracking. Check for matching patches and a visible cursor. If Android refuses capture, **Map off** can explicitly enable **Map ≈** for timing-only control.
 
-During automatic tracking PSPen requests the focused Remote Play window via Android Accessibility. Grayscale frames stay in RAM. It looks for bright, opposing strokes around the center and estimates map displacement and scale from matching image patches. It corrects the remaining distance after each short pan, stopping on tracking loss or time and movement limits. Detection is experimental. It can miss a cursor or mistake a similar shape for one. The paused toolbar’s **Check frames** requests one frame without moving the map.
+PSPen checks a detailed center crop for the reticle and compares grayscale frames in RAM. Each pan starts with a speed estimate and a short stick command. The tracker looks for matching patches away from the reticle, outliner and gamepad. It compares two post-release readings to the same starting frame before calculating the next command. Loss of tracking, interruption or a movement limit cancels any queued Cross. Streaming delay, sparse maps, moving objects, camera limits and zoom changes during a pan can affect the result. The estimate measures map translation and cannot verify which object the game selected.
 
-On the SM-X930 with Sony Remote Play, Android returned [secure window error 6](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **Map ≈** cannot see the cursor, measure progress or verify the landing. Zoom and speed can affect accuracy.
+The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. PXPlay has separate controller and profile preferences. Gesture settings are imported once. Controller positions and camera measurements are specific to PXPlay.
 
 ## First session
 
 1. Start Shizuku on the tablet. In PSPen, tap **Authorize Shizuku**, approve the prompt, then enable **Accessibility → Installed apps → PSPen**. Allow notifications for the stop action.
 2. In **Pen diagnostics**, draw with the S Pen and check that the correct gesture appears. Scroll until the test pad is visible and tap **Test touch delivery**. Expect one down, movement, one up and zero cancels. If a cancel appears, retry with your hands and the pen away from the screen for a second.
-3. Open Remote Play, connect to the PS5 and use **full-screen landscape**. In Samsung DeX, maximize the app. Keep the on-screen controller visible using Remote Play’s settings. See [Sony’s guide](https://remoteplay.dl.playstation.net/remoteplay/lang/en/ps5_mobile.html).
-4. On the Samsung SM-X930 with Remote Play 9.5.0 at 2960 × 1848 and 280 dpi, PSPen has a built-in controller layout. It fills an empty full-screen layout and repairs overlapping targets once, keeping the previous layout in private preferences. On other layouts, tap **Calibrate** on the floating bar. Tap the **Cross** center, the **left stick** center, then its outer rim. You can **Save** this minimal setup or continue to the remaining controls. **Skip** keeps an existing setting. Tap the prompt to move it. Use the same process for the right stick. L3 and R3 share the stick centers. Only use Options with the matching Remote Play panel visible.
-5. Press **▶ PSPen**. Check Cross with a tap in a safe menu. With **Stellaris · S Pen 19**, wait for the hover delay (1.5 seconds by default), then move the hovering pen to pan. Hold still to stop.
-6. **Pause** returns the S Pen to Remote Play. In S Pen 19, **−** and **+** change **Map** speed by one percentage point below 25% and five points above it. In the original profile they adjust stick sensitivity. Press **▶ PSPen** to resume. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
+3. Use **tablet mode outside Samsung DeX**. In PXPlay, enable **Show on-screen gamepad layout** and **Show trigger buttons** and turn off **Auto hide buttons**. Under **Onscreen layout**, select the **PSPen** Remote Play layout as default. Connect to the PS5 in full-screen landscape. On the SM-X930 the gamepad was empty in DeX even with the template selected.
+4. At 2960 × 1848 and 280 dpi, an empty layout gets the preset for PXPlay 9.0.0’s Standard landscape template with Options added at (2595, 693) and touchpad at (1500, 1580). **Check layout** shows the target positions. With a different layout, choose **Calibrate**. Mark the Cross center, left stick center and outer rim, then **Save** or continue. Use **Skip** to keep existing targets. L3 and R3 share stick centers.
+5. On the map, use **Check frames** and follow the tap instructions above. For hover panning, choose **Map off** and move the pen after the hover delay. Hold still to stop.
+6. **Pause** returns the S Pen to PXPlay. In S Pen 19, **−** and **+** change **Map** speed by one percentage point below 25% and five points above it. In the original profile they adjust stick sensitivity. Press **▶ PSPen** to resume. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
 
 ## Stellaris · S Pen 19
 
-The app selects this profile once on first launch after updating. **Switch profile** lets you return to **Stellaris**, the original Sunday layout. Both use the same calibration. The 19 assignments use 16 targets, including both stick centers and rims. Triangle and held Triangle share one target. You can gesture anywhere outside the toolbar. PSPen translates each gesture into touches on the virtual controller.
+The app selects this profile once on first launch after updating. **Switch profile** lets you return to **Stellaris**, the original Sunday layout. Both use the same calibration. When map taps are inactive the table below applies. The 19 assignments use 16 targets, including both stick centers and rims. Triangle and held Triangle share one target. You can gesture anywhere outside the toolbar. PSPen translates each gesture into touches on the virtual controller.
 
 | S Pen action | PS5 control | Stellaris action |
 | --- | --- | --- |
@@ -83,14 +83,14 @@ The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom 
 
 #### Set the zoom range once
 
-1. Pause PSPen and use Remote Play to zoom all the way out. Tap **Tune zoom → At minimum · 1%**.
+1. Pause PSPen and use PXPlay to zoom all the way out. Tap **Tune zoom → At minimum · 1%**.
 2. Tap **Start R2 from min**. This sends a real trigger hold. When the game reaches maximum zoom, tap **Stop at maximum**.
 3. Tap **Start L2 from max**, then **Stop at minimum** when the game reaches the other end. Tap **Done**. Each hold has a 15-second timeout.
 4. If the estimate drifts, return to a known endpoint and mark it again. Edit mappings also allows direct adjustment of the estimated zoom and each trigger time. Timing includes your reaction time and can vary with the game.
 
 ### Optional legacy map analysis
 
-With the offline map disabled and **Analyze Remote Play map movement** enabled, the legacy tracker requests the focused Remote Play window through Android's window screenshot API during mapping. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
+With the offline map disabled and **Analyze PXPlay map movement** enabled, the legacy tracker requests the focused PXPlay window through Android's window screenshot API during mapping. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
 
 Where frames are available, the tracker estimates a common map translation and relative scale from high-contrast patches. Consistent observations refine subsequent snap duration, direction and trigger timings. Edit mappings shows the last accepted pan's displacement, peak speed and acceleration/deceleration, plus first visible response time and its variation. Samples are spaced at least 360 ms apart. Short motions can occur between samples, so latency is approximate and speed and acceleration are interval averages. The zoom percentage is always an estimate. A screen scale change alone cannot establish the game's absolute zoom.
 
@@ -121,7 +121,7 @@ Opposite directions are estimated by reflection. When zoom or speed changes, the
 ### Guided camera speed test
 
 1. Open the galaxy map with the virtual controller visible. Close game menus and choose your usual zoom. Pause **PSPen** and tap **Tune snap** or **Snap ✓**.
-2. **Before pressing Start test**, use a finger on Remote Play’s left stick to position a distinctive star near the middle, away from map edges. Keep the zoom fixed. PSPen suggests a duration based on the speed slider and the estimated response at this zoom.
+2. **Before pressing Start test**, use a finger on PXPlay’s left stick to position a distinctive star near the middle, away from map edges. Keep the zoom fixed. PSPen suggests a duration based on the speed slider and the estimated response at this zoom.
 3. Press **Start test**. Manual controls are now blocked. Tap the star once without the pen button and lift. PSPen moves the camera automatically. Watch the star until the map stops.
 4. At **2 of 2**, tap the **same star in its new position**. The amber ring marks where it started. If the star stayed still, use **No movement**. If it left the screen, choose **Lost star**.
 5. Check the two rings and measured speed. Press **Save speed** only if you marked the same star twice. Press **▶ PSPen** to resume and try snapping at this zoom.
@@ -149,20 +149,20 @@ For a new measurement, PSPen divides the target's distance from the crosshairs b
 
 ## Practical limits
 
-- **Repair** appears if saved centers overlap. Follow its shorter list to redo the affected targets, including nearby positions if several targets are clustered. **Skip** keeps an individual target. Check the dots and stick rings at the end, then press **Save**. Both calibration modes edit a temporary copy. **Cancel** or leaving Remote Play discards unsaved changes.
-- Sensitivity, dead zone and travel apply only to stick movement. After saving, return to full-screen Remote Play and press **▶ PSPen**. If the diagnostic pad shows **Tap → Cross** but the game ignores taps, **Pause** and choose **Check layout** with Remote Play’s controls visible. Compare the mint dots with the actual button centers and the rings with stick travel. This view swallows touches without editing the layout. Press **Done** to return, or choose **Calibrate** to correct shifted targets. Use **Skip** for targets that already match.
+- **Repair** appears if saved centers overlap. Follow its shorter list to redo the affected targets, including nearby positions if several targets are clustered. **Skip** keeps an individual target. Check the dots and stick rings at the end, then press **Save**. Both calibration modes edit a temporary copy. **Cancel** or leaving PXPlay discards unsaved changes.
+- Sensitivity, dead zone and travel apply only to stick movement. After saving, return to full-screen PXPlay and press **▶ PSPen**. If the diagnostic pad shows **Tap → Cross** but the game ignores taps, **Pause** and choose **Check layout** with PXPlay’s controls visible. Compare the mint dots with the actual button centers and the rings with stick travel. This view swallows touches without editing the layout. Press **Done** to return, or choose **Calibrate** to correct shifted targets. Use **Skip** for targets that already match.
 - PSPen handles one simulated contact at a time. Avoid mixing finger presses and active drags. A short hold produces one button press. L3, R3 and the touchpad click use double taps. Grey shortcuts need calibration.
-- On Samsung, with snap enabled, PSPen temporarily suspends **Open Air command with Pen button** while the PSPen diagnostics window has focus or mapping is running in Remote Play. This is a tablet setting. PSPen restores it on pause or exit and leaves a previously disabled shortcut alone. If PSPen or Shizuku stops unexpectedly, restore Shizuku access, reopen PSPen, then return Home to finish restoring the setting. To check manually, look under **Settings → Advanced features → S Pen → Air command**.
+- On Samsung, with snap enabled, PSPen temporarily suspends **Open Air command with Pen button** while the PSPen diagnostics window has focus or mapping is running in PXPlay. This is a tablet setting. PSPen restores it on pause or exit and leaves a previously disabled shortcut alone. If PSPen or Shizuku stops unexpectedly, restore Shizuku access, reopen PSPen, then return Home to finish restoring the setting. To check manually, look under **Settings → Advanced features → S Pen → Air command**.
 - If the toolbar is missing, verify full-screen landscape and the connections in PSPen. After an APK update, Samsung may leave Accessibility enabled but disconnected. Toggle PSPen off and back on under Installed apps. Restart Shizuku after reboot. USB is only needed for development or when you choose USB startup.
 - If the controller moves or changes, recalibrate. Display rotation, size and window bounds are checked before reusing a layout. Canceling a partly calibrated stick keeps the previous setting.
-- Pen capture needs Android 14 or newer. Touch delivery uses [Shizuku](https://github.com/RikkaApps/Shizuku-API) to send Android input service motion commands. This is system-dependent. If Shizuku dies during a drag, the final cancel may not reach Android. Touch the screen or leave Remote Play to clear the contact before restarting.
-- Accessibility checks window focus, bounds and root package to limit capture to Remote Play. The app does not record screen images, inspect game text or transmit profiles. Calibration and profiles are stored in private app preferences.
+- Pen capture needs Android 14 or newer. Touch delivery uses [Shizuku](https://github.com/RikkaApps/Shizuku-API) to send Android input service motion commands. This is system-dependent. If Shizuku dies during a drag, the final cancel may not reach Android. Touch the screen or leave PXPlay to clear the contact before restarting.
+- Accessibility checks window focus, bounds and root package to limit capture to PXPlay. The app does not record screen images, inspect game text or transmit profiles. Calibration and profiles are stored in private app preferences.
 
 ## Development
 
 The Git tag `it-can-be-better` marks **It can be better**, the 0.13 baseline at `7da648d`. The signed APK is kept locally in `artifacts/PSPen-0.13-arm64.apk`.
 
-Use the .NET 11 SDK, Android workload, Android SDK 37 and JDK 21. The physical development target is a Samsung SM-X930 with Android 17 and PS Remote Play 9.5.0. No emulator is required.
+Use the .NET 11 SDK, Android workload, Android SDK 37 and JDK 21. The physical development target is a Samsung SM-X930 with Android 17 and PXPlay 9.0.0. No emulator is required.
 
 ```powershell
 dotnet test PSPen.Tests

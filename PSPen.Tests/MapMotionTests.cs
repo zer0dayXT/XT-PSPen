@@ -57,6 +57,31 @@ public class MapMotionTests
         Assert.True(pan.Centered);
     }
 
+    [Theory]
+    [InlineData(-25, 16)]
+    [InlineData(28, -5)]
+    [InlineData(0, -30)]
+    public void PanUsesOneReferenceDespiteBlurAndFixedGameOverlays(int dx, int dy)
+    {
+        var start = Stars(1);
+        var after = Stars(1, 1, dx, dy);
+        var hud = Stars(3);
+        for (int i = 0; i < start.Length; i++)
+        {
+            if (i % Width < Width * .79 && i / Width < Height * .76) continue;
+            start[i] = after[i] = hud[i];
+        }
+        var reference = new PanReference(start);
+        Assert.False(reference.Settled(reference.Measure(start, Width), 130));
+        Assert.False(reference.Settled(reference.Measure(new byte[start.Length], Width), 500));
+        var sample = reference.Measure(after, Width);
+        Assert.NotNull(sample);
+        Assert.Equal(new Vector2(dx, dy), sample.Value.Shift);
+        Assert.False(reference.Settled(sample, 900));
+        Assert.True(reference.Settled(reference.Measure(after, Width), 1300));
+        Assert.Null(reference.Measure(Stars(23), Width));
+    }
+
     [Fact]
     public void RejectsBlankUnrelatedAndResizedFrames()
     {

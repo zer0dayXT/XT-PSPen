@@ -80,7 +80,7 @@ public partial class PenService
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
                     var gray = ReadFrame(buffer, space, TapWidth, out bool visible);
-                    return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth), visible);
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth, mapPan: true), visible);
                 });
                 if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
                 if (before == null)
@@ -178,19 +178,23 @@ public partial class PenService
             byte[]? before = owner.previousFrame;
             bool experiment = owner.TapExperiment;
             int width = experiment ? TapWidth : ScanWidth;
+            var measured = experiment && !owner.stickBusy && at >= owner.releasedAt + 120
+                ? owner.reference : null;
             try
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
                     var gray = ReadFrame(buffer, space, width, out bool visible);
                     int height = gray.Length / width;
-                    return (gray, before == null ? null : MapMotion.Compare(before, gray, width, height), visible);
+                    var motion = experiment ? measured?.Measure(gray, width)
+                        : before == null ? null : MapMotion.Compare(before, gray, width, height);
+                    return (gray, motion, visible);
                 });
                 owner.ui.Post(() =>
                 {
                     if (owner.epoch != token || !owner.mapping) return;
                     owner.previousFrame = frame;
-                    if (experiment) owner.TapFrame(at, motion, cursor);
+                    if (experiment) owner.TapFrame(at, measured, motion, cursor);
                     else owner.ScanFrame(at, motion);
                 });
             }
