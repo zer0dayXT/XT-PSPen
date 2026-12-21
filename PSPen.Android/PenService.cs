@@ -17,7 +17,7 @@ namespace PSPen.Droid;
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
 public partial class PenService : AccessibilityService
 {
-    internal const string Remote = "com.playstation.remoteplay";
+    internal const string Remote = "psplay.grill.com";
     internal static PenService? Current { get; private set; }
 
     internal static bool Connected
@@ -104,11 +104,7 @@ public partial class PenService : AccessibilityService
                     map = Storage.LoadMap(this);
                     if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame))
                         map = new Calibration { Width = bounds.Width(), Height = bounds.Height(), Rotation = Rotation, WindowFrame = Frame };
-                    if (map.Targets.Count == 0 && Storage.Preset(this, map) is { } preset)
-                    {
-                        map = preset;
-                        if (Storage.LoadMap(this).Targets.Count == 0) Storage.SaveMap(this, map);
-                    }
+                    Android.Util.Log.Info("PSPen", $"PXPlay stream {Frame}, rotation {Rotation}, {map.Targets.Count} targets");
                     ShowBar();
                 }
                 else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame)) { Close(); Schedule(); }
@@ -126,14 +122,21 @@ public partial class PenService : AccessibilityService
         if (window == null || window.DisplayId != 0) return false;
         using var root = window.GetRoot(0);
         if (root?.PackageName != Remote) { needsFullscreen = false; return false; }
+        // Only accept the streaming activity. The launcher, mapping editor
+        // and account screens share the package but have no video surface.
+        var surfaces = root.FindAccessibilityNodeInfosByViewId(Remote + ":id/surfaceView");
+        if (surfaces == null || surfaces.Count == 0) return false;
+        using var video = new Rect();
+        surfaces[0].GetBoundsInScreen(video);
+        foreach (var node in surfaces) node.Dispose();
         window.GetBoundsInScreen(game);
         var bounds = wm.MaximumWindowMetrics.Bounds;
         bool fits = bounds.Width() > bounds.Height() && game.Width() >= bounds.Width() * .95
             && game.Height() >= bounds.Height() * .90;
         if (!fits && !needsFullscreen)
-            Toast.MakeText(this, "PSPen needs full-screen landscape. Maximize PS Remote Play.", ToastLength.Long)!.Show();
+            Toast.MakeText(this, "PSPen needs full-screen landscape. Maximize PXPlay.", ToastLength.Long)!.Show();
         needsFullscreen = !fits;
-        return fits;
+        return fits && video.Width() >= game.Width() * .75 && video.Height() >= game.Height() * .65;
     }
 
     void Capture(bool on)
@@ -281,7 +284,7 @@ public partial class PenService : AccessibilityService
         button.Click += (_, _) =>
         {
             try { action(); }
-            catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); StopWithMessage("Reopen Remote Play to reconnect PSPen."); }
+            catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); StopWithMessage("Reopen PXPlay to reconnect PSPen."); }
         };
         return button;
     }

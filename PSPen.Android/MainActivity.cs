@@ -72,7 +72,7 @@ public partial class MainActivity : Activity
         body.SetPadding(margin, D(46), margin, D(58));
         scroll.AddView(body);
         SetContentView(scroll);
-        Label(body, "S PEN    /    PS REMOTE PLAY", 13, Mint, true);
+        Label(body, "S PEN    /    PXPLAY", 13, Mint, true);
         Label(body, "PSPen", 36, White, true).SetPadding(0, 0, 0, D(22));
         var columns = Stack(wide);
         var primary = Stack();
@@ -94,7 +94,7 @@ public partial class MainActivity : Activity
         });
         ActionButton(row, "Accessibility", () => StartActivity(new Intent(Android.Provider.Settings.ActionAccessibilitySettings)));
         ActionButton(row, "Notifications", () => RequestPermissions([Android.Manifest.Permission.PostNotifications], 1));
-        ActionButton(setup, "Open Remote Play", () => Launch(PenService.Remote), true);
+        ActionButton(setup, "Open PXPlay", () => Launch(PenService.Remote), true);
         ProfileCard(primary);
         var diagnostics = Card(secondary);
         Label(diagnostics, "Pen diagnostics", 22, White, true);

@@ -35,7 +35,7 @@ public partial class PenService
         var note = new Notification.Builder(this, channel)
             .SetSmallIcon(Resource.Drawable.pen)!
             .SetContentTitle("PSPen is mapping S Pen input")!
-            .SetContentText("Tap to stop mapping in PS Remote Play.")!
+            .SetContentText("Tap to stop mapping in PXPlay.")!
             .SetOngoing(true)!.SetContentIntent(stop)!.AddAction(action)!.Build();
         manager.Notify(71, note);
     }

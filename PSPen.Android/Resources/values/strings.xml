@@ -1,3 +1,3 @@
 <resources>
-  <string name="service_description">PSPen maps pen gestures in Remote Play. When map analysis is enabled it compares frames of the active Remote Play window locally. Only numeric calibration data is saved.</string>
+  <string name="service_description">PSPen maps pen gestures in PXPlay. When map analysis is enabled it compares frames of the active PXPlay window locally. Only numeric calibration data is saved.</string>
 </resources>

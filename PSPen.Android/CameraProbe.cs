@@ -20,7 +20,7 @@ public partial class PenService
         using var window = Windows?.FirstOrDefault(w => w.IsFocused && w.DisplayId == 0);
         using var root = window?.GetRoot(0);
         if (window == null || root?.PackageName != Remote) return;
-        try { TakeScreenshotOfWindow(window.Id, MainExecutor!, new ProbeCallback(this)); }
+        try { TakeScreenshotOfWindow(window.Id, MainExecutor!, new ProbeCallback(this, window.Id, null)); }
         catch (Exception) { ReportProbe("Capture unavailable"); }
     }
 
@@ -31,17 +31,57 @@ public partial class PenService
             Toast.MakeText(this, message, ToastLength.Long)!.Show();
     }
 
-    sealed class ProbeCallback(PenService owner) : Java.Lang.Object, ITakeScreenshotCallback
+    static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width)
+    {
+        using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
+        int height = original.Height * width / original.Width;
+        using var small = Bitmap.CreateScaledBitmap(original, width, height, true);
+        using var image = small.Copy(Bitmap.Config.Argb8888!, false)!;
+        var pixels = new int[width * height];
+        image.GetPixels(pixels, 0, width, 0, 0, width, height);
+        var gray = new byte[pixels.Length];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int rgb = pixels[i];
+            gray[i] = (byte)((((rgb >> 16) & 255) + 2 * ((rgb >> 8) & 255) + (rgb & 255)) / 4);
+        }
+        return gray;
+    }
+
+    sealed class ProbeCallback(PenService owner, int id, byte[]? before) : Java.Lang.Object, ITakeScreenshotCallback
     {
         public void OnFailure(int code) => owner.ReportProbe(code == 6
             ? "Protected (6). Start PSPen and tap Map off for approximate movement."
             : $"Android capture error {code}");
 
-        public void OnSuccess(ScreenshotResult result)
+        public async void OnSuccess(ScreenshotResult result)
         {
             using var buffer = result.HardwareBuffer;
             using var space = result.ColorSpace;
-            owner.ReportProbe("Window frame received. Cursor tracking requires visible game content.");
+            try
+            {
+                var (frame, motion) = await Task.Run(() =>
+                {
+                    var gray = ReadFrame(buffer, space, TapWidth);
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth));
+                });
+                if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
+                if (before == null)
+                {
+                    owner.ui.PostDelayed(() =>
+                    {
+                        if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
+                        using var active = owner.Windows?.FirstOrDefault(w => w.IsFocused && w.DisplayId == 0);
+                        if (active?.Id != id) return;
+                        try { owner.TakeScreenshotOfWindow(id, owner.MainExecutor!, new ProbeCallback(owner, id, frame)); }
+                        catch (Exception) { owner.ReportProbe("Capture unavailable"); }
+                    }, 420);
+                    return;
+                }
+                bool cursor = MapCursor.Visible(frame, TapWidth, frame.Length / TapWidth);
+                owner.ReportProbe($"PXPlay · {motion?.Matches ?? 0} matching patches · {(cursor ? "cursor visible" : "no cursor")} · contrast {frame.Max() - frame.Min()}");
+            }
+            catch (Exception ex) { owner.ReportProbe($"Frame check failed · {ex.GetType().Name}"); }
         }
     }
 
@@ -126,18 +166,8 @@ public partial class PenService
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
-                    int height = original.Height * width / original.Width;
-                    using var small = Bitmap.CreateScaledBitmap(original, width, height, true);
-                    using var image = small.Copy(Bitmap.Config.Argb8888!, false)!;
-                    var pixels = new int[width * height];
-                    image.GetPixels(pixels, 0, width, 0, 0, width, height);
-                    var gray = new byte[pixels.Length];
-                    for (int i = 0; i < pixels.Length; i++)
-                    {
-                        int rgb = pixels[i];
-                        gray[i] = (byte)((((rgb >> 16) & 255) + 2 * ((rgb >> 8) & 255) + (rgb & 255)) / 4);
-                    }
+                    var gray = ReadFrame(buffer, space, width);
+                    int height = gray.Length / width;
                     bool cursor = experiment && MapCursor.Visible(gray, width, height);
                     return (gray, before == null ? null : MapMotion.Compare(before, gray, width, height), cursor);
                 });

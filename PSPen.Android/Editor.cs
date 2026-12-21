@@ -14,8 +14,8 @@ public partial class MainActivity
         var card = Card(parent);
         selected = Label(card, "", 21, White, true);
         instructions = Label(card, "", 16, Mint);
-        Label(card, "Maximize Remote Play in landscape with the controller visible. Tap ▶ PSPen and use gestures anywhere outside the toolbar. Pause and tap − or + to adjust map movement.", 15, Subtle);
-        Label(card, "Pause returns the pen to Remote Play. Use Check layout to compare saved targets with the visible controls. Use × to hide the toolbar until you switch apps.", 15, Subtle);
+        Label(card, "Maximize PXPlay in landscape with the controller visible. Tap ▶ PSPen and use gestures anywhere outside the toolbar. Pause and tap − or + to adjust map movement.", 15, Subtle);
+        Label(card, "Pause returns the pen to PXPlay. Use Check layout to compare saved targets with the visible controls. Use × to hide the toolbar until you switch apps.", 15, Subtle);
         var row = Stack(true);
         card.AddView(row);
         ActionButton(row, "Switch profile", () =>
@@ -87,7 +87,7 @@ public partial class MainActivity
         int suspects = map.SuspectTargets().Length;
         var speed = profiles.Active.UseAssignments ? $"Map {profiles.Active.MapSpeed}%" : $"Stick {profiles.Active.Sensitivity}%";
         selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    " + speed +
-            (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in Remote Play." : "");
+            (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in PXPlay." : "");
         var hover = profiles.Active.PointToPan
             ? profiles.Active.PanOnlyWhileMoving
                 ? "Move the pen to pan toward it. Hold still to aim."
@@ -204,7 +204,7 @@ public partial class MainActivity
         Label(form, "Stick response", 20, Mint, true);
         Label(form, p.UseAssignments
             ? "Map speed sets the target for hover and snap. The offline map adjusts stick strength across zoom levels using your first calibration as the reference. Drag sensitivity and full travel affect button drags only."
-            : "These sliders affect only stick movement. Save, return to Remote Play and press ▶ PSPen to resume.", 14, Subtle);
+            : "These sliders affect only stick movement. Save, return to PXPlay and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update, Func<int, string>? display = null)
         {
             string Caption(int n) => $"{name}   {display?.Invoke(n) ?? n.ToString()}";
@@ -219,7 +219,7 @@ public partial class MainActivity
             var taps = new CheckBox(this) { Text = "Tap to move on the map", Checked = p.TapToMove };
             taps.CheckedChange += (_, e) => p.TapToMove = e.IsChecked;
             form.AddView(taps);
-            Label(form, "Uses the offline camera map and temporary Remote Play frames in memory. If capture is blocked, tap Map off on the active toolbar to switch to approximate map taps. Switch back for menus.", 14, Subtle);
+            Label(form, "Uses the offline camera map and temporary PXPlay frames in memory. If capture is blocked, tap Map off on the active toolbar to switch to approximate map taps. Switch back for menus.", 14, Subtle);
             Slider("Second tap for Cross", 1, 50, p.SelectWindowMs / 100, v => p.SelectWindowMs = v * 100,
                 v => $"{v / 10f:F1} s");
             Slider("Distance from first tap", 4, 80, p.SelectRadiusDp, v => p.SelectRadiusDp = v, v => $"{v} dp");
@@ -260,7 +260,7 @@ public partial class MainActivity
                 p.Rates = new CameraMap { ZoomRatioPercent = p.Rates.ZoomRatioPercent };
                 Toast.MakeText(this, "Save to clear offline measurements.", ToastLength.Short)!.Show();
             });
-            var analyze = new CheckBox(this) { Text = "Analyze Remote Play map movement", Checked = p.AnalyzeMap, Enabled = !p.OfflineMap };
+            var analyze = new CheckBox(this) { Text = "Analyze PXPlay map movement", Checked = p.AnalyzeMap, Enabled = !p.OfflineMap };
             analyze.CheckedChange += (_, e) => p.AnalyzeMap = e.IsChecked;
             form.AddView(analyze);
             Label(form, "Compares frames only while mapping. Frames stay in memory. Protected windows use timing estimates only.", 14, Subtle);

@@ -257,7 +257,7 @@ public partial class PenService
         void Pan(int duration, bool longer = false)
         {
             // Only a narrow strip may intercept touches during the measurement.
-            // The stick must land on Remote Play, never the calibration panel.
+            // The stick must land on PXPlay, never the calibration panel.
             Remove(ref calibrator);
             var strip = Tool(longer ? "Trying a longer move…   Cancel" : "Moving…   Wait for the next tap prompt   ·   Cancel", Finish);
             var lp = Layout(-2, -2);
