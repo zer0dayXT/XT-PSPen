@@ -105,6 +105,8 @@ public partial class MainActivity
                 : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
               "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
+        if (profiles.Active.UsingMap && profiles.Active.TapToMove)
+            instructions.Text = $"Map auto or Map ≈   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus and hover controls.\n" + instructions.Text;
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {
@@ -213,6 +215,14 @@ public partial class MainActivity
         }
         if (p.UseAssignments)
         {
+            Label(form, "Map taps", 20, Mint, true);
+            var taps = new CheckBox(this) { Text = "Tap to move on the map", Checked = p.TapToMove };
+            taps.CheckedChange += (_, e) => p.TapToMove = e.IsChecked;
+            form.AddView(taps);
+            Label(form, "Uses the offline camera map and temporary Remote Play frames in memory. If capture is blocked, tap Map off on the active toolbar to switch to approximate map taps. Switch back for menus.", 14, Subtle);
+            Slider("Second tap for Cross", 1, 50, p.SelectWindowMs / 100, v => p.SelectWindowMs = v * 100,
+                v => $"{v / 10f:F1} s");
+            Slider("Distance from first tap", 4, 80, p.SelectRadiusDp, v => p.SelectRadiusDp = v, v => $"{v} dp");
             var point = new CheckBox(this) { Text = "Pan toward pen while hovering", Checked = p.PointToPan };
             point.CheckedChange += (_, e) => p.PointToPan = e.IsChecked;
             form.AddView(point);
@@ -242,7 +252,7 @@ public partial class MainActivity
             Label(form, "Camera timing", 20, Mint, true);
             var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
             form.AddView(offline);
-            Label(form, "Uses saved Tune snap entries and estimates other cells. No screen analysis or learning from normal clicks. With no entries, the full-stick edge time sets the scale.", 14, Subtle);
+            Label(form, "Uses saved Tune snap entries and estimates other cells. Map taps can use screen feedback without saving frames. Normal clicks never train the grid.", 14, Subtle);
             Slider("Relative speed at maximum zoom", 5, 80, p.Rates.ZoomRatioPercent / 5,
                 v => p.Rates.ZoomRatioPercent = v * 5, v => $"{v * 5}% of minimum zoom");
             ActionButton(form, "Clear offline measurements", () =>

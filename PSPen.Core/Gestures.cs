@@ -40,6 +40,9 @@ public sealed class Profile
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
+    public bool TapToMove { get; set; } = true;
+    public int SelectWindowMs { get; set; } = 2000;
+    public int SelectRadiusDp { get; set; } = 24;
     public int SnapMs { get; set; } = 600;
     public SnapZoom Zoom { get; set; } = new();
     public ZoomDial Dial { get; set; } = new();

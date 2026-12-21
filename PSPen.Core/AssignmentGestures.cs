@@ -29,6 +29,9 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     readonly TurnZoom turn = new();
     long pressedAt;
     bool airButton;
+    public Action<Vector2, Vector2, long>? MapTap { get; set; }
+    Vector2 tapSize;
+    bool beganOnMap;
 
     public bool NeedsTimer => turn.Running || (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
         (down && !turn.Locked && !consumed && !dragging && (side ? moved : !moved));
@@ -87,6 +90,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         Leave();
         if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
         down = true;
+        beganOnMap = MapTap != null;
+        tapSize = size;
         began = now;
         side = button;
         consumed = moved = dragging = false;
@@ -212,6 +217,11 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 if (!side) Fire(Gesture.Hold, now);
                 return;
             }
+            if (!side && beganOnMap)
+            {
+                MapTap?.Invoke(path[0], tapSize, now);
+                return;
+            }
             if (side != tapSide) Flush(now);
             tapSide = side;
             lastTap = p;
@@ -299,7 +309,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 Leave();
                 airButton = true;
                 pressedAt = now;
-                if (profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
+                if (MapTap == null && profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
                     snapTarget = p - size / 2;
             }
             Rotate(p, now);
@@ -316,7 +326,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             turn.Reset();
         }
-        if (!Calibration.IsStick(profile.Bindings[Gesture.Hover])) return;
+        if (MapTap != null || !Calibration.IsStick(profile.Bindings[Gesture.Hover])) return;
         if (snapTarget is { } target)
         {
             snapTarget = null;

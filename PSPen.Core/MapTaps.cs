@@ -1,0 +1,99 @@
+using System.Numerics;
+
+namespace PSPen.Core;
+
+public enum TapAction { Move, Select, Queued }
+
+public sealed class MapTaps
+{
+    Vector2? first;
+    long at;
+    public bool Moving { get; private set; }
+    public bool PendingCross { get; private set; }
+
+    public TapAction Tap(Profile profile, Vector2 pointDp, long now)
+    {
+        int radius = Math.Clamp(profile.SelectRadiusDp, 4, 80);
+        if (first is { } anchor && now >= at && now - at <= Math.Clamp(profile.SelectWindowMs, 100, 5000) &&
+            Vector2.DistanceSquared(pointDp, anchor) <= radius * radius)
+        {
+            first = null;
+            PendingCross = Moving;
+            return Moving ? TapAction.Queued : TapAction.Select;
+        }
+        first = pointDp;
+        at = now;
+        Moving = true;
+        PendingCross = false;
+        return TapAction.Move;
+    }
+
+    public bool Arrive()
+    {
+        bool press = PendingCross;
+        Moving = PendingCross = false;
+        return press;
+    }
+
+    public void Cancel()
+    {
+        first = null;
+        Moving = PendingCross = false;
+    }
+}
+
+public readonly record struct TapPulse(Vector2 Stick, int Duration);
+
+// All offsets use half the screen width as one unit, including vertical
+// distances. MapMotion describes the stars' motion, opposite to camera travel.
+public sealed class TapPan(Vector2 target, bool visual)
+{
+    public Vector2 Remaining { get; private set; } = target;
+    public bool Centered => Remaining.Length() <= .0045f;
+    public int Steps { get; private set; }
+    Vector2 previous;
+    float ratio = 1, angle;
+    float predicted;
+    int misses;
+
+    public TapPulse Next(Profile profile)
+    {
+        previous = Remaining;
+        var goal = Vector2.Transform(Remaining, Matrix3x2.CreateRotation(angle));
+        var command = profile.Rates.AimFor(profile)?.Aim?.Correct(goal) ?? goal;
+        var drive = profile.Drive;
+        double ms = drive.Rate.Milliseconds(command.Length()) * ratio;
+        if (visual)
+        {
+            // Stay inside the image matcher's search area with room for
+            // unexpected camera speed. Slow down near the target.
+            ms *= Math.Min(.88, .16 / Remaining.Length());
+        }
+        int duration = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs,
+            visual ? 850 : SnapTravel.ConfirmedLimitMs);
+        predicted = Remaining.Length() * duration /
+            (float)(drive.Rate.Milliseconds(command.Length()) * ratio);
+        Steps++;
+        return new(profile.Analog(Vector2.Normalize(command) * 100, true), duration);
+    }
+
+    public void Observe(MapMotion motion, int width) =>
+        Remaining = motion.Scale * Remaining + motion.Shift * (2f / width);
+
+    // Update the next pulse only from a settled, tracked displacement.
+    // No learning leaks from one target to the next.
+    public bool Refine()
+    {
+        if (Centered) return true;
+        var actual = previous - Remaining;
+        if (Steps >= 18 || !float.IsFinite(Remaining.Length())) return false;
+        if (actual.Length() < .003f) return ++misses < 2;
+        misses = 0;
+        float dot = Vector2.Dot(previous, actual);
+        if (dot <= 0 || Remaining.Length() >= previous.Length() * 1.15f) return false;
+        float error = MathF.Atan2(previous.X * actual.Y - previous.Y * actual.X, dot);
+        angle = Math.Clamp(angle - error * .7f, -.45f, .45f);
+        ratio = Math.Clamp(ratio * Math.Clamp(predicted / actual.Length(), .5f, 2), .2f, 5);
+        return true;
+    }
+}

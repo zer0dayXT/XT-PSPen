@@ -1,6 +1,19 @@
 # PSPen
 
-PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remote Play app. The included profile is for Stellaris on PS5. PSPen does not connect to your console or sign in to PlayStation. A tap presses the mapped controller button regardless of where you tap. It does not aim a cursor at the tapped object.
+PSPen maps S Pen gestures to the on-screen controls in Sony’s Android PS Remote Play app. The included profile is for Stellaris on PS5. PSPen does not connect to your console or sign in to PlayStation.
+
+## Tap to move experiment · 0.26
+
+The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. This branch imports that version’s settings and writes to separate profile and controller layout keys. To return to the original behavior within 0.26, turn off **Tap to move on the map** under **Edit mappings** and save.
+
+1. Start **▶ PSPen** with the S Pen 19 profile, **Use offline camera map** enabled, and a calibrated hover stick and Cross.
+2. With the Stellaris map visible, check the toolbar. **Map auto** means PSPen detected a centered crosshair in successive frames. **Auto · menus** uses ordinary gestures. If capture is protected, press **Map off** to turn on **Map ≈** for approximate movement using your saved calibration. Press **Map ≈** again before navigating menus. The manual override resets on pause.
+3. Tap once to move. Tap near the **original screen position** within two seconds for one Cross press. If the pan is still running, PSPen queues Cross until it finishes. A distant or late tap replaces the target. Cross is discarded if tracking fails or the move is interrupted.
+4. Under **Edit mappings → Map taps**, adjust **Second tap for Cross** from 0.1 to 5 seconds and **Distance from first tap** from 4 to 80 dp (default 24 dp). The map controls replace plain taps, multi-taps and hover panning only while active. Other gestures remain available.
+
+During automatic tracking PSPen requests the focused Remote Play window via Android Accessibility. Grayscale frames stay in RAM. It looks for bright, opposing strokes around the center and estimates map displacement and scale from matching image patches. It corrects the remaining distance after each short pan, stopping on tracking loss or time and movement limits. Detection is experimental. It can miss a cursor or mistake a similar shape for one. The paused toolbar’s **Check frames** requests one frame without moving the map.
+
+On the SM-X930 with Sony Remote Play, Android returned [secure window error 6](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **Map ≈** cannot see the cursor, measure progress or verify the landing. Zoom and speed can affect accuracy.
 
 ## First session
 
@@ -49,7 +62,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 
 ### Offline camera map
 
-The S Pen profile defaults to **Use offline camera map**. Briefly click the side button in hover to send a timed, fixed-strength pan toward the tip. This mode never requests a screenshot and never trains on ordinary clicks. It ignores earlier timing samples and inferred corrections.
+The S Pen profile defaults to **Use offline camera map**. When map taps are inactive, briefly click the side button in hover to send a timed, fixed-strength pan toward the tip. The offline grid never trains on ordinary clicks. It ignores earlier timing samples and inferred corrections.
 
 **Explore camera map** previews 100 zoom levels × 100 map speeds without sending input or editing your profile. The slider selects a target screen speed at the first saved zoom for that stick, or at minimum zoom if there are no measurements. At the current estimated zoom, PSPen finds the stick strength predicted to maintain that speed. **Limited** means the closest available strength in the 1–100% range falls short of or exceeds the target. PSPen divides distance from the center by the predicted speed at the chosen strength. Hold times are limited to 17–6500 ms. Touch down to interrupt movement.
 
@@ -77,7 +90,7 @@ The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom 
 
 ### Optional legacy map analysis
 
-Only when the offline map is disabled and **Analyze Remote Play map movement** is enabled, PSPen requests the focused Remote Play window through Android's window screenshot API during mapping. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
+With the offline map disabled and **Analyze Remote Play map movement** enabled, the legacy tracker requests the focused Remote Play window through Android's window screenshot API during mapping. It compares reduced grayscale frames in memory and saves numeric measurements locally. No image is saved or transmitted. **Protected** means [Android denied access to secure content](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#ERROR_TAKE_SCREENSHOT_SECURE_WINDOW). PSPen stops requesting frames for that session. **No frames** covers other access failures. **No track** means there are too few matching features to use the image.
 
 Where frames are available, the tracker estimates a common map translation and relative scale from high-contrast patches. Consistent observations refine subsequent snap duration, direction and trigger timings. Edit mappings shows the last accepted pan's displacement, peak speed and acceleration/deceleration, plus first visible response time and its variation. Samples are spaced at least 360 ms apart. Short motions can occur between samples, so latency is approximate and speed and acceleration are interval averages. The zoom percentage is always an estimate. A screen scale change alone cannot establish the game's absolute zoom.
 

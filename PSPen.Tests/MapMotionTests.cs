@@ -39,6 +39,25 @@ public class MapMotionTests
     }
 
     [Fact]
+    public void TapPanUsesFrameDisplacementInsteadOfAssumingTheCommandSucceeded()
+    {
+        var profile = Profile.Assignments();
+        profile.MapSpeed = 10;
+        var pan = new TapPan(new Vector2(48, -32) * (2f / Width), true);
+        var before = Stars(71);
+        var midway = Stars(71, 1, -30, 20);
+        var end = Stars(71, 1, -48, 32);
+        var first = pan.Next(profile);
+        pan.Observe(MapMotion.Compare(before, midway, Width, Height)!.Value, Width);
+        Assert.False(pan.Centered);
+        Assert.True(pan.Refine());
+        var correction = pan.Next(profile);
+        Assert.True(correction.Duration < first.Duration);
+        pan.Observe(MapMotion.Compare(midway, end, Width, Height)!.Value, Width);
+        Assert.True(pan.Centered);
+    }
+
+    [Fact]
     public void RejectsBlankUnrelatedAndResizedFrames()
     {
         var baseline = Stars(1);

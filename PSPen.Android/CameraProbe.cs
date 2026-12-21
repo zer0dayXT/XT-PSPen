@@ -14,6 +14,37 @@ public partial class PenService
     string scanStatus = "";
     Observation? observation;
 
+    void CheckFrames()
+    {
+        if (mapping || !RemoteFocused()) return;
+        using var window = Windows?.FirstOrDefault(w => w.IsFocused && w.DisplayId == 0);
+        using var root = window?.GetRoot(0);
+        if (window == null || root?.PackageName != Remote) return;
+        try { TakeScreenshotOfWindow(window.Id, MainExecutor!, new ProbeCallback(this)); }
+        catch (Exception) { ReportProbe("Capture unavailable"); }
+    }
+
+    void ReportProbe(string message)
+    {
+        Android.Util.Log.Info("PSPen", $"Frame check · {message}");
+        if (!mapping && Current == this && RemoteFocused())
+            Toast.MakeText(this, message, ToastLength.Long)!.Show();
+    }
+
+    sealed class ProbeCallback(PenService owner) : Java.Lang.Object, ITakeScreenshotCallback
+    {
+        public void OnFailure(int code) => owner.ReportProbe(code == 6
+            ? "Protected (6). Start PSPen and tap Map off for approximate movement."
+            : $"Android capture error {code}");
+
+        public void OnSuccess(ScreenshotResult result)
+        {
+            using var buffer = result.HardwareBuffer;
+            using var space = result.ColorSpace;
+            owner.ReportProbe("Window frame received. Cursor tracking requires visible game content.");
+        }
+    }
+
     sealed class Observation(long start, Vector2 target, double initialZoom)
     {
         public readonly long Start = start;
@@ -30,7 +61,7 @@ public partial class PenService
     void StartScans()
     {
         StopScans();
-        if (!profile.UseAssignments || profile.UsingMap || !profile.AnalyzeMap) return;
+        if (!TapExperiment && (!profile.UseAssignments || profile.UsingMap || !profile.AnalyzeMap)) return;
         scanStatus = "Scanning";
         scanFailures = 0;
         ScheduleScan(0);
@@ -44,6 +75,7 @@ public partial class PenService
         frameAt = 0;
         observation = null;
         scanStatus = "";
+        StopMapTaps();
     }
 
     void ScheduleScan(int delay = 360)
@@ -68,10 +100,12 @@ public partial class PenService
         if (epoch != token || !mapping) return;
         previousFrame = null;
         observation = null;
+        if (TapExperiment) CancelMapMove();
         if (code is not (2 or 6) && ++scanFailures < 3) { ScheduleScan(600); return; }
         StopScans();
         scanStatus = code == 6 ? "Protected" : "No frames";
         Android.Util.Log.Info("PSPen", $"Camera analysis unavailable, Android code {code}");
+        if (TapExperiment) UpdateTapMode();
         RefreshZoom();
     }
 
@@ -86,29 +120,33 @@ public partial class PenService
             long at = result.Timestamp;
             if (owner.epoch != token || !owner.mapping) return;
             byte[]? before = owner.previousFrame;
+            bool experiment = owner.TapExperiment;
+            int width = experiment ? TapWidth : ScanWidth;
             try
             {
-                var (frame, motion) = await Task.Run(() =>
+                var (frame, motion, cursor) = await Task.Run(() =>
                 {
                     using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
-                    int height = original.Height * ScanWidth / original.Width;
-                    using var small = Bitmap.CreateScaledBitmap(original, ScanWidth, height, true);
+                    int height = original.Height * width / original.Width;
+                    using var small = Bitmap.CreateScaledBitmap(original, width, height, true);
                     using var image = small.Copy(Bitmap.Config.Argb8888!, false)!;
-                    var pixels = new int[ScanWidth * height];
-                    image.GetPixels(pixels, 0, ScanWidth, 0, 0, ScanWidth, height);
+                    var pixels = new int[width * height];
+                    image.GetPixels(pixels, 0, width, 0, 0, width, height);
                     var gray = new byte[pixels.Length];
                     for (int i = 0; i < pixels.Length; i++)
                     {
                         int rgb = pixels[i];
                         gray[i] = (byte)((((rgb >> 16) & 255) + 2 * ((rgb >> 8) & 255) + (rgb & 255)) / 4);
                     }
-                    return (gray, before == null ? null : MapMotion.Compare(before, gray, ScanWidth, height));
+                    bool cursor = experiment && MapCursor.Visible(gray, width, height);
+                    return (gray, before == null ? null : MapMotion.Compare(before, gray, width, height), cursor);
                 });
                 owner.ui.Post(() =>
                 {
                     if (owner.epoch != token || !owner.mapping) return;
                     owner.previousFrame = frame;
-                    owner.ScanFrame(at, motion);
+                    if (experiment) owner.TapFrame(at, motion, cursor);
+                    else owner.ScanFrame(at, motion);
                 });
             }
             catch (Exception) { owner.ui.Post(() => owner.ScanFailed(token, 1)); }
@@ -118,7 +156,7 @@ public partial class PenService
     void Watch(Vector2 target)
     {
         long now = SystemClock.UptimeMillis();
-        observation = previousFrame == null || now - frameAt > 800 ? null :
+        observation = TapExperiment || previousFrame == null || now - frameAt > 800 ? null :
             new Observation(now, target, profile.Dial.Estimated);
     }
 

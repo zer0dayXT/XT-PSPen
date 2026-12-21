@@ -269,7 +269,7 @@ public partial class PenService : AccessibilityService
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
         // Locate only PSPen's diagnostic controls for screen-free testing.
-        if (name is "Check layout" or "Test stick" or "Done" or "Tune snap" or "Tune aim" or "Start test" or "Reposition" or "Cancel")
+        if (name is "Check frames" or "Check layout" or "Test stick" or "Done" or "Tune snap" or "Tune aim" or "Start test" or "Reposition" or "Cancel")
             ui.PostDelayed(() =>
             {
                 using var bounds = new Rect();
@@ -291,6 +291,7 @@ public partial class PenService : AccessibilityService
         EndStickCheck();
         Remove(ref bar);
         zoomLabel = null;
+        tapButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
@@ -336,10 +337,17 @@ public partial class PenService : AccessibilityService
                 BeginCalibration(steps.Where(suspects.Contains).ToArray())));
             row.AddView(Tool("Calibrate", StartCalibration));
             if (map.Targets.Count != 0) row.AddView(Tool("Check layout", CheckLayout));
+            if (active.UsingMap && active.TapToMove) row.AddView(Tool("Check frames", CheckFrames));
             row.AddView(Tool("×", StopSession));
         }
         else
         {
+            if (TapExperiment)
+            {
+                tapButton = Tool("Auto · menus", SwitchTapMode);
+                row.AddView(tapButton);
+                UpdateTapMode();
+            }
             if (reader?.UsesButtonInAir == true || scanStatus != "")
             {
                 zoomLabel = Tool(ZoomText(), () => { });
@@ -455,7 +463,8 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string goal = profile.Dial.Requested == profile.Dial.Percent ? "" : $" → {profile.Dial.Requested}%";
-            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s";
+            string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
+            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
@@ -482,6 +491,7 @@ public partial class PenService : AccessibilityService
 
     void Dispatch(Signal signal)
     {
+        if (tapActive) CancelMapMove();
         if (signal.Gesture == Gesture.ZoomTurn) { Turn(signal); return; }
         if (signal.End)
         {
@@ -546,6 +556,7 @@ public partial class PenService : AccessibilityService
     public override void OnMotionEvent(MotionEvent? e)
     {
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
+        if (e.ActionMasked == MotionEventActions.Cancel) CancelMapMove();
         var p = new Vector2(e.RawX, e.RawY);
         bool hover = e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove;
         if (hover || e.ActionMasked is MotionEventActions.ButtonPress or MotionEventActions.ButtonRelease)
