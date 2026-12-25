@@ -54,3 +54,9 @@ Seven move taps produced five holds, all at 20% (37.60 px dispatched) and estima
 The user confirmed very little movement on the two upward taps. Both estimates fell below the 26.64 px minimum for learning a large speed change at 2960 px width. The third hold was extended from 540 ms using frame feedback. The rates above include startup and stopping effects and cannot establish steady camera speed. Fixed stick travel was confirmed at dispatch. Targeting failed again before any perspective correction applied.
 
 For the next trial the user chose a higher fixed speed. The paused toolbar was set to 40%. The SM-X930 test overlay received 75.20 px for both a horizontal hold (319 ms) and a diagonal hold (641 ms). The overlay consumed both touches and Android reported no remaining contact.
+
+### Gameplay · 0.37-p2 · 2026-12-25, 22:18 CET
+
+At 40% and estimated zoom 22%, the two dispatched holds both used 75.20 px. The first targeted 640 px for 438 ms. A nearby tap queued Cross, then another tap interrupted the landing check and tracking was lost. No Cross was sent. The second targeted 695 px for 561 ms and tracking timed out after release. Neither pan produced a measured displacement or landing error. Android reported no active touch afterward.
+
+No zoom commands or perspective corrections were recorded in either gameplay run on this build. The 40% trial cannot establish a change in camera speed or accuracy. Diagnose the missing frame measurements before comparing perspective modes again.
