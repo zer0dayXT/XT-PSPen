@@ -2,7 +2,7 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move · 0.29
+## Tap to move · 0.30
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
 2. Tap a point on the map once with the S Pen. PSPen pans in short steps and checks progress after each step. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.
@@ -25,6 +25,8 @@ The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. P
 6. **Pause** returns the S Pen to PXPlay. In S Pen 19, **−** and **+** change **Map** speed by one percentage point below 25% and five points above it. In the original profile they adjust stick sensitivity. Press **▶ PSPen** to resume. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
 
 ## Stellaris · S Pen 19
+
+For precise stops, open **PXPlay → App Settings → Main analog stick**. Choose **Touch**, enable **Auto return to center** and **High accuracy**, and disable **Slowly return to center**. Leave both touch axes enabled. In **Touch**, leave **Toggle touch mode** off for momentary button presses. If the stick moves on screen but the map stays still, pause PSPen and try the virtual stick with a finger. If that also fails, reconnect PXPlay with console rest mode unchecked.
 
 The app selects this profile once on first launch after updating. **Switch profile** lets you return to **Stellaris**, the original Sunday layout. Both use the same calibration. When map taps are inactive the table below applies. The 19 assignments use 16 targets, including both stick centers and rims. Triangle and held Triangle share one target. You can gesture anywhere outside the toolbar. PSPen translates each gesture into touches on the virtual controller.
 

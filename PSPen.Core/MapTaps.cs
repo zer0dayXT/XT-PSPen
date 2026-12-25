@@ -46,19 +46,19 @@ public readonly record struct TapPulse(Vector2 Stick, int Duration);
 
 // Each measurement is relative to the same pre-pulse frame. A blurred or
 // missing frame cannot add a spurious displacement or double-count travel.
-public sealed class PanReference(byte[] origin)
+public sealed class PanReference(byte[] origin, Vector2 target = default)
 {
     MapMotion? last;
 
     public MapMotion? Measure(byte[] frame, int width) =>
-        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true);
+        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true, target: target * (width / 2f));
 
     public bool Settled(MapMotion? sample, long sinceReleaseMs)
     {
         var prior = last;
         last = sample;
         return sinceReleaseMs >= 350 && prior is { } a && sample is { } b &&
-            Vector2.DistanceSquared(a.Shift, b.Shift) <= 1;
+            Vector2.Distance(a.Shift, b.Shift) <= Math.Max(1f, b.Shift.Length() * .06f);
     }
 }
 
@@ -80,6 +80,10 @@ public sealed class TapPan(Vector2 target, bool visual)
         var goal = Vector2.Transform(Remaining, Matrix3x2.CreateRotation(angle));
         var command = profile.Rates.AimFor(profile)?.Aim?.Correct(goal) ?? goal;
         var drive = profile.Drive;
+        // The uncalibrated model substantially underestimated PXPlay's
+        // travel in the Sol system. Start conservatively until the first
+        // measured displacement replaces this estimate.
+        if (visual && Steps == 0 && drive.Rate.Source == RateSource.Model) ratio = .55f;
         double ms = drive.Rate.Milliseconds(command.Length()) * ratio;
         if (visual)
         {

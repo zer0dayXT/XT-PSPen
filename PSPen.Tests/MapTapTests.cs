@@ -128,6 +128,8 @@ public class MapTapTests
                     frame[(y + size / 2) * size + x + offset + size / 2] = intensity;
             }
             Assert.Equal(offset == 0, MapCursor.Reticle(frame));
+            for (int i = 0; i < frame.Length; i++) frame[i] = (byte)(245 - frame[i]);
+            Assert.Equal(offset == 0, MapCursor.Reticle(frame));
         }
     }
 }

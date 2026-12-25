@@ -9,6 +9,13 @@ public static class MapCursor
     public static bool Reticle(ReadOnlySpan<byte> patch)
     {
         if (patch.Length != Crop * Crop) return false;
+        // Stellaris reverses the contrast on bright objects like Sol.
+        // Keep the polarity consistent across the arms and the ring.
+        return Matches(patch, 1) || Matches(patch, -1);
+    }
+
+    static bool Matches(ReadOnlySpan<byte> patch, int polarity)
+    {
         const int center = Crop / 2;
         int arms = 0;
         foreach (int dir in new[] { 1, -1, Crop, -Crop })
@@ -18,9 +25,9 @@ public static class MapCursor
             for (int r = 8; r <= 22; r++)
             {
                 int k = center * Crop + center + r * dir;
-                int line = Math.Max(patch[k], Math.Max(patch[k - across], patch[k + across]));
-                int ground = (patch[k - 4 * across] + patch[k + 4 * across]) / 2;
-                if (line >= 40 && line - ground >= 18) strong++;
+                int line = Math.Max(polarity * patch[k], Math.Max(polarity * patch[k - across], polarity * patch[k + across]));
+                int ground = polarity * (patch[k - 4 * across] + patch[k + 4 * across]) / 2;
+                if (line - ground >= 18 && (polarity > 0 ? line >= 40 : ground <= -80)) strong++;
             }
             if (strong >= 6) arms++;
         }
@@ -31,10 +38,10 @@ public static class MapCursor
             double a = (i + .5) * Math.PI / 12;
             int Index(int r) => (center + (int)Math.Round(Math.Sin(a) * r)) * Crop
                 + center + (int)Math.Round(Math.Cos(a) * r);
-            int peak = Math.Max(patch[Index(16)], Math.Max(patch[Index(17)], patch[Index(18)]));
-            if (peak >= 28 && peak - (patch[Index(13)] + patch[Index(21)]) / 2 >= 12) ring++;
+            int peak = Math.Max(polarity * patch[Index(16)], Math.Max(polarity * patch[Index(17)], polarity * patch[Index(18)]));
+            int ground = polarity * (patch[Index(13)] + patch[Index(21)]) / 2;
+            if (peak - ground >= 12 && (polarity > 0 ? peak >= 28 : ground <= -65)) ring++;
         }
         return ring >= 9;
     }
-
 }

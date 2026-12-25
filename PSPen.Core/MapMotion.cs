@@ -9,32 +9,35 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
 
     // Track high-contrast patches in the central map, avoiding the HUD.
     // Ambiguous matches (including uniform black frames) have no vote.
-    public static MapMotion? Compare(byte[] before, byte[] after, int width, int height, bool mapPan = false)
+    public static MapMotion? Compare(byte[] before, byte[] after, int width, int height, bool mapPan = false,
+        Vector2 target = default)
     {
         if (width < 128 || height < 80 || before.Length != width * height || after.Length != before.Length)
             return null;
-        const int radius = 3;
+        int radius = mapPan ? 4 : 3;
+        int rows = mapPan ? 16 : 10, cols = mapPan ? 24 : 12;
+        int rangeX = mapPan ? 68 : 56, rangeY = mapPan ? 62 : 48;
         var matches = new List<Match>();
         var center = new Vector2(width, height) / 2;
-        for (int row = 2; row < 8; row++)
-        for (int col = 2; col < 10; col++)
+        for (int row = 2; row < rows - 2; row++)
+        for (int col = 2; col < cols - 2; col++)
         {
             int x = 0, y = 0, contrast = 0;
-            for (int j = row * height / 10; j < (row + 1) * height / 10; j++)
-            for (int i = col * width / 12; i < (col + 1) * width / 12; i++)
+            for (int j = row * height / rows; j < (row + 1) * height / rows; j++)
+            for (int i = col * width / cols; i < (col + 1) * width / cols; i++)
             {
                 // Ignore the fixed reticle, PXPlay control rims and the outliner.
-                if (mapPan && (i > width * .785f || j > height * .755f ||
-                    (j < height * .26f && i < width * .18f) ||
+                if (mapPan && (i > width * .78f || j > height * .745f || j < height * .15f ||
+                    (j < height * .26f && i < width * .18f) || i < width * .12f ||
                     (Math.Abs(i - center.X) < width / 32 && Math.Abs(j - center.Y) < width / 32))) continue;
                 int k = i + j * width;
                 int score = Math.Abs(before[k - 1] - before[k + 1]) + Math.Abs(before[k - width] - before[k + width]);
                 if (score > contrast) { x = i; y = j; contrast = score; }
             }
-            if (contrast < 40) continue;
-            int best = mapPan ? 1050 : 700, second = best, bx = 0, by = 0;
-            for (int j = Math.Max(radius, y - 48); j <= Math.Min(height - radius - 1, y + 48); j++)
-            for (int i = Math.Max(radius, x - 56); i <= Math.Min(width - radius - 1, x + 56); i++)
+            if (contrast < (mapPan ? 65 : 40)) continue;
+            int best = mapPan ? 2100 : 700, second = best, bx = 0, by = 0;
+            for (int j = Math.Max(radius, y - rangeY); j <= Math.Min(height - radius - 1, y + rangeY); j++)
+            for (int i = Math.Max(radius, x - rangeX); i <= Math.Min(width - radius - 1, x + rangeX); i++)
             {
                 int a = x + y * width, b = i + j * width;
                 if (Math.Abs(before[a] - after[b]) > 50) continue;
@@ -45,35 +48,41 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
                 if (error < best) { second = best; best = error; bx = i; by = j; }
                 else if (error < second) second = error;
             }
-            if (best + 10 < second * .82f)
+            if (best + 10 < second * (mapPan ? .94f : .82f))
                 matches.Add(new(new Vector2(x, y) - center, new Vector2(bx, by) - center));
         }
 
-        // Map labels translate without resizing. Distinguish their motion
-        // from the stationary HUD and slowly shifting background stars.
+        // The tilted system view produces more travel in the foreground.
+        // Find a coherent cluster first, then estimate motion near the tap.
         if (mapPan)
         {
-            Vector2 sum = default;
+            Vector2 mean = default;
             int votes = 0;
+            float band = width * .08f;
             foreach (var candidate in matches)
             {
                 var shift = candidate.To - candidate.From;
+                float tolerance = 1.5f + .2f * shift.Length();
                 Vector2 total = default;
+                float weights = 0;
                 int count = 0;
                 bool spread = false;
                 foreach (var m in matches)
                 {
-                    if (Vector2.DistanceSquared(m.To - m.From, shift) > 2) continue;
-                    total += m.To - m.From;
+                    if (Vector2.DistanceSquared(m.To - m.From, shift) > tolerance * tolerance) continue;
+                    var delta = m.From - target;
+                    float weight = 1 / (1 + (delta.X * delta.X + 3 * delta.Y * delta.Y) / (band * band));
+                    total += (m.To - m.From) * weight;
+                    weights += weight;
                     count++;
-                    if (Vector2.Distance(m.From, candidate.From) >= width / 9f) spread = true;
+                    if (Vector2.Distance(m.From, candidate.From) >= width / 12f) spread = true;
                 }
                 if (!spread || count <= votes) continue;
-                sum = total;
+                mean = total / weights;
                 votes = count;
             }
-            if (votes < Math.Max(5, matches.Count * .45f)) return null;
-            return new(sum / votes, 1, votes);
+            if (votes < Math.Max(5, matches.Count * .25f)) return null;
+            return new(mean, 1, votes);
         }
 
         // Fit a uniform scale plus translation by consensus, then refit

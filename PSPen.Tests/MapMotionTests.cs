@@ -76,10 +76,28 @@ public class MapMotionTests
         Assert.False(reference.Settled(reference.Measure(new byte[start.Length], Width), 500));
         var sample = reference.Measure(after, Width);
         Assert.NotNull(sample);
-        Assert.Equal(new Vector2(dx, dy), sample.Value.Shift);
+        Assert.InRange(Vector2.Distance(new(dx, dy), sample.Value.Shift), 0, .001f);
         Assert.False(reference.Settled(sample, 900));
         Assert.True(reference.Settled(reference.Measure(after, Width), 1300));
         Assert.Null(reference.Measure(Stars(23), Width));
+    }
+
+    [Fact]
+    public void TiltedMapFavorsMotionAtTheTappedDepth()
+    {
+        var start = Stars(11);
+        var end = new byte[start.Length];
+        for (int y = 0; y < Height; y++)
+        {
+            int dx = y < Height / 2 ? 18 : 22;
+            Array.Copy(start, y * Width, end, y * Width + dx, Width - dx);
+        }
+        var far = new PanReference(start, new(0, -.3f)).Measure(end, Width);
+        var near = new PanReference(start, new(0, .3f)).Measure(end, Width);
+        Assert.NotNull(far);
+        Assert.NotNull(near);
+        Assert.InRange(far.Value.Shift.X, 17.99f, 19.5f);
+        Assert.InRange(near.Value.Shift.X, 20.5f, 22.01f);
     }
 
     [Fact]

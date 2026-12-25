@@ -99,7 +99,7 @@ public partial class PenService
     {
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
-        reference = tracking && previousFrame != null ? new PanReference(previousFrame) : null;
+        reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
         var pulse = current.Next(profile);
         stickBusy = true;
         Android.Util.Log.Info("PSPen", $"Map move {current.Steps}, {pulse.Duration} ms at {pulse.Stick.Length():P1}, remaining {current.Remaining * game.Width() / 2} px");
@@ -120,11 +120,12 @@ public partial class PenService
         if (taps.Arrive()) SelectMapTarget();
     }
 
-    void LostMap()
+    void LostMap(bool stationary = false)
     {
         Android.Util.Log.Info("PSPen", $"Map stopped · tracking lost after {pan?.Steps} pulses");
         CancelMapMove();
-        Toast.MakeText(this, "Tracking lost. Movement stopped.", ToastLength.Short)!.Show();
+        Toast.MakeText(this, stationary ? "Map stayed still. Pause and check PXPlay’s left stick with a finger."
+            : "Tracking lost. Movement stopped.", ToastLength.Short)!.Show();
     }
 
     void TapFrame(long at, PanReference? measured, MapMotion? motion, bool cursor)
@@ -148,7 +149,7 @@ public partial class PenService
         current.Observe(m, TapWidth);
         Android.Util.Log.Info("PSPen", $"Map shift {m.Shift * game.Width() / TapWidth} px · {m.Matches} patches");
         if (current.Centered) { Land(); return; }
-        if (!current.Refine()) { LostMap(); return; }
+        if (!current.Refine()) { LostMap(m.Shift.Length() < .72f); return; }
         MoveMap(current);
     }
 }
