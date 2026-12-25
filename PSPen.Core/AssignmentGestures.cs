@@ -4,7 +4,7 @@ namespace PSPen.Core;
 
 // All points are in display dp. Android screen Y increases downwards.
 public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null,
-    Action<string>? trace = null) : IPenGestures
+    Action<string>? trace = null, float circleDiameterDp = 15 * 160 / 25.4f) : IPenGestures
 {
     const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
     const int Slop = 10, SwipeDistance = 26;
@@ -26,7 +26,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     readonly SnapFeedback feedback = new();
     Vector2 snapOffset;
     int snapDuration;
-    readonly TurnZoom turn = new();
+    readonly TurnZoom turn = new(circleDiameterDp);
     long pressedAt;
     bool airButton;
     public Action<Vector2, Vector2, long>? MapTap { get; set; }
@@ -132,7 +132,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
 
     public void Advance(long now)
     {
-        if (turn.Running && now - turn.LastMotion >= 120) EndTurn();
+        if (turn.Running && now - turn.LastMotion >= ZoomHold.IdleMs) EndTurn();
         if (turn.Locked) return;
         if (snapEnd != 0)
         {
@@ -147,7 +147,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             return;
         }
         if (consumed || dragging) return;
-        if (!side && !moved && now - began >= HoldMs)
+        if (!side && !moved && length < 2 * Slop && now - began >= HoldMs)
         {
             Flush(now);
             consumed = true;
@@ -211,6 +211,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         if (!moved)
         {
+            if (length >= 2 * Slop) return;
             if (now - began >= HoldMs)
             {
                 Flush(now);
@@ -263,7 +264,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         foreach (var p in path) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         var size = max - min;
         var diameter = Math.Max(size.X, size.Y);
-        if (diameter < 16 || Math.Min(size.X, size.Y) < diameter * .35f) return null;
+        if (diameter < Math.Max(16, circleDiameterDp) || Math.Min(size.X, size.Y) < diameter * .35f) return null;
 
         // Measure signed progress around an ellipse. A pen can lift short of
         // the start or run past it. Neither requires an exact endpoint match.
@@ -318,7 +319,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         if (airButton)
         {
             airButton = false;
-            if (turn.Locked || now - pressedAt > HoldMs)
+            if (turn.Locked || turn.TracedArc || now - pressedAt > HoldMs)
             {
                 hoverPoint = p;
                 StopSnap(now);

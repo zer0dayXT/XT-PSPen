@@ -6,22 +6,20 @@ namespace PSPen.Droid;
 public partial class PenService
 {
     readonly Handler zoomTimer = new(Looper.MainLooper!);
-    readonly ZoomPulses pulses = new();
-    int direction, heldTrigger;
-    long triggerStarted;
+    int direction, heldTrigger, pendingTurn;
+    long triggerStarted, lastTurn;
     bool waitingForUp;
 
-    // Never extend a press, even when angular samples arrive in a batch.
     void Turn(Signal signal)
     {
         if (signal.End)
         {
-            direction = 0;
+            direction = pendingTurn = 0;
             ReleaseTrigger();
             if (mapping)
             {
                 FinishWatch(0);
-                if (!waitingForUp) SaveZoom();
+                if (!waitingForUp) FinishZoom();
             }
             return;
         }
@@ -33,11 +31,20 @@ public partial class PenService
             Watch(System.Numerics.Vector2.Zero);
             if (heldTrigger != 0) ReleaseTrigger();
             direction = sign;
-            profile.Dial.Requested = profile.Dial.Percent;
+            pendingTurn = 0;
+            profile.Dial.Anchor();
         }
+        lastTurn = SystemClock.UptimeMillis();
+        if (waitingForUp) { pendingTurn += signal.ZoomDelta; return; }
         profile.Dial.Request(signal.ZoomDelta);
-        RefreshZoom();
         DriveZoom();
+        RefreshZoom();
+    }
+
+    void FinishZoom()
+    {
+        profile.Dial.Anchor();
+        SaveZoom();
     }
 
     void RefreshZoom()
@@ -47,14 +54,19 @@ public partial class PenService
 
     void DriveZoom()
     {
-        if (!mapping || direction == 0 || waitingForUp || heldTrigger != 0 || blockedOutput) return;
-        int ms = pulses.Next(profile.Dial, direction, SystemClock.UptimeMillis());
-        if (ms == 0) return;
-        var trigger = direction > 0 ? Control.R2 : Control.L2;
-        controller!.Release();
-        heldTrigger = direction;
-        triggerStarted = SystemClock.UptimeMillis();
-        SendToGame(new(Phase.Down, map.Position(trigger)));
+        if (!mapping || direction == 0 || waitingForUp || blockedOutput) return;
+        long now = SystemClock.UptimeMillis();
+        int ms = ZoomHold.Delay(profile.Dial, direction, heldTrigger == 0 ? 0 : now - triggerStarted);
+        if (ms == 0) { ReleaseTrigger(); return; }
+        if (heldTrigger == 0)
+        {
+            var trigger = direction > 0 ? Control.R2 : Control.L2;
+            controller!.Release();
+            heldTrigger = direction;
+            triggerStarted = now;
+            SendToGame(new(Phase.Down, map.Position(trigger)));
+        }
+        zoomTimer.RemoveCallbacksAndMessages(null);
         zoomTimer.PostDelayed(ReleaseTrigger, ms);
     }
 
@@ -74,15 +86,24 @@ public partial class PenService
                 waitingForUp = false;
                 profile.Dial.Delivered(profile.Zoom, sign, elapsed);
                 Android.Util.Log.Info("PSPen", $"Zoom {(sign > 0 ? "R2" : "L2")} sent {elapsed} ms, {ZoomText()}");
+                if (direction == 0) { FinishZoom(); return; }
+                // A reversal can arrive before Android confirms the old UP.
+                // Anchor the new arc to the actual delivery, not a stale estimate.
+                if (pendingTurn != 0)
+                {
+                    if (direction != sign) profile.Dial.Anchor();
+                    profile.Dial.Request(pendingTurn);
+                    pendingTurn = 0;
+                    if (SystemClock.UptimeMillis() - lastTurn < ZoomHold.IdleMs) DriveZoom();
+                }
                 RefreshZoom();
-                if (direction == 0) SaveZoom();
             }, Elapsed: ms => elapsed = ms));
     }
 
     void StopZoom()
     {
         zoomTimer.RemoveCallbacksAndMessages(null);
-        heldTrigger = direction = 0;
+        heldTrigger = direction = pendingTurn = 0;
         waitingForUp = false;
     }
 

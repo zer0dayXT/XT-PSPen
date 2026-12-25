@@ -101,7 +101,7 @@ public partial class MainActivity
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + (profiles.Active.Dial.Enabled
-                ? "Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests 25%. Touchpad is on the toolbar.\n"
+                ? "Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests 50%. Touchpad is on the toolbar.\n"
                 : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
               "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
@@ -119,7 +119,7 @@ public partial class MainActivity
             var action = signal.End ? "released" : signal.SnapMs > 0 ? $"Snap {signal.SnapMs} ms" :
                 signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
             recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
-        });
+        }, profiles);
         AirCommand.Preview(HasWindowFocus && preview.UsesButtonInAir);
     }
 
@@ -174,6 +174,7 @@ public partial class MainActivity
                             return;
                         }
                         var fresh = Storage.LoadProfiles(this);
+                        fresh.CircleDiameterMm = profiles.CircleDiameterMm;
                         fresh.Items[key] = p;
                         fresh.Selected = key;
                         Save(fresh);
@@ -234,6 +235,10 @@ public partial class MainActivity
             Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
+            Label(form, "Circles", 20, Mint, true);
+            Slider("Circle dead zone", 0, 60, profiles.CircleDiameterMm, v => profiles.CircleDiameterMm = v,
+                v => v == 0 ? "Off" : $"{v / 10f:F1} cm");
+            Label(form, "Minimum diameter for both directions across all profiles. Applies to time controls, touchpad and button zoom, including hover.", 14, Subtle);
             Label(form, "Zoom", 20, Mint, true);
             var rotate = new CheckBox(this) { Text = "Hold the button and circle to zoom", Checked = p.Dial.Enabled };
             rotate.CheckedChange += (_, e) => p.Dial.Enabled = e.IsChecked;
@@ -246,9 +251,7 @@ public partial class MainActivity
             }, v => $"{v}%");
             Slider("R2 · zoom in", 5, 150, p.Dial.InMs / 100, v => p.Dial.InMs = v * 100, v => $"{v / 10f:F1} s");
             Slider("L2 · zoom out", 5, 150, p.Dial.OutMs / 100, v => p.Dial.OutMs = v * 100, v => $"{v / 10f:F1} s");
-            Slider("Zoom strength per circle", 4, 150, p.Dial.MaxTurnMs / 10, v => p.Dial.MaxTurnMs = v * 10,
-                v => $"{v * 10} ms");
-            Label(form, "Lower this if one circle moves too far. Short trigger pulses stop when you release. Fast turns can fall short of the requested 25%.", 14, Subtle);
+            Label(form, "Half turn · 25% of the range     Full turn · 50%\nUse Tune zoom in PXPlay to measure both trigger times. Turn more slowly if the estimate trails your request.", 14, Subtle);
             Label(form, "Camera timing", 20, Mint, true);
             var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
             form.AddView(offline);

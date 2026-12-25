@@ -4,11 +4,17 @@ using PSPen.Core;
 
 namespace PSPen.Droid;
 
-internal sealed class PenReader(Profile profile, System.Action<Signal> emit, System.Action? learned = null)
+internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Profiles profiles, System.Action? learned = null)
 {
+    static float MinimumCircle(Profiles profiles)
+    {
+        var metrics = Android.Content.Res.Resources.System!.DisplayMetrics!;
+        return profiles.CircleDiameterDp((metrics.Xdpi + metrics.Ydpi) / 2, metrics.Density);
+    }
+
     readonly IPenGestures recognizer = profile.UseAssignments
         ? new AssignmentGestures(profile, emit, learned, learned == null ? null :
-            message => Android.Util.Log.Info("PSPen", message)) : new Gestures(profile, emit);
+            message => Android.Util.Log.Info("PSPen", message), MinimumCircle(profiles)) : new Gestures(profile, emit);
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);

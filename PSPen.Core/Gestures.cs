@@ -101,6 +101,11 @@ public sealed class Profile
 
 public sealed class Profiles
 {
+    // Shared by all profiles, including copies made with Save as.
+    public int CircleDiameterMm { get; set; } = 15;
+    public float CircleDiameterDp(float dpi, float density) =>
+        Math.Clamp(CircleDiameterMm, 0, 60) / 25.4f *
+        (dpi > 0 && density > 0 ? dpi / density : 160);
     public string Selected { get; set; } = "Stellaris";
     public Dictionary<string, Profile> Items { get; set; } = new() { ["Stellaris"] = new() };
     [JsonIgnore] public Profile Active => Items[Selected];

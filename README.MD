@@ -2,7 +2,7 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move · 0.33
+## Tap to move
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
 2. Tap a point on the map once with the S Pen. PSPen holds the stick at one angle and strength until release. Tap near the **original screen position** within two seconds for Cross. While moving, extra taps there within that window keep one selection queued for arrival. A farther or later tap cancels the queued selection and releases the stick at center before the next move.
@@ -63,7 +63,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 - **Edit mappings → Stick response → Map speed** sets the target speed for hover and snap from 1% to 100%. At a given zoom, moving the pen farther past the dead zone or changing direction keeps the same stick strength. Farther snaps hold the stick longer. Try 10% for slower movement. If the game ignores small inputs, raise the setting one point at a time. **Drag sensitivity** and **Full travel** adjust button drags independently.
 - Swipe anywhere in the game view. With the button held, flick left or right at least 26 dp within 260 ms for L1/R1. Hold a straight drag past 260 ms (480 ms vertically) to use the right stick, then steer freely. Lift to release.
 - **Click the button in the air** to interrupt ordinary panning and aim at the point where you pressed it. Release in the air. Once confirmed, the pan finishes even if the pen leaves hover range. Touch down to interrupt it. The stick returns to center and releases, then the full hover delay begins. Tap to select at the crosshairs. Ordinary panning requires fresh movement after the delay, even in continuous mode.
-- Draw one continuous loop on the glass, at least 16 dp across, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
+- Draw one continuous loop on the glass, at least 1.5 cm across by default, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
 
 ### Offline camera map
@@ -81,11 +81,13 @@ To check input delivery, pause PSPen and open **Check layout → Test stick**. T
 
 These are timing predictions. The model cannot determine the game’s actual zoom, camera acceleration, dead zone or landing position from controller commands alone. A percentage change made outside PSPen can put the estimate out of sync.
 
-### Zoom with the S Pen
+### Circle dead zone and zoom · 0.34
 
-Hold the side button and trace a circle in hover or on the glass. Start curving immediately. Clockwise zooms in and counterclockwise zooms out. One revolution requests 25 percentage points, clamped to 1–100%. The first distinct arc establishes the center. After that each 14.4° changes the request by one point. Reverse to change direction. Release the button or stop turning for 120 ms to stop input. A stationary hover press longer than 460 ms cancels the snap.
+**Edit mappings → Circles → Circle dead zone** sets the minimum diameter for every profile with circle gestures. Adjust it from Off to 6.0 cm in 0.1 cm steps and tap **Save**. The default 1.5 cm is about 141 pixels across on the SM-X930. It applies to both directions, including time controls, button zoom in hover or on glass, and the optional touchpad gesture. Off keeps basic shape and noise checks. The stick dead zone is independent.
 
-The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. The starting estimate for a new profile is 50%. **Zoom strength per circle** defaults to a 120 ms trigger budget per full turn, subject to the configured endpoint timings. PSPen groups steps into short pulses of 32–48 ms spaced at least 150 ms apart. A fast turn can fall short. Releasing stops the command and drops any remaining movement. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
+Hold the side button and trace an arc in hover or on the glass. Clockwise zooms in and counterclockwise zooms out. The first distinct arc establishes the center and estimated diameter. Its angle counts toward the request. Each 7.2° requests 1% of the calibrated range. A half turn requests 25% and a full turn requests **50%**, limited by the nearest endpoint. Reverse to change direction.
+
+The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. Continued rotation extends a trigger press while more time is needed. The separate per-circle time cap from 0.33 no longer applies. **Tune zoom** sets the full range in each direction. Release the button or stop rotating for 120 ms to stop input. A fast turn can outrun the game. With a three-second range, allow about two seconds per full circle including initial recognition. PSPen discards unfinished movement on release. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
 
 #### Set the zoom range once
 

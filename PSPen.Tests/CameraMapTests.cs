@@ -147,33 +147,31 @@ public class CameraMapTests
     {
         var dial = new ZoomDial { Requested = start, Estimated = start };
         var zoom = new SnapZoom();
-        var pulses = new ZoomPulses();
         dial.Request(sign * 8);
-        dial.Delivered(zoom, sign, pulses.Next(dial, sign, 0));
+        dial.Delivered(zoom, sign, ZoomHold.Delay(dial, sign, 0));
         Assert.Equal(end, dial.Percent);
-        Assert.Equal(0, pulses.Next(dial, sign, 500));
+        Assert.Equal(0, ZoomHold.Delay(dial, sign, 0));
     }
 
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
-    public void OneTurnCannotQueueOrExtendTriggerHolds(int sign)
+    public void OneTurnExtendsTheSamePressOnlyWhileMoving(int sign)
     {
-        var dial = new ZoomDial();
+        int start = sign > 0 ? 20 : 80;
+        var dial = new ZoomDial { Requested = start, Estimated = start, InMs = 2000, OutMs = 4000 };
         var zoom = new SnapZoom();
-        var pulses = new ZoomPulses();
-        int total = 0;
-        for (int i = 1; i <= 25; i++)
+        int msPerPoint = sign > 0 ? 20 : 40;
+        dial.Request(sign * 10);
+        Assert.Equal(120, ZoomHold.Delay(dial, sign, 0));
+        for (int i = 11; i <= 50; i++)
         {
             dial.Request(sign);
-            int ms = pulses.Next(dial, sign, i * 40);
-            if (ms == 0) continue;
-            Assert.InRange(ms, 32, 48);
-            Assert.Equal(0, pulses.Next(dial, sign, i * 40 + 90));
-            total += ms;
-            dial.Delivered(zoom, sign, ms);
+            Assert.Equal(msPerPoint, ZoomHold.Delay(dial, sign, (i - 1) * msPerPoint));
         }
-        Assert.InRange(total, 90, 120);
-        Assert.Equal(50 + sign * 25, dial.Requested);
+        Assert.Equal(0, ZoomHold.Delay(dial, sign, 50 * msPerPoint));
+        dial.Delivered(zoom, sign, 50 * msPerPoint);
+        Assert.Equal(start + sign * 50, dial.Percent);
+        Assert.Equal(0, ZoomHold.Delay(dial, sign, 0));
     }
 }

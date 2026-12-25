@@ -4,21 +4,23 @@ namespace PSPen.Core;
 
 // Coordinates are in dp, with positive Y down. Acquire a center from the
 // initial arc, then unwrap successive angles so direction can reverse.
-internal sealed class TurnZoom
+internal sealed class TurnZoom(float minimumDiameter)
 {
+    const int PointsPerTurn = 50;
     readonly List<Vector2> arc = [];
     Vector2 center, last;
     float angle;
     int steps;
     public bool Locked { get; private set; }
     public bool Curving { get; private set; }
+    public bool TracedArc { get; private set; }
     public bool Running { get; private set; }
     public long LastMotion { get; private set; }
 
     public void Reset()
     {
         arc.Clear();
-        Locked = Running = Curving = false;
+        Locked = Running = Curving = TracedArc = false;
         steps = 0;
         angle = 0;
     }
@@ -40,7 +42,7 @@ internal sealed class TurnZoom
         {
             last = p;
             Curving = false;
-            if (arc.Count >= 128) arc.RemoveAt(0);
+            if (arc.Count >= 240) arc.RemoveAt(0);
             arc.Add(p);
             if (arc.Count < 5) return 0;
             Vector2 a = arc[0], b = arc[arc.Count / 2] - a, c = p - a;
@@ -49,7 +51,7 @@ internal sealed class TurnZoom
             float u = b.LengthSquared(), v = c.LengthSquared();
             center = a + new Vector2(c.Y * u - b.Y * v, b.X * v - c.X * u) / (2 * cross);
             float r = Vector2.Distance(a, center);
-            if (r is < 9 or > 230) return 0;
+            if (r is < 5 or > 320) return 0;
             float sum = 0, absolute = 0;
             for (int i = 1; i < arc.Count; i++)
             {
@@ -61,7 +63,12 @@ internal sealed class TurnZoom
                 absolute += Math.Abs(step);
             }
             Curving = Math.Abs(sum) >= Math.Max(.36f, absolute * .85f);
-            if (!Curving || Math.Abs(sum) < 1.35f) return 0;
+            if (!Curving || Math.Abs(sum) < 1.15f) return 0;
+            TracedArc = true;
+            // Estimate diameter from the arc so a quarter turn can zoom.
+            // Require a substantial chord too, since tiny wobbles can fit
+            // a circle of almost any radius.
+            if (r < 9 || 2 * r + .001f < minimumDiameter || c.Length() < .55f * minimumDiameter) return 0;
             angle = sum;
             Locked = true;
         }
@@ -73,7 +80,7 @@ internal sealed class TurnZoom
             if (Math.Abs(step) >= .02f) LastMotion = now;
             angle += step;
         }
-        int next = (int)MathF.Round(angle * 25 / MathF.Tau);
+        int next = (int)MathF.Round(angle * PointsPerTurn / MathF.Tau, MidpointRounding.AwayFromZero);
         int delta = next - steps;
         steps = next;
         if (delta != 0) { LastMotion = now; Running = true; }
@@ -84,18 +91,19 @@ internal sealed class TurnZoom
 public sealed class ZoomDial
 {
     public bool Enabled { get; set; } = true;
-    // Independent of the stored endpoint calibration. Some games zoom a
-    // whole step on every down, even for an extremely short trigger press.
-    public int MaxTurnMs { get; set; } = 120;
     public int InMs { get; set; } = 3000;
     public int OutMs { get; set; } = 3000;
-    public int Requested { get; set; } = 50;
+    double target = 50;
+    public int Requested { get => (int)Math.Round(target); set => target = Math.Clamp(value, 1, 100); }
     public double Estimated { get; set; } = 50;
     public int Percent => (int)Math.Round(Estimated);
     public int Range(int sign) => Math.Clamp(sign > 0 ? InMs : OutMs, 500, 15000);
-    public double CommandRange(int sign) => Math.Min(Range(sign), Math.Clamp(MaxTurnMs, 40, 1500) * 99.0 / 25);
 
-    public void Request(int delta) => Requested = Math.Clamp(Requested + delta, 1, 100);
+    public void Anchor() => target = Estimated;
+
+    // The display has 99 intervals between 1 and 100. Keep fractional
+    // positions so 50 angular steps use exactly half the calibrated time.
+    public void Request(int delta) => target = Math.Clamp(target + delta * .99, 1, 100);
 
     public void SetEstimate(SnapZoom zoom, double value)
     {
@@ -105,24 +113,22 @@ public sealed class ZoomDial
     }
 
     public void Delivered(SnapZoom zoom, int sign, long ms) =>
-        SetEstimate(zoom, Estimated + sign * ms * 99.0 / CommandRange(sign));
+        SetEstimate(zoom, Estimated + sign * ms * 99.0 / Range(sign));
 
     public int RemainingMs(int sign) =>
-        Math.Max(0, (int)Math.Round((Requested - Estimated) * sign * CommandRange(sign) / 99));
+        Math.Max(0, (int)Math.Round((target - Estimated) * sign * Range(sign) / 99));
 }
 
-// Only a fresh angular sample can start a pulse. A stationary pen cannot
-// spend leftover time from a fast turn, even if a callback arrives late.
-public sealed class ZoomPulses
+// The dial charges the actual contact time only after UP. While held,
+// subtract elapsed time so another angular sample extends the same press
+// by just the additional arc. Never issue a timer-driven catch-up press.
+public static class ZoomHold
 {
-    long earliest;
-    public int Next(ZoomDial dial, int sign, long now)
+    public const int IdleMs = 120;
+    public static int Delay(ZoomDial dial, int sign, long elapsedMs)
     {
-        int ms = dial.RemainingMs(sign);
-        if (now < earliest || ms == 0) return 0;
-        // A short final step must still be able to reach 1% and 100%.
-        if (ms < 32 && dial.Requested is not (1 or 100)) return 0;
-        earliest = now + 150;
-        return Math.Clamp(ms, 32, 48);
+        long remaining = dial.RemainingMs(sign) - elapsedMs;
+        if (remaining <= 0 || (elapsedMs == 0 && remaining < 12 && dial.Requested is not (1 or 100))) return 0;
+        return (int)Math.Min(remaining, IdleMs);
     }
 }

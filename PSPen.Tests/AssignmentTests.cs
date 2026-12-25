@@ -69,7 +69,7 @@ public class AssignmentTests
     [InlineData(1, true, Control.Touchpad, 55)]
     public void CirclesDeliverCalibratedPress(int sign, bool side, Control key, int duration)
     {
-        Vector2 At(int step) => p + new Vector2(40 * MathF.Cos(step * MathF.PI / 20), sign * 50 * MathF.Sin(step * MathF.PI / 20));
+        Vector2 At(int step) => p + new Vector2(54 * MathF.Cos(step * MathF.PI / 20), sign * 58 * MathF.Sin(step * MathF.PI / 20));
         pen.Begin(At(0), 0, side, screen);
         for (int i = 1; i < 40; i++) pen.Move(At(i), i * 30, side);
         pen.Finish(At(40), 1200, false);
@@ -94,6 +94,7 @@ public class AssignmentTests
     [InlineData(38, 5, 12, Control.Off)]
     public void GlassLoopsAcceptSmallAndOverdrawnCirclesButRejectArcs(int x, int y, int steps, Control key)
     {
+        var pen = new AssignmentGestures(Profile.Assignments(), events.Add, circleDiameterDp: 0);
         Vector2 At(int i) => p + new Vector2(x * MathF.Cos(i * MathF.PI / 6),
             Math.Sign(steps) * y * MathF.Sin(i * MathF.PI / 6));
         pen.Begin(At(0), 0, false, screen);

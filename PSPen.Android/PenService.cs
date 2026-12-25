@@ -206,7 +206,7 @@ public partial class PenService : AccessibilityService
             controller = new Controller(map, SendToGame);
             session = Storage.LoadProfiles(this);
             profile = session.Active;
-            reader = new PenReader(profile, Dispatch, SaveZoom);
+            reader = new PenReader(profile, Dispatch, session, SaveZoom);
             Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
@@ -480,26 +480,25 @@ public partial class PenService : AccessibilityService
     Button? zoomLabel;
     string ZoomText()
     {
+        var dial = profile.Dial;
+        double current = dial.Estimated;
+        if (heldTrigger != 0)
+            current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.Range(heldTrigger);
+        int shown = (int)Math.Clamp(Math.Round(current), 1, 100);
+        string request = dial.Requested != shown ? $" → {dial.Requested}%" : "";
         if (profile.UsingMap)
         {
             var drive = profile.Drive;
             var cell = drive.Rate;
-            string goal = profile.Dial.Requested == profile.Dial.Percent ? "" : $" → {profile.Dial.Requested}%";
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
             if (TapExperiment && !BlockedCapture)
-                return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  Stick {drive.StickPercent:F0}%";
-            return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
+                return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
+            return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
             : profile.Tuned ? "✓" : "~";
-        var dial = profile.Dial;
         if (!dial.Enabled) return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}  {scanStatus}";
-        double current = dial.Estimated;
-        if (heldTrigger != 0)
-            current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.CommandRange(heldTrigger);
-        int shown = (int)Math.Clamp(Math.Round(current), 1, 100);
-        string request = dial.Requested != shown ? $" → {dial.Requested}%" : "";
         return $"Zoom ≈{shown}%{request}  {rate}  {scanStatus}";
     }
     void SaveZoom()
