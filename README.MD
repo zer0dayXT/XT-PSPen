@@ -2,6 +2,17 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
+## Experiment 02 · Perspective
+
+This branch starts at **改善** (0.35, `a0d653d`). It tests one change to tap navigation. The same moving patches used for camera tracking teach a 5 × 5 grid how quickly different parts of the scene move at each of ten estimated zoom bands. The grid adjusts the initial hold duration by up to 12%. The stick angle, strength, in-flight release checks, selection threshold, zoom controls and Triangle bindings are unchanged.
+
+1. Start **▶ PSPen** on the map. Wait for **Map auto**. If the game hides its reticle, tap **Auto · menus** for **Map lock** and switch it off before using menus.
+2. Leave **P2 · Compare** selected. Keep zoom, speed and map view steady. Tap several objects in the upper part of the map at similar distances from center. Let each movement finish. Do the same below center. The first few movements teach the grid. The number beside Compare counts completed pairs.
+3. If the count stays at zero, try a more detailed part of the map with visible features above and below center. Each pair needs two similar taps in the same part of the screen and a measurable correction. Use the same zoom until a pair completes.
+4. Open **PSPen → Accuracy results · 02 Perspective** after the session. Lower error and more hits favor that approach. The human check is whether the intended object is actually selectable. See [accuracy experiment log](ACCURACY.md) for the comparison rules.
+
+Tap the comparison button to cycle through **P2 only**, **改善** and **P2 · Compare**. The first two let you try one approach without adding to the comparison. A saved manual aim correction takes priority. Timing-only mode cannot learn perspective. Pausing discards the grid and incomplete pairs. Only aggregate comparison numbers persist on the tablet.
+
 ## Tap to move
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.

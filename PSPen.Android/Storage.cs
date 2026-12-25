@@ -5,6 +5,7 @@ using PSPen.Core;
 namespace PSPen.Droid;
 
 [JsonSerializable(typeof(Calibration))]
+[JsonSerializable(typeof(AccuracyReport))]
 internal partial class AppJson : JsonSerializerContext { }
 
 internal static class Storage
@@ -12,6 +13,16 @@ internal static class Storage
     static ISharedPreferences Prefs(Context context) => context.GetSharedPreferences("controls", FileCreationMode.Private)!;
     const string ProfileKey = "profiles.pxplay";
     const string MapKey = "map.pxplay";
+    const string AccuracyKey = "accuracy.02.perspective";
+    internal static AccuracyReport LoadAccuracy(Context context)
+    {
+        var json = Prefs(context).GetString(AccuracyKey, null);
+        if (json == null) return new();
+        try { return JsonSerializer.Deserialize(json, AppJson.Default.AccuracyReport) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+    internal static void SaveAccuracy(Context context, AccuracyReport report) => Prefs(context).Edit()!
+        .PutString(AccuracyKey, JsonSerializer.Serialize(report, AppJson.Default.AccuracyReport))!.Apply();
     internal static Profiles LoadProfiles(Context context)
     {
         var prefs = Prefs(context);

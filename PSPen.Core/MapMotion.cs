@@ -5,6 +5,7 @@ namespace PSPen.Core;
 // Coordinates in the reduced frame, relative to its center.
 public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
 {
+    public PatchTravel[]? Patches { get; init; }
     readonly record struct Match(Vector2 From, Vector2 To);
 
     // Track high-contrast patches in the central map, avoiding the HUD.
@@ -98,7 +99,18 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
                 votes = count;
             }
             if (!moving && votes < Math.Max(5, matches.Count * .25f)) return null;
-            return new(mean, 1, votes);
+            var result = new MapMotion(mean, 1, votes);
+            if (votes >= 7 && mean.LengthSquared() >= 16)
+            {
+                var samples = new PatchTravel[matches.Count];
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    var m = matches[i];
+                    samples[i] = new((m.From + center) / new Vector2(width, height), m.To - m.From);
+                }
+                result = result with { Patches = samples };
+            }
+            return result;
         }
 
         // Fit a uniform scale plus translation by consensus, then refit

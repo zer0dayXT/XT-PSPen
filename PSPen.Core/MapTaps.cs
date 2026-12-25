@@ -151,7 +151,7 @@ public sealed class TapPan
     int lastProgressMs;
     PanResponse? feedback;
 
-    public TapPulse Plan(Profile profile, PanResponse? response = null)
+    public TapPulse Plan(Profile profile, PanResponse? response = null, float perspective = 1)
     {
         if (InitialMs != 0 || Centered) throw new InvalidOperationException("No new movement needed.");
         var drive = profile.Drive;
@@ -177,7 +177,11 @@ public sealed class TapPan
                 MathF.CopySign(MathF.Sqrt(Math.Abs(seconds.Y)), seconds.Y));
             ms = 1000d * (Math.Abs(seconds.X) + Math.Abs(seconds.Y));
         }
+        // Keep the baseline rate for LearnLanding. A deliberate change in
+        // hold time must not be learned a second time as a speed change.
         plannedMs = (float)ms;
+        if (visual && aim == null && float.IsFinite(perspective))
+            ms *= Math.Clamp(perspective, .88f, 1.12f);
         InitialMs = HoldMs = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
         return new(profile.Analog(Vector2.Normalize(command) * 100, true), HoldMs);
     }

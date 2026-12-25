@@ -1,5 +1,8 @@
 # PSPen development notes
 
+- The annotated tag `改善` identifies 0.35 at `a0d653d`. Branch each accuracy experiment independently from that tag. Experiment 02 is on `codex/pspen-02-perspective`. Keep the [accuracy log](ACCURACY.md) updated with matched gameplay measurements and user feedback. Bring this log forward when starting the next branch. The other five experiments await user testing of 02.
+- In 0.36-p2, the number on P2 · Compare counts completed pairs. Look for `P2` lines in logcat. Read the stored totals in PSPen → Accuracy results. Warmup, interruptions and lost tracking are separate from matched errors. Preserve the existing app ID and use increasing Android version codes for follow-up builds on other branches.
+
 - Work in native C# with .NET 11 for Android. Use the connected physical Samsung SM-X930 for Android checks. The user tests gameplay. Build and install commands are in [README.MD](README.MD).
 - The PXPlay port is on `codex/pspen-pxplay`. Push completed milestones to origin. The `before-experiment` tag marks the earlier Sony build. Keep APKs, SDK paths, signing material and screenshots out of Git.
 - The working configuration was PXPlay 9.0.0, Android 17, full-screen landscape at 2960 × 1848 and 280 dpi, outside Samsung DeX. DeX showed the menu but an empty controller even with Auto hide buttons off. Keep the PSPen layout selected. The Standard template alone lacks the added Options and touchpad targets.

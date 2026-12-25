@@ -9,6 +9,48 @@ public partial class PenService
     const int TapWidth = 480;
     readonly MapTaps taps = new();
     PanResponse response = new();
+    AccuracyReport scores = new();
+    PerspectiveExperiment? experiment;
+    PerspectiveMode experimentMode;
+    Button? experimentButton;
+
+    void FinishTrial(PanOutcome outcome, float error = 0, bool hit = false)
+    {
+        if (experiment?.Finish(outcome, error, hit) is not { } trial) return;
+        Storage.SaveAccuracy(this, scores);
+        if (experimentButton != null) experimentButton.Text = ExperimentLabel;
+        string result = outcome == PanOutcome.Settled ? $"error={error:F1}px hit={hit}" : outcome.ToString();
+        Android.Util.Log.Info("PSPen", $"P2 {trial.Name} {result} scored={trial.Scored} pairs={scores.Pairs} " +
+            $"wins={scores.Perspective.Wins} hits={scores.Baseline.Hits}/{scores.Perspective.Hits}");
+        if (scores.Pairs > 0 && trial.Scored)
+            Android.Util.Log.Info("PSPen", $"P2 paired mean px 改善={scores.Baseline.ErrorPixels / scores.Pairs:F1} " +
+                $"P2={scores.Perspective.ErrorPixels / scores.Pairs:F1} lost={scores.Baseline.Lost}/{scores.Perspective.Lost}");
+    }
+
+    string ExperimentLabel => experimentMode switch
+    {
+        PerspectiveMode.Compare => $"P2 · Compare {scores.Pairs}",
+        PerspectiveMode.Perspective => "P2 only",
+        _ => "改善"
+    };
+
+    void NextExperimentMode()
+    {
+        if (pan != null)
+        {
+            Toast.MakeText(this, "Wait for the camera to stop.", ToastLength.Short)!.Show();
+            return;
+        }
+        experimentMode = experimentMode switch
+        {
+            PerspectiveMode.Compare => PerspectiveMode.Perspective,
+            PerspectiveMode.Perspective => PerspectiveMode.Baseline,
+            _ => PerspectiveMode.Compare
+        };
+        experiment?.ClearPairs();
+        ShowBar();
+        Toast.MakeText(this, $"{ExperimentLabel}   ·   {scores.Pairs} matched pairs", ToastLength.Short)!.Show();
+    }
     int heldMs;
     TapPan? pan;
     Button? tapButton;
@@ -34,6 +76,7 @@ public partial class PenService
 
     void CancelMapMove()
     {
+        FinishTrial(PanOutcome.Interrupted);
         if (stickBusy) output.Cancel();
         stickBusy = false;
         pan = null;
@@ -81,6 +124,7 @@ public partial class PenService
         Android.Util.Log.Info("PSPen", $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
+        FinishTrial(PanOutcome.Interrupted);
         if (stickBusy && pan is { } prior)
         {
             prior.EndHold();
@@ -111,7 +155,18 @@ public partial class PenService
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
         reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
-        var pulse = current.Plan(profile, response);
+        float factor = 1;
+        if (tracking && experiment != null && profile.Rates.AimFor(profile) == null)
+        {
+            var size = new Vector2(game.Width(), game.Height());
+            var offset = current.Remaining * (size.X / 2);
+            var position = offset / size + new Vector2(.5f);
+            var trial = experiment.Begin(experimentMode, position, profile.Dial.Percent, offset.Length());
+            factor = trial.Applied;
+            Android.Util.Log.Info("PSPen", $"P2 {trial.Name} zoom={trial.Zoom} xy={position} " +
+                $"factor={trial.Factor:F3} applied={factor:F3} scored={trial.Scored}");
+        }
+        var pulse = current.Plan(profile, response, factor);
         deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
         releasedAt = long.MaxValue;
         stickBusy = true;
@@ -144,6 +199,7 @@ public partial class PenService
 
     void LostMap(bool stationary = false)
     {
+        FinishTrial(PanOutcome.Lost);
         Android.Util.Log.Info("PSPen", stationary ? "Map stopped · no displacement" : "Map stopped · tracking lost");
         CancelMapMove();
         Toast.MakeText(this, stationary ? "Map stayed still. Pause PSPen, then drag the left stick back toward the system with a finger."
@@ -167,6 +223,7 @@ public partial class PenService
         if (stickBusy || at < releasedAt + 120)
         {
             if (motion is not { } delta || previousFrame == null) return;
+            if (stickBusy) experiment?.Grid.Observe(profile.Dial.Percent, delta);
             // A stationary overlay may win one frame. Keep the last moving
             // reference so the next camera sample can recover the full shift.
             bool retimed = current.UpdateHold(delta, TapWidth, VideoMs(at));
@@ -184,6 +241,8 @@ public partial class PenService
         if (!manualMap && !cursor) return;
         if (!measured.Settled(motion, elapsed) || motion is not { } m) return;
         current.Observe(m, TapWidth);
+        experiment?.Grid.Observe(profile.Dial.Percent, m);
+        FinishTrial(PanOutcome.Settled, current.Remaining.Length() * game.Width() / 2, current.WithinReticle);
         if (m.Matches >= 7) current.LearnLanding(heldMs);
         Android.Util.Log.Info("PSPen", $"Camera travel {current.Travel * game.Width() / 2} px · {m.Matches} patches");
         if (current.WithinReticle) { Land(); return; }

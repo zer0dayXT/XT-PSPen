@@ -29,7 +29,39 @@ public partial class MainActivity
             });
         });
         ActionButton(row, "Edit mappings", () => Edit(Storage.LoadProfiles(this)), true);
+        ActionButton(card, "Accuracy results   ·   02 Perspective", ShowAccuracy);
         ActionButton(card, "Explore camera map", ShowCameraMap);
+    }
+
+    void ShowAccuracy()
+    {
+        var report = Storage.LoadAccuracy(this);
+        var scroll = new ScrollView(this);
+        var panel = Stack();
+        panel.SetPadding(D(20), D(8), D(20), D(20));
+        scroll.AddView(panel);
+        int n = report.Pairs;
+        Label(panel, n == 0 ? "Waiting for similar taps" : $"{n} matched pairs", 21, Mint, true);
+        Label(panel, "Use P2 · Compare on the map. At one zoom, tap several objects above and below center. Repeat similar distances and let each move finish.", 15, White);
+        Label(panel, "Matched taps share a screen area, similar distance and zoom. Lower error is better. A hit means the tracker estimated a landing within the reticle.", 14, Subtle);
+        void Result(string title, AccuracyTotals totals)
+        {
+            Label(panel, title, 18, Mint, true);
+            if (n > 0)
+                Label(panel, $"Mean error  {totals.ErrorPixels / n:F1} px   ·   {totals.RelativeError / n:P1} of distance\n" +
+                    $"Hits  {totals.Hits}/{n}   ·   Lower relative error  {totals.Wins}/{n}", 16);
+            Label(panel, $"Trials  {totals.Attempts}   ·   Lost  {totals.Lost}   ·   Interrupted  {totals.Interrupted}", 14, Subtle);
+        }
+        Result("改善   ·   Baseline", report.Baseline);
+        Result("02   ·   Perspective", report.Perspective);
+        Label(panel, $"{report.Warmups} taps without a usable correction. Only completed pairs count toward error and hits. Confirm actual object selection in Stellaris.", 14, Subtle);
+        new AlertDialog.Builder(this)!.SetTitle("Camera accuracy")!.SetView(scroll)!
+            .SetPositiveButton("Done", (_, _) => { })!
+            .SetNeutralButton("Reset results", (_, _) =>
+                new AlertDialog.Builder(this)!.SetTitle("Clear perspective results?")!
+                    .SetMessage("This clears only the comparison counts and errors for experiment 02.")!
+                    .SetPositiveButton("Clear", (_, _) => Storage.SaveAccuracy(this, new()))!
+                    .SetNegativeButton("Cancel", (_, _) => { })!.Show())!.Show();
     }
 
     void ShowCameraMap()

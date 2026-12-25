@@ -1,0 +1,28 @@
+# Camera accuracy experiments
+
+Each numbered experiment starts from the annotated **改善** tag, PSPen 0.35 at `a0d653d`. The user confirmed zoom and game speed on that build. Record gameplay results before choosing another branch or combining changes.
+
+| Experiment | Branch | Gameplay result |
+|---|---|---|
+| 02 · Perspective grid | `codex/pspen-02-perspective` | Awaiting the first comparison |
+| 01 · Track the tapped object | Pending | Untested |
+| 03 · Learn 36 directions | Pending | Untested |
+| 04 · Predict release time | Pending | Untested |
+| 05 · Higher-resolution crops | Pending | Untested |
+| 06 · Persistent calibration | Pending | Untested |
+
+## Experiment 02
+
+**Question** – Does accounting for screen position reduce first-move error at the same zoom and stick setting?
+
+**Comparison** – A new pair starts with a randomly chosen mode. The next comparable tap uses the other mode. Both use the same camera tracker and ordinary 0.35 speed feedback. Only the initial duration factor changes. No additional moves are sent. Short taps below 50 px, changes below 0.5%, manual aim overrides, untracked moves and forced modes are excluded. Candidates must be in the same upper, middle or lower region, within 0.2 normalized screen units of each other and within a distance ratio of 1.25. Zoom must match. Zoom gestures, mode changes and pauses clear incomplete pairs.
+
+**Measurements** – Use the first settled landing for each tap. Compare mean pixel error and mean error divided by requested distance for complete pairs. Count reticle hits using the unchanged 0.35 threshold (about 22 px at 2960 px wide). Lost tracking and interruptions are counted separately for each approach. Confirmed stationary moves count as misses. Screen motion is a proxy for target position. Confirm actual object selection manually and check that loss rates are comparable before declaring improvement.
+
+**Data** – The tablet stores only the report totals under `accuracy.02.perspective`. The grid and pending pairs stay in memory. Use the results screen or the `P2` lines from `adb logcat -s PSPen:I`. The results screen can reset just these totals. Record the totals below before resetting. Avoid mixing dissimilar sessions without noting changes in view, stick settings or zoom.
+
+| Build and view | Pairs | Mean error px, 改善 / P2 | Relative error, 改善 / P2 | Hits, 改善 / P2 | Lost, 改善 / P2 | User assessment |
+|---|---:|---|---|---|---|---|
+| 0.36-p2 | — | — | — | — | — | Pending |
+
+Synthetic tests verify that the grid lengthens holds for slower regions and shortens them for faster regions, maintains stick strength and heading, and stays neutral on uniform or unreliable motion. These checks do not establish gameplay accuracy.

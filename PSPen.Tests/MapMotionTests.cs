@@ -118,6 +118,9 @@ public class MapMotionTests
         Assert.NotNull(near);
         Assert.InRange(far.Value.Shift.X, 17.99f, 19.5f);
         Assert.InRange(near.Value.Shift.X, 20.5f, 22.01f);
+        var grid = new PerspectiveGrid();
+        Assert.True(grid.Observe(50, near.Value));
+        Assert.True(grid.DurationFactor(50, new(.5f, .2f)) > grid.DurationFactor(50, new(.5f, .8f)));
     }
 
     [Fact]

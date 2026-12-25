@@ -212,6 +212,8 @@ public partial class PenService : AccessibilityService
             Capture(true);
             mapping = true;
             StartScans();
+            scores = Storage.LoadAccuracy(this);
+            experiment = TapExperiment ? new(scores) : null;
             AirCommand.Mapping(reader.UsesButtonInAir);
             if (reader.HasHover)
             {
@@ -301,6 +303,7 @@ public partial class PenService : AccessibilityService
         Remove(ref bar);
         zoomLabel = null;
         tapButton = null;
+        experimentButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
@@ -356,6 +359,9 @@ public partial class PenService : AccessibilityService
                 tapButton = Tool("Auto · menus", SwitchTapMode);
                 row.AddView(tapButton);
                 UpdateTapMode();
+                experimentButton = Tool(ExperimentLabel, NextExperimentMode);
+                experimentButton.SetWidth(D(152));
+                row.AddView(experimentButton);
 #if PSPEN_PAN_TEST
                 // Device tests enter at the recognized tap callback, bypassing
                 // the physical pen. Each test starts with no pending Cross.
