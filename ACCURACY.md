@@ -40,3 +40,17 @@ Synthetic tests verify that the grid lengthens holds for slower regions and shor
 ### Fixed stick check · 0.37-p2
 
 Both comparison modes now keep the slider's stick radius across all zoom estimates. The SM-X930 test overlay received 37.60 px horizontally for 321 ms and 37.60 px diagonally for 640 ms at 20%. Android reported no remaining touch. The test overlay consumed both moves. Gameplay accuracy remains unverified. Keep these results separate from the 0.36-p2 trial.
+
+### Gameplay · 0.37-p2 (`e98b28f`) · 2026-12-25, 22:16 CET
+
+Seven move taps produced five holds, all at 20% (37.60 px dispatched) and estimated zoom 22%. Three settled with zero hits. Two more taps interrupted the remaining landing checks and failed to start new pans with fresh frames. No zoom commands, applied perspective corrections or new matched pairs were logged. The single pair displayed in the app came from the earlier build.
+
+| Target | Requested distance | Hold | Estimated travel | Travel per hold second | Estimated miss |
+|---|---:|---:|---:|---:|---:|
+| Up | 444 px | 600 ms | 19 px | 32 px/s | 425 px |
+| Up | 431 px | 589 ms | 26 px | 44 px/s | 405 px |
+| Left and down | 424 px | 3,923 ms | 356 px | 91 px/s | 81 px |
+
+The user confirmed very little movement on the two upward taps. Both estimates fell below the 26.64 px minimum for learning a large speed change at 2960 px width. The third hold was extended from 540 ms using frame feedback. The rates above include startup and stopping effects and cannot establish steady camera speed. Fixed stick travel was confirmed at dispatch. Targeting failed again before any perspective correction applied.
+
+For the next trial the user chose a higher fixed speed. The paused toolbar was set to 40%. The SM-X930 test overlay received 75.20 px for both a horizontal hold (319 ms) and a diagonal hold (641 ms). The overlay consumed both touches and Android reported no remaining contact.
