@@ -76,7 +76,7 @@ public partial class PenService
             var saved = Storage.LoadProfiles(this).Active;
             bool verified = aim == null || saved.Rates.Samples.Any(s => s.Stick == key && s.Speed == p.MapSpeed &&
                 s.Zoom == p.Dial.Percent && s.Aim == aim);
-            if (!verified || !saved.Tuned || (p.UsingMap ? saved.CalibrationRate != p.CalibrationRate : saved.TravelFit != sample))
+            if (!verified || !saved.Tuned || (p.UsingMap ? saved.Rate != p.Rate : saved.TravelFit != sample))
             {
                 Toast.MakeText(this, "Couldn't verify the measurement. Retry or cancel.", ToastLength.Long)!.Show();
                 return;
@@ -270,9 +270,7 @@ public partial class PenService
                 if (!RemoteFocused() || !Authorized || map.WindowFrame != Frame) { Close(); return; }
                 blockedOutput = false;
                 tuningStick = new Controller(map, SendToGame);
-                // Measure the raw slider position, independent of any previous
-                // compensation. Recording a compensated input would bias the table.
-                var test = p.Analog((aimTest?.Direction ?? Vector2.UnitX) * 100, true, calibrating: true);
+                var test = p.Analog((aimTest?.Direction ?? Vector2.UnitX) * 100, true);
                 var offset = map.Deflect(key, test) - map.Position(key);
                 Android.Util.Log.Info("PSPen", $"Testing {key} {offset.Length():F2} px from neutral at {p.MapSpeed}% for {duration} ms");
                 tuningStick.Pulse(key, test, duration, elapsed =>

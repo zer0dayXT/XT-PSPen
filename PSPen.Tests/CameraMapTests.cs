@@ -23,14 +23,14 @@ public class CameraMapTests
         Assert.Equal(1500, p.SnapDuration(.25f));
         p.Rates.ZoomRatioPercent = 200;
         p.Dial.SetEstimate(p.Zoom, 100);
-        Assert.Equal(5, p.Drive.StickPercent, 5);
-        Assert.Equal(1500, p.SnapDuration(.25f));
+        Assert.Equal(.1f, p.Analog(Vector2.UnitX * 100, true).Length(), 5);
+        Assert.Equal(750, p.SnapDuration(.25f));
         p.SnapMs = 800;
-        Assert.Equal(2000, p.SnapDuration(.25f));
+        Assert.Equal(1000, p.SnapDuration(.25f));
     }
 
     [Fact]
-    public void SliderSelectsConstantScreenSpeedAcrossZoomAndDistance()
+    public void SavedRatesChangeTimingWithoutOverridingTheSlider()
     {
         var profiles = new Profiles();
         profiles.AddAssignments();
@@ -38,35 +38,66 @@ public class CameraMapTests
         p.MapSpeed = 20;
         p.Rates.Record(30, new(20, Control.LeftStick, 0, 0, .25f, 500));
         p.Rates.Record(90, new(20, Control.LeftStick, 0, 0, .50f, 500));
-        // Recalibrating the reference must not turn the other zoom into the reference.
-        p.Rates.Record(30, new(20, Control.LeftStick, 0, 0, .25f, 500));
         p = Profiles.Decode(profiles.Encode()).Active;
         foreach (var zoom in new[] { 30, 45, 60, 75, 90 })
         {
             p.Dial.SetEstimate(p.Zoom, zoom);
-            Assert.Equal(500, p.Rate.PixelsPerSecond(2000), 5);
-            Assert.Equal(200, p.SnapDuration(.10f));
-            Assert.Equal(1000, p.SnapDuration(.50f));
-            Assert.Equal(p.Analog(new(50, 0), true).Length(), p.Analog(new(300, -400), true).Length(), 5);
+            double scale = Math.Pow(2, (zoom - 30) / 60d);
+            Assert.Equal(500 * scale, p.Rate.PixelsPerSecond(2000), 5);
+            Assert.Equal((int)Math.Round(200 / scale), p.SnapDuration(.10f));
+            Assert.Equal((int)Math.Round(1000 / scale), p.SnapDuration(.50f));
+            Assert.Equal(.2f, p.Analog(new(50, 0), true).Length(), 5);
+            Assert.Equal(.2f, p.Analog(new(300, -400), true).Length(), 5);
         }
-        Assert.Equal(.1f, p.Analog(new(100, 0), true).X, 5);
-        Assert.Equal(.2f, p.Analog(new(100, 0), true, calibrating: true).X, 5);
         p.MapSpeed = 40;
-        Assert.Equal(.2f, p.Analog(new(100, 0), true).X, 5);
-        Assert.Equal(500, p.SnapDuration(.50f));
+        Assert.Equal(.4f, p.Analog(new(100, 0), true).X, 5);
+        Assert.Equal(250, p.SnapDuration(.50f));
     }
 
     [Fact]
-    public void AtStickLimitsTimingUsesAchievableSpeed()
+    public void SlowMeasurementsLengthenThePanWithoutIncreasingDeflection()
     {
         var p = Profile.Assignments();
         p.MapSpeed = 80;
         p.Rates.Record(10, new(80, Control.LeftStick, 0, 0, .50f, 500));
         p.Rates.Record(70, new(80, Control.LeftStick, 0, 0, .20f, 500));
         p.Dial.SetEstimate(p.Zoom, 70);
-        Assert.True(p.Drive.Limited);
-        Assert.Equal(100, p.Drive.StickPercent);
-        Assert.Equal(1000, p.SnapDuration(.5f));
+        var pulse = new TapPan(new(.5f, 0), true).Plan(p);
+        Assert.Equal(.8f, pulse.Stick.Length(), 5);
+        Assert.Equal(1250, pulse.Duration);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TabletPanKeepsOnePhysicalRadiusAtEveryZoom(bool visual)
+    {
+        var p = Profile.Assignments();
+        p.MapSpeed = 20;
+        p.Rates.ZoomRatioPercent = 200;
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        int Duration() => new TapPan(new(.5f, 0), visual).Plan(p).Duration;
+        p.Dial.SetEstimate(p.Zoom, 1);
+        int initial = Duration();
+        for (int zoom = 1; zoom <= 100; zoom++)
+        {
+            p.Dial.SetEstimate(p.Zoom, zoom);
+            foreach (var target in new Vector2[] { new(.06f, 0), new(-.8f, 0), new(0, .45f), new(.38f, -.34f) })
+            foreach (float factor in new[] { .88f, 1f, 1.12f })
+            {
+                touches.Clear();
+                var pulse = new TapPan(target, visual).Plan(p, perspective: factor);
+                controller.Pulse(Control.LeftStick, pulse.Stick, pulse.Duration, _ => { });
+                Assert.Equal(4, touches.Count);
+                Assert.Equal(37.6f, Vector2.Distance(touches[0].Position, touches[1].Position), 3);
+                Assert.Equal(touches[0].Position, touches[2].Position);
+                Assert.Equal(touches[0].Position, touches[3].Position);
+            }
+        }
+        Assert.InRange(Math.Abs(2 * Duration() - initial), 0, 1);
     }
 
     [Fact]

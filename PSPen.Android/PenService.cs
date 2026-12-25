@@ -315,7 +315,7 @@ public partial class PenService : AccessibilityService
             {
                 float radius = map.Radii[active.Bindings[Gesture.Hover]] * map.Height;
                 Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.Dial.Percent}%, " +
-                    $"stick radius {radius:F2} px, planned offset {radius * active.Drive.StickPercent / 100:F2} px, " +
+                    $"stick radius {radius:F2} px, planned offset {radius * active.MapSpeed / 100:F2} px, " +
                     $"{active.Rate.Source} {active.Rate.PixelsPerSecond(game.Width()):F1} px/s");
             }
             var sensitivity = Tool(SpeedLabel(active), () => { });
@@ -494,12 +494,11 @@ public partial class PenService : AccessibilityService
         string request = dial.Requested != shown ? $" → {dial.Requested}%" : "";
         if (profile.UsingMap)
         {
-            var drive = profile.Drive;
-            var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
             if (TapExperiment && !BlockedCapture)
-                return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
-            return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
+                return $"Zoom ≈{shown}%{request}  ·  Stick {profile.MapSpeed}%";
+            var cell = profile.Rate;
+            return $"Zoom ≈{shown}%{request}  ·  {cell.Source} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"

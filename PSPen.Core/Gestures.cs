@@ -50,16 +50,14 @@ public sealed class Profile
     public bool OfflineMap { get; set; } = true;
     public CameraMap Rates { get; set; } = new();
     [JsonIgnore] public bool UsingMap => UseAssignments && OfflineMap;
-    [JsonIgnore] public CameraDrive Drive => Rates.Plan(Bindings[Gesture.Hover], Dial.Percent, MapSpeed,
+    [JsonIgnore] public CameraRate Rate => Rates.Lookup(Bindings[Gesture.Hover], Dial.Percent, MapSpeed,
         SnapMs > 0 ? SnapMs : 600);
-    [JsonIgnore] public CameraRate Rate => Drive.Rate;
-    [JsonIgnore] public CameraRate CalibrationRate => Rates.Lookup(Bindings[Gesture.Hover], Dial.Percent, MapSpeed, SnapMs);
     public bool AnalyzeMap { get; set; } = true;
     public CameraStats Camera { get; set; } = new();
     [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnapTravel? OldFit { get; set; }
     [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }
-    [JsonIgnore] public bool Tuned => SnapMs > 0 && (UsingMap ? CalibrationRate.Source == RateSource.Measured : TravelFit != null);
+    [JsonIgnore] public bool Tuned => SnapMs > 0 && (UsingMap ? Rate.Source == RateSource.Measured : TravelFit != null);
     public int SnapDuration(float distance) => UsingMap ? Rate.Duration(distance) : Zoom.Duration(this, distance);
     internal int ManualDuration(float distance) =>
         Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, SnapTravel.LimitMs);
@@ -90,11 +88,12 @@ public sealed class Profile
         }
     };
 
-    public Vector2 Analog(Vector2 dp, bool constantSpeed = false, bool calibrating = false)
+    public Vector2 Analog(Vector2 dp, bool constantSpeed = false)
     {
         float length = dp.Length();
         if (length <= DeadZone) return Vector2.Zero;
-        float gain = constantSpeed ? (UsingMap && !calibrating ? (float)Drive.StickPercent : MapSpeed) / 100f :
+        // Only the slider sets pan strength. Camera estimates affect timing.
+        float gain = constantSpeed ? MapSpeed / 100f :
             Math.Clamp((length - DeadZone) * Sensitivity / (100f * Math.Max(1, Travel - DeadZone)), 0, 1);
         return new Vector2(InvertX ? -dp.X : dp.X, InvertY ? -dp.Y : dp.Y) * (gain / length);
     }

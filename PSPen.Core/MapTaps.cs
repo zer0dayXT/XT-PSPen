@@ -154,22 +154,26 @@ public sealed class TapPan
     public TapPulse Plan(Profile profile, PanResponse? response = null, float perspective = 1)
     {
         if (InitialMs != 0 || Centered) throw new InvalidOperationException("No new movement needed.");
-        var drive = profile.Drive;
+        var cell = profile.Rate;
         var aim = profile.Rates.AimFor(profile)?.Aim;
         var command = aim?.Correct(target) ?? target;
-        double ms = drive.Rate.Milliseconds(command.Length());
+        double ms = cell.Milliseconds(command.Length());
         if (visual && aim == null)
         {
             // Initial px/s from the SM-X930 Sol system tests at 20%.
             // Opposite pans showed slightly different axis speeds. Use saved
             // rates when available, preserving their calibrated horizontal speed.
             var rate = new Vector2(target.X < 0 ? 1000 : 895, target.Y < 0 ? 760 : 715);
-            if (drive.Rate.Source == RateSource.Model)
+            if (cell.Source == RateSource.Model)
             {
                 feedback = response;
-                rate *= (float)(drive.StickPercent / 20 / 1480);
+                // Scale the Sol estimate by the model's relative zoom speed.
+                // The physical stick radius remains the slider percentage.
+                var reference = profile.Rates.Lookup(profile.Bindings[Gesture.Hover], 1, 20,
+                    profile.SnapMs > 0 ? profile.SnapMs : 600);
+                rate *= (float)(cell.UnitsPerSecond / reference.UnitsPerSecond / 1480);
             }
-            else rate *= (float)drive.Rate.UnitsPerSecond / rate.X;
+            else rate *= (float)cell.UnitsPerSecond / rate.X;
             // Diagonal speeds followed the square of each stick component.
             // Invert the response once, before the contact starts.
             var seconds = target / rate / (feedback?.For(profile, target) ?? Vector2.One);

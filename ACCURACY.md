@@ -36,3 +36,7 @@ After the run, PXPlay still had focus, both stick views were present and Android
 Treat this pair as inconclusive. Before a repeat, check whether a direct finger drag on the PXPlay stick moves the camera normally at the same location and zoom. Exclude taps where the baseline and corrected plans round or clamp to the same duration. Keep the 0.35 tag intact.
 
 Synthetic tests verify that the grid lengthens holds for slower regions and shortens them for faster regions, maintains stick strength and heading, and stays neutral on uniform or unreliable motion. These checks do not establish gameplay accuracy.
+
+### Fixed stick check · 0.37-p2
+
+Both comparison modes now keep the slider's stick radius across all zoom estimates. The SM-X930 test overlay received 37.60 px horizontally for 321 ms and 37.60 px diagonally for 640 ms at 20%. Android reported no remaining touch. The test overlay consumed both moves. Gameplay accuracy remains unverified. Keep these results separate from the 0.36-p2 trial.

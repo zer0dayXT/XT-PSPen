@@ -25,9 +25,11 @@ public class SnapTravelTests
         p.MapSpeed = 10;
         p.Rates.Record(10, new(10, Control.LeftStick, 0, 0, .1f, 500));
         p.Rates.Record(90, new(10, Control.LeftStick, 0, 0, .5f, 500));
+        p.Dial.SetEstimate(p.Zoom, 10);
+        Assert.Equal(800, p.SnapDuration(.16f));
         p.Dial.SetEstimate(p.Zoom, 90);
         Assert.Equal(120, SnapTravel.TestDurations[SnapTravel.SuggestedTest(p)]);
-        Assert.Equal(800, p.SnapDuration(.16f));
+        Assert.Equal(160, p.SnapDuration(.16f));
     }
 
     [Theory]

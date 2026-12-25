@@ -26,7 +26,7 @@ public sealed record SnapTravel(int Speed, Control Stick, float Near, int NearMs
     public static ReadOnlySpan<int> TestDurations => [120, 320, 800, 1600];
     public static int SuggestedTest(Profile profile)
     {
-        double ms = profile.UsingMap ? profile.CalibrationRate.Milliseconds(2 * MinTravel)
+        double ms = profile.UsingMap ? profile.Rate.Milliseconds(2 * MinTravel)
             : 2 * MinTravel * profile.SnapMs * 100 / Math.Max(1, profile.MapSpeed);
         int i = 0;
         while (i + 1 < TestDurations.Length && ms * ms > TestDurations[i] * TestDurations[i + 1]) i++;
