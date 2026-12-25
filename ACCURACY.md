@@ -4,7 +4,7 @@ Each numbered experiment starts from the annotated **改善** tag, PSPen 0.35 at
 
 | Experiment | Branch | Gameplay result |
 |---|---|---|
-| 02 · Perspective grid | `codex/pspen-02-perspective` | Awaiting the first comparison |
+| 02 · Perspective grid | `codex/pspen-02-perspective` | First run failed for playability. No demonstrated improvement. |
 | 01 · Track the tapped object | Pending | Untested |
 | 03 · Learn 36 directions | Pending | Untested |
 | 04 · Predict release time | Pending | Untested |
@@ -23,6 +23,16 @@ Each numbered experiment starts from the annotated **改善** tag, PSPen 0.35 at
 
 | Build and view | Pairs | Mean error px, 改善 / P2 | Relative error, 改善 / P2 | Hits, 改善 / P2 | Lost, 改善 / P2 | User assessment |
 |---|---:|---|---|---|---|---|
-| 0.36-p2 | — | — | — | — | — | Pending |
+| 0.36-p2 (`24674ff`), system view, estimated zoom 22%, stick 20% | 1 recorded, 0 informative | 642.5 / 691.4 | 99.5% / 93.3% | 0 / 0 | 0 / 0 | User confirmed the camera barely moved. Unplayable. |
+
+### First tablet test · 2026-12-25, 22:06–22:08 CET
+
+The tablet sent 10 pan commands. Six settled, all outside the reticle. Four were interrupted before a settled measurement (two per arm). The first three were uncorrected warmups and also missed. The app recorded no lost trials, although four subsequent tap attempts logged tracking loss before starting a new pan. All recorded pans used the same estimated zoom. This run cannot establish accuracy across zoom levels.
+
+The only matched pair targeted the upper right. The P2 tap requested 741 px and the tracker measured about 56 px of travel. The baseline tap requested 645 px and measured about 4 px. The app counted a relative-error win for P2 because its target was farther away. Both initial holds reached the 6,500 ms limit. The P2 factor of 1.091 could not lengthen the already capped plan. Frame feedback ended the holds after 3,428 ms and 2,266 ms respectively. The user independently confirmed very little movement.
+
+After the run, PXPlay still had focus, both stick views were present and Android reported no active touch. This check cannot establish what the game received during a pan.
+
+Treat this pair as inconclusive. Before a repeat, check whether a direct finger drag on the PXPlay stick moves the camera normally at the same location and zoom. Exclude taps where the baseline and corrected plans round or clamp to the same duration. Keep the 0.35 tag intact.
 
 Synthetic tests verify that the grid lengthens holds for slower regions and shortens them for faster regions, maintains stick strength and heading, and stays neutral on uniform or unreliable motion. These checks do not establish gameplay accuracy.
