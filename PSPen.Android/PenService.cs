@@ -356,6 +356,19 @@ public partial class PenService : AccessibilityService
                 tapButton = Tool("Auto · menus", SwitchTapMode);
                 row.AddView(tapButton);
                 UpdateTapMode();
+#if PSPEN_PAN_TEST
+                // Device tests enter at the recognized tap callback, bypassing
+                // the physical pen. Each test starts with no pending Cross.
+                foreach (int side in new[] { 1, -1 })
+                    row.AddView(Tool(side > 0 ? "Test ↗" : "Test ↙", () =>
+                    {
+                        if (!tapActive || manualMap || pan != null || !RemoteFocused()) return;
+                        var size = new Vector2(game.Width(), game.Height()) / Density;
+                        var tip = size / 2 + new Vector2(260, -220) * side / Density;
+                        taps.Cancel();
+                        OnMapTap(tip, size, SystemClock.UptimeMillis());
+                    }));
+#endif
             }
             if (reader?.UsesButtonInAir == true || scanStatus != "")
             {

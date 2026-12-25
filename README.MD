@@ -2,7 +2,7 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move · 0.30
+## Tap to move · 0.31
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
 2. Tap a point on the map once with the S Pen. PSPen pans in short steps and checks progress after each step. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.

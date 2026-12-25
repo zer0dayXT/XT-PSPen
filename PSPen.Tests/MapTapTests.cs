@@ -96,6 +96,31 @@ public class MapTapTests
     }
 
     [Fact]
+    public void FineCorrectionFinishesTheDominantAxisWithoutPressingCrossEarly()
+    {
+        profile.MapSpeed = 20;
+        var nav = new TapPan(new(.15f, .04f), true);
+        taps.Tap(profile, location, 0);
+        Assert.Equal(TapAction.Queued, taps.Tap(profile, location, 250));
+        nav.Next(profile);
+        nav.Observe(new(new(-24, -6), 1, 21), 480);
+        Assert.True(nav.Refine());
+        var horizontal = nav.Next(profile);
+        Assert.Equal(0, horizontal.Stick.Y);
+        Assert.True(horizontal.Stick.X > 0);
+        nav.Observe(new(new(-12, 0), 1, 24), 480);
+        Assert.True(nav.Refine());
+        Assert.False(nav.Centered);
+        var vertical = nav.Next(profile);
+        Assert.Equal(0, vertical.Stick.X);
+        Assert.True(vertical.Stick.Y > 0);
+        nav.Observe(new(new(0, -3), 1, 20), 480);
+        Assert.True(nav.Centered);
+        Assert.True(taps.Arrive());
+        Assert.False(taps.Arrive());
+    }
+
+    [Fact]
     public void NoMovementAndReversedMotionStopInsteadOfLooping()
     {
         var nav = new TapPan(new(.5f, 0), true);

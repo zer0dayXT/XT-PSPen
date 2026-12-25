@@ -67,7 +67,10 @@ public sealed class PanReference(byte[] origin, Vector2 target = default)
 public sealed class TapPan(Vector2 target, bool visual)
 {
     public Vector2 Remaining { get; private set; } = target;
-    public bool Centered => Remaining.Length() <= .0045f;
+    // At 20% deflection one video frame of camera travel is about 12 px
+    // on the tablet. Allow a small landing tolerance to avoid reversing
+    // the stick repeatedly when the target is already under the center dot.
+    public bool Centered => Remaining.Length() <= .006f;
     public int Steps { get; private set; }
     Vector2 previous;
     float ratio = 1, angle;
@@ -78,22 +81,31 @@ public sealed class TapPan(Vector2 target, bool visual)
     {
         previous = Remaining;
         var goal = Vector2.Transform(Remaining, Matrix3x2.CreateRotation(angle));
+        bool fine = visual && Steps > 0 && Remaining.Length() < .075f;
+        // A nearly horizontal/vertical correction often loses its small
+        // component to the per-axis dead zone. Finish the long axis first.
+        if (fine && Math.Abs(Remaining.X) > 1.6f * Math.Abs(Remaining.Y))
+            goal = new(Remaining.X, 0);
+        else if (fine && Math.Abs(Remaining.Y) > 1.6f * Math.Abs(Remaining.X))
+            goal = new(0, Remaining.Y);
         var command = profile.Rates.AimFor(profile)?.Aim?.Correct(goal) ?? goal;
         var drive = profile.Drive;
         // The uncalibrated model substantially underestimated PXPlay's
         // travel in the Sol system. Start conservatively until the first
         // measured displacement replaces this estimate.
         if (visual && Steps == 0 && drive.Rate.Source == RateSource.Model) ratio = .55f;
+        if (fine && misses == 0 && drive.Rate.Source == RateSource.Model)
+            ratio = Math.Min(.55f, ratio);
         double ms = drive.Rate.Milliseconds(command.Length()) * ratio;
         if (visual)
         {
             // Stay inside the image matcher's search area with room for
             // unexpected camera speed. Slow down near the target.
-            ms *= Math.Min(.88, (Steps == 0 ? .10 : .14) / Remaining.Length());
+            ms *= Math.Min(fine ? .76 : .88, (Steps == 0 ? .10 : .14) / Remaining.Length());
         }
         int duration = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs,
             visual ? 850 : SnapTravel.ConfirmedLimitMs);
-        predicted = Remaining.Length() * duration /
+        predicted = goal.Length() * duration /
             (float)(drive.Rate.Milliseconds(command.Length()) * ratio);
         Steps++;
         return new(profile.Analog(Vector2.Normalize(command) * 100, true), duration);
