@@ -486,6 +486,8 @@ public partial class PenService : AccessibilityService
             var cell = drive.Rate;
             string goal = profile.Dial.Requested == profile.Dial.Percent ? "" : $" → {profile.Dial.Requested}%";
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
+            if (TapExperiment && !BlockedCapture)
+                return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  Stick {drive.StickPercent:F0}%";
             return $"Zoom ≈{profile.Dial.Percent}%{goal}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit

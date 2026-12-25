@@ -42,6 +42,13 @@ internal sealed class TouchOutput(Action<string> failure)
         }
     }
 
+    // Wake the neutral-return timer without injecting a move, lifting the
+    // contact, or restarting the clock. Other commands keep their own delays.
+    public void RecheckTiming()
+    {
+        lock (queue) Monitor.PulseAll(queue);
+    }
+
     void Drain()
     {
         while (true)
@@ -57,9 +64,13 @@ internal sealed class TouchOutput(Action<string> failure)
                 if (next.Delay > 0)
                 {
                     long start = next.Phase == Phase.Move ? lastSentAt : SystemClock.UptimeMillis();
-                    long remaining;
-                    while (version == generation && (remaining = start + next.Delay - SystemClock.UptimeMillis()) > 0)
+                    while (version == generation)
+                    {
+                        if (next.UpdatedDelay != null) next.Delay = next.UpdatedDelay();
+                        long remaining = start + next.Delay - SystemClock.UptimeMillis();
+                        if (remaining <= 0) break;
                         Monitor.Wait(queue, (int)remaining);
+                    }
                 }
                 if (version != generation) continue;
                 // During the initial neutral dwell a hover may change direction

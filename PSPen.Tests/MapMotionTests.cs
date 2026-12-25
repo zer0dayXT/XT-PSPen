@@ -47,12 +47,10 @@ public class MapMotionTests
         var before = Stars(71);
         var midway = Stars(71, 1, -30, 20);
         var end = Stars(71, 1, -48, 32);
-        var first = pan.Next(profile);
-        pan.Observe(MapMotion.Compare(before, midway, Width, Height)!.Value, Width);
+        pan.Plan(profile);
+        pan.UpdateHold(MapMotion.Compare(before, midway, Width, Height)!.Value, Width, 300);
         Assert.False(pan.Centered);
-        Assert.True(pan.Refine());
-        var correction = pan.Next(profile);
-        Assert.True(correction.Duration < first.Duration);
+        Assert.False(pan.WithinReticle);
         pan.Observe(MapMotion.Compare(midway, end, Width, Height)!.Value, Width);
         Assert.True(pan.Centered);
     }

@@ -178,15 +178,16 @@ public partial class PenService
             byte[]? before = owner.previousFrame;
             bool experiment = owner.TapExperiment;
             int width = experiment ? TapWidth : ScanWidth;
-            var measured = experiment && !owner.stickBusy && at >= owner.releasedAt + 120
-                ? owner.reference : null;
+            var measured = experiment && at > owner.deflectedAt + 100 ? owner.reference : null;
+            var expected = measured != null && owner.pan is { } current
+                ? current.ExpectedShift(owner.VideoMs(at)) : Vector2.Zero;
             try
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
                     var gray = ReadFrame(buffer, space, width, out bool visible);
                     int height = gray.Length / width;
-                    var motion = experiment ? measured?.Measure(gray, width)
+                    var motion = experiment ? measured?.Measure(gray, width, expected)
                         : before == null ? null : MapMotion.Compare(before, gray, width, height);
                     return (gray, motion, visible);
                 });

@@ -79,59 +79,96 @@ public class MapTapTests
         Assert.Single(points);
     }
 
-    [Fact]
-    public void ImageMotionClosesTheLoopWithIncorrectSpeedAndDrift()
-    {
-        profile.MapSpeed = 15;
-        var nav = new TapPan(new Vector2(.42f, -.26f), true);
-        for (int i = 0; i < 18 && !nav.Centered; i++)
-        {
-            var pulse = nav.Next(profile);
-            Assert.Equal(.15f, pulse.Stick.Length(), 5);
-            var drift = Vector2.Transform(pulse.Stick, Matrix3x2.CreateRotation(.12f));
-            nav.Observe(new(-drift * (pulse.Duration * .30f), 1, 21), 480);
-            Assert.True(nav.Refine());
-        }
-        Assert.True(nav.Centered);
-    }
-
-    [Fact]
-    public void FineCorrectionFinishesTheDominantAxisWithoutPressingCrossEarly()
+    [Theory]
+    [InlineData(260, -220)]
+    [InlineData(-260, 220)]
+    [InlineData(-496, 175)]
+    [InlineData(0, -510)]
+    [InlineData(1000, 0)]
+    public void OneContinuousDeflectionFollowsTheCenterToTapLine(float x, float y)
     {
         profile.MapSpeed = 20;
-        var nav = new TapPan(new(.15f, .04f), true);
-        taps.Tap(profile, location, 0);
-        Assert.Equal(TapAction.Queued, taps.Tap(profile, location, 250));
-        nav.Next(profile);
-        nav.Observe(new(new(-24, -6), 1, 21), 480);
-        Assert.True(nav.Refine());
-        var horizontal = nav.Next(profile);
-        Assert.Equal(0, horizontal.Stick.Y);
-        Assert.True(horizontal.Stick.X > 0);
-        nav.Observe(new(new(-12, 0), 1, 24), 480);
-        Assert.True(nav.Refine());
-        Assert.False(nav.Centered);
-        var vertical = nav.Next(profile);
-        Assert.Equal(0, vertical.Stick.X);
-        Assert.True(vertical.Stick.Y > 0);
-        nav.Observe(new(new(0, -3), 1, 20), 480);
-        Assert.True(nav.Centered);
-        Assert.True(taps.Arrive());
-        Assert.False(taps.Arrive());
+        var target = new Vector2(x, y);
+        var nav = new TapPan(target / 1480, true);
+        var pulse = nav.Plan(profile);
+        Assert.Equal(.2f, pulse.Stick.Length(), 5);
+        var unit = Vector2.Normalize(pulse.Stick);
+        var velocity = unit * Vector2.Abs(unit) * new Vector2(x < 0 ? 1000 : 895, y < 0 ? 760 : 715);
+        Assert.InRange(Vector2.Distance(target, velocity * (pulse.Duration / 1000f)), 0, .5f);
+        Assert.Throws<InvalidOperationException>(() => nav.Plan(profile));
     }
 
     [Fact]
-    public void NoMovementAndReversedMotionStopInsteadOfLooping()
+    public void FasterFrameMotionShortensOneContactAndDoesNotRedirectIt()
+    {
+        profile.MapSpeed = 20;
+        var nav = new TapPan(new(.6f, .3f), true);
+        var pulse = nav.Plan(profile);
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        List<Touch> touches = [];
+        new Controller(map, touches.Add).Pulse(Control.LeftStick, pulse.Stick, pulse.Duration,
+            _ => { }, () => nav.HoldMs);
+        Assert.True(nav.UpdateHold(new(new(-72, -36), 1, 21), 480, 600));
+        Assert.Equal(1200, touches[2].UpdatedDelay!());
+        Assert.True(nav.HoldMs < pulse.Duration);
+        Assert.Equal([Phase.Down, Phase.Move, Phase.Move, Phase.Up], touches.Select(t => t.Phase));
+        Assert.Equal(map.Deflect(Control.LeftStick, pulse.Stick), touches[1].Position);
+        Assert.Equal(touches[0].Position, touches[2].Position);
+        Assert.Equal(touches[0].Position, touches[3].Position);
+        nav.Observe(new(new(-72, -36), 1, 21), 480);
+        Assert.True(nav.Centered);
+    }
+
+    [Fact]
+    public void SettledTravelRefinesOnlyFutureTapsAtTheSameSpeedAndZoom()
+    {
+        profile.MapSpeed = 20;
+        var feedback = new PanResponse();
+        var target = new Vector2(.2f, -.15f);
+        var first = new TapPan(target, true);
+        var pulse = first.Plan(profile, feedback);
+        first.Observe(new(new(-55, 36), 1, 25), 480);
+        first.LearnLanding(pulse.Duration);
+        var next = new TapPan(target, true).Plan(profile, feedback);
+        Assert.True(next.Duration < pulse.Duration);
+        Assert.True(next.Stick.X < pulse.Stick.X);
+        Assert.Equal(pulse.Stick.Length(), next.Stick.Length(), 5);
+        Assert.Equal(pulse.Duration, first.HoldMs);
+        Assert.NotEqual(Vector2.One, feedback.For(profile, target));
+        Assert.Equal(Vector2.One, feedback.For(profile, -target));
+        profile.MapSpeed++;
+        Assert.Equal(Vector2.One, feedback.For(profile, target));
+        feedback.Learn(target, target * 1.2f);
+        profile.Dial.SetEstimate(profile.Zoom, 75);
+        Assert.Equal(Vector2.One, feedback.For(profile, target));
+        feedback.Learn(target, -target);
+        Assert.Equal(Vector2.One, feedback.For(profile, target));
+    }
+
+    [Fact]
+    public void FixedStickStrengthAndInversionSurviveShortAndLongTargets()
+    {
+        profile.MapSpeed = 15;
+        var first = new TapPan(new(.2f, -.15f), true).Plan(profile);
+        profile.InvertX = profile.InvertY = true;
+        var second = new TapPan(new(.6f, -.45f), true).Plan(profile);
+        Assert.InRange(Vector2.Distance(-first.Stick, second.Stick), 0, .00001f);
+        Assert.Equal(.15f, second.Stick.Length(), 5);
+        Assert.InRange(Math.Abs(first.Duration * 3 - second.Duration), 0, 2);
+    }
+
+    [Fact]
+    public void NoMovementAndReversedMotionNeverTriggerAnotherPush()
     {
         var nav = new TapPan(new(.5f, 0), true);
-        nav.Next(profile);
-        Assert.True(nav.Refine());
-        nav.Next(profile);
-        Assert.False(nav.Refine());
-        nav = new(new(.5f, 0), true);
-        nav.Next(profile);
-        nav.Observe(new(new(4, 0), 1, 20), 480);
-        Assert.False(nav.Refine());
+        var pulse = nav.Plan(profile);
+        Assert.False(nav.UpdateHold(new(Vector2.Zero, 1, 21), 480, 200));
+        Assert.Equal(pulse.Duration, nav.HoldMs);
+        Assert.True(nav.UpdateHold(new(new(14, 0), 1, 20), 480, 300));
+        Assert.Equal(SnapTravel.MinimumMs, nav.HoldMs);
+        Assert.False(nav.WithinReticle);
+        Assert.Throws<InvalidOperationException>(() => nav.Plan(profile));
     }
 
     [Fact]

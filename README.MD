@@ -2,16 +2,18 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move · 0.31
+## Tap to move · 0.32
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
-2. Tap a point on the map once with the S Pen. PSPen pans in short steps and checks progress after each step. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.
+2. Tap a point on the map once with the S Pen. PSPen holds the stick at one angle and strength until release. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.
 3. Set **Edit mappings → Map taps → Second tap for Cross** to 0.1–5 seconds and **Distance from first tap** to 4–80 dp. The defaults are 2 seconds and 24 dp. Pause and resume mapping after editing.
 4. **Auto · menus** means the centered reticle has not been detected. Ordinary menu gestures and hover panning are available. If the reticle is visible and detection misses it, press **Auto · menus** for **Map lock** to keep using screenshots. Tap the active mode for **Map off** before navigating menus. Pause and resume to reset the override.
 
 **Check frames** on the paused toolbar compares two PXPlay screenshots without moving the map. A contrast value alone cannot verify tracking. Check for matching patches and a visible cursor. If Android refuses capture, **Map off** can explicitly enable **Map ≈** for timing-only control.
 
-PSPen checks a detailed center crop for the reticle and compares grayscale frames in RAM. Each pan starts with a speed estimate and a short stick command. The tracker looks for matching patches away from the reticle, outliner and gamepad. It compares two post-release readings to the same starting frame before calculating the next command. Loss of tracking, interruption or a movement limit cancels any queued Cross. Streaming delay, sparse maps, moving objects, camera limits and zoom changes during a pan can affect the result. The estimate measures map translation and cannot verify which object the game selected.
+PSPen checks a detailed center crop for the reticle and compares grayscale frames in RAM. The vector from the reticle to the pen determines the desired camera direction. A saved aim calibration takes priority. Otherwise the visual tracker uses the measured horizontal, vertical and diagonal response in the Sol system to choose a single stick angle and hold time. The speed slider sets the deflection. Frame comparisons during a pan may adjust the release time without steering or starting another contact.
+
+After release, two consistent frames confirm the landing. If the estimate is outside the reticle or tracking is lost, PSPen drops any queued Cross and leaves the camera still. Tap the target again to reposition. Reliable landings refine future taps at the current speed and estimated zoom. Pausing discards those adjustments. Streaming delay, sparse maps, moving objects, camera limits and zoom changes can affect accuracy. The estimate measures map translation and cannot verify which object the game selected.
 
 The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. PXPlay has separate controller and profile preferences. Gesture settings are imported once. Controller positions and camera measurements are specific to PXPlay.
 

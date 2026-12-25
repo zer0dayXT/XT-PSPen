@@ -10,13 +10,16 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
     // Track high-contrast patches in the central map, avoiding the HUD.
     // Ambiguous matches (including uniform black frames) have no vote.
     public static MapMotion? Compare(byte[] before, byte[] after, int width, int height, bool mapPan = false,
-        Vector2 target = default)
+        Vector2 target = default, Vector2 expected = default)
     {
         if (width < 128 || height < 80 || before.Length != width * height || after.Length != before.Length)
             return null;
         int radius = mapPan ? 4 : 3;
         int rows = mapPan ? 16 : 10, cols = mapPan ? 24 : 12;
         int rangeX = mapPan ? 68 : 56, rangeY = mapPan ? 62 : 48;
+        // A continuous pan can travel farther than one search radius.
+        // Center the same bounded search on the predicted frame displacement.
+        int dx = (int)Math.Round(expected.X), dy = (int)Math.Round(expected.Y);
         var matches = new List<Match>();
         var center = new Vector2(width, height) / 2;
         for (int row = 2; row < rows - 2; row++)
@@ -36,8 +39,8 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
             }
             if (contrast < (mapPan ? 65 : 40)) continue;
             int best = mapPan ? 2100 : 700, second = best, bx = 0, by = 0;
-            for (int j = Math.Max(radius, y - rangeY); j <= Math.Min(height - radius - 1, y + rangeY); j++)
-            for (int i = Math.Max(radius, x - rangeX); i <= Math.Min(width - radius - 1, x + rangeX); i++)
+            for (int j = Math.Max(radius, y + dy - rangeY); j <= Math.Min(height - radius - 1, y + dy + rangeY); j++)
+            for (int i = Math.Max(radius, x + dx - rangeX); i <= Math.Min(width - radius - 1, x + dx + rangeX); i++)
             {
                 int a = x + y * width, b = i + j * width;
                 if (Math.Abs(before[a] - after[b]) > 50) continue;

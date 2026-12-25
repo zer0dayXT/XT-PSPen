@@ -44,95 +44,140 @@ public sealed class MapTaps
 
 public readonly record struct TapPulse(Vector2 Stick, int Duration);
 
-// Each measurement is relative to the same pre-pulse frame. A blurred or
-// missing frame cannot add a spurious displacement or double-count travel.
+// One reference for each leg of the visual measurement. The stick stays
+// down while frames advance. After release both samples use the same origin.
 public sealed class PanReference(byte[] origin, Vector2 target = default)
 {
     MapMotion? last;
 
-    public MapMotion? Measure(byte[] frame, int width) =>
-        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true, target: target * (width / 2f));
+    public MapMotion? Measure(byte[] frame, int width, Vector2 expected = default) =>
+        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true,
+            target: target * (width / 2f), expected: expected * (width / 2f));
 
     public bool Settled(MapMotion? sample, long sinceReleaseMs)
     {
         var prior = last;
         last = sample;
-        return sinceReleaseMs >= 350 && prior is { } a && sample is { } b &&
+        return sinceReleaseMs >= 300 && prior is { } a && sample is { } b &&
             Vector2.Distance(a.Shift, b.Shift) <= Math.Max(1f, b.Shift.Length() * .06f);
     }
 }
 
-// All offsets use half the screen width as one unit, including vertical
-// distances. MapMotion describes the stars' motion, opposite to camera travel.
-public sealed class TapPan(Vector2 target, bool visual)
+// Only keep numeric feedback while the same map session and settings are
+// active. A different zoom, speed or stick must not inherit the last fit.
+public sealed class PanResponse
 {
-    public Vector2 Remaining { get; private set; } = target;
-    // At 20% deflection one video frame of camera travel is about 12 px
-    // on the tablet. Allow a small landing tolerance to avoid reversing
-    // the stick repeatedly when the target is already under the center dot.
-    public bool Centered => Remaining.Length() <= .006f;
-    public int Steps { get; private set; }
-    Vector2 previous;
-    float ratio = 1, angle;
-    float predicted;
-    int misses;
+    (Control Stick, int Speed, int Zoom) key;
+    Vector2 positive = Vector2.One, negative = Vector2.One;
 
-    public TapPulse Next(Profile profile)
+    public Vector2 For(Profile profile, Vector2 target)
     {
-        previous = Remaining;
-        var goal = Vector2.Transform(Remaining, Matrix3x2.CreateRotation(angle));
-        bool fine = visual && Steps > 0 && Remaining.Length() < .075f;
-        // A nearly horizontal/vertical correction often loses its small
-        // component to the per-axis dead zone. Finish the long axis first.
-        if (fine && Math.Abs(Remaining.X) > 1.6f * Math.Abs(Remaining.Y))
-            goal = new(Remaining.X, 0);
-        else if (fine && Math.Abs(Remaining.Y) > 1.6f * Math.Abs(Remaining.X))
-            goal = new(0, Remaining.Y);
-        var command = profile.Rates.AimFor(profile)?.Aim?.Correct(goal) ?? goal;
-        var drive = profile.Drive;
-        // The uncalibrated model substantially underestimated PXPlay's
-        // travel in the Sol system. Start conservatively until the first
-        // measured displacement replaces this estimate.
-        if (visual && Steps == 0 && drive.Rate.Source == RateSource.Model) ratio = .55f;
-        if (fine && misses == 0 && drive.Rate.Source == RateSource.Model)
-            ratio = Math.Min(.55f, ratio);
-        double ms = drive.Rate.Milliseconds(command.Length()) * ratio;
-        if (visual)
+        var next = (profile.Bindings[Gesture.Hover], profile.MapSpeed, profile.Dial.Percent);
+        if (key != next) { key = next; positive = negative = Vector2.One; }
+        return new(target.X < 0 ? negative.X : positive.X, target.Y < 0 ? negative.Y : positive.Y);
+    }
+
+    public void Learn(Vector2 expected, Vector2 observed)
+    {
+        static float Adjust(float prior, float planned, float actual)
         {
-            // Stay inside the image matcher's search area with room for
-            // unexpected camera speed. Slow down near the target.
-            ms *= Math.Min(fine ? .76 : .88, (Steps == 0 ? .10 : .14) / Remaining.Length());
+            if (Math.Abs(planned) < .055f) return prior;
+            float ratio = actual / planned;
+            if (!float.IsFinite(ratio) || ratio is < .65f or > 1.45f) return prior;
+            return Math.Clamp(prior * (1 + .55f * (ratio - 1)), .6f, 1.6f);
         }
-        int duration = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs,
-            visual ? 850 : SnapTravel.ConfirmedLimitMs);
-        predicted = goal.Length() * duration /
-            (float)(drive.Rate.Milliseconds(command.Length()) * ratio);
-        Steps++;
-        return new(profile.Analog(Vector2.Normalize(command) * 100, true), duration);
+        if (expected.X < 0) negative.X = Adjust(negative.X, expected.X, observed.X);
+        else positive.X = Adjust(positive.X, expected.X, observed.X);
+        if (expected.Y < 0) negative.Y = Adjust(negative.Y, expected.Y, observed.Y);
+        else positive.Y = Adjust(positive.Y, expected.Y, observed.Y);
+    }
+}
+
+// One heading and one deflection for the entire tap. Distances on both
+// axes are in half-screen widths. The scene moves opposite to the stick.
+public sealed class TapPan
+{
+    readonly Vector2 target;
+    readonly bool visual;
+
+    public TapPan(Vector2 target, bool visual)
+    {
+        this.target = Remaining = target;
+        this.visual = visual;
+    }
+
+    public Vector2 Remaining { get; private set; }
+    public Vector2 Travel => target - Remaining;
+    public bool Centered => Remaining.Length() <= .006f;
+    public bool WithinReticle => Remaining.Length() <= .015f;
+    public int InitialMs { get; private set; }
+    public int HoldMs { get; private set; }
+    int observedMs;
+    PanResponse? feedback;
+
+    public TapPulse Plan(Profile profile, PanResponse? response = null)
+    {
+        if (InitialMs != 0 || Centered) throw new InvalidOperationException("No new movement needed.");
+        var drive = profile.Drive;
+        var aim = profile.Rates.AimFor(profile)?.Aim;
+        var command = aim?.Correct(target) ?? target;
+        double ms = drive.Rate.Milliseconds(command.Length());
+        if (visual && aim == null)
+        {
+            // Initial px/s from the SM-X930 Sol system tests at 20%.
+            // Opposite pans showed slightly different axis speeds. Use saved
+            // rates when available, preserving their calibrated horizontal speed.
+            var rate = new Vector2(target.X < 0 ? 1000 : 895, target.Y < 0 ? 760 : 715);
+            if (drive.Rate.Source == RateSource.Model)
+            {
+                feedback = response;
+                rate *= (float)(drive.StickPercent / 20 / 1480);
+            }
+            else rate *= (float)drive.Rate.UnitsPerSecond / rate.X;
+            // Diagonal speeds followed the square of each stick component.
+            // Invert the response once, before the contact starts.
+            var seconds = target / rate / (feedback?.For(profile, target) ?? Vector2.One);
+            command = new(MathF.CopySign(MathF.Sqrt(Math.Abs(seconds.X)), seconds.X),
+                MathF.CopySign(MathF.Sqrt(Math.Abs(seconds.Y)), seconds.Y));
+            ms = 1000d * (Math.Abs(seconds.X) + Math.Abs(seconds.Y));
+        }
+        InitialMs = HoldMs = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
+        return new(profile.Analog(Vector2.Normalize(command) * 100, true), HoldMs);
+    }
+
+    // Use predicted translation only to position the patch search window.
+    // Measured frame motion is the sole source of progress.
+    public Vector2 ExpectedShift(int videoMs) =>
+        -target * (Math.Max(0, videoMs - observedMs) / (float)Math.Max(InitialMs / 2, HoldMs));
+
+    public void LearnLanding(int heldMs)
+    {
+        if (heldMs >= 160 && InitialMs > 0 && InitialMs < SnapTravel.ConfirmedLimitMs)
+            feedback?.Learn(target * ((float)heldMs / InitialMs), Travel);
     }
 
     public void Observe(MapMotion motion, int width) =>
         Remaining = motion.Scale * Remaining + motion.Shift * (2f / width);
 
-    // Update the next pulse only from a settled, tracked displacement.
-    // No learning leaks from one target to the next.
-    public bool Refine()
+    public bool UpdateHold(MapMotion motion, int width, int videoMs)
     {
-        if (Centered) return true;
-        var actual = previous - Remaining;
-        if (Steps >= 18 || !float.IsFinite(Remaining.Length())) return false;
-        if (actual.Length() < .003f)
+        Observe(motion, width);
+        observedMs = videoMs;
+        float progress = Vector2.Dot(target - Remaining, target) / target.LengthSquared();
+        if (progress >= 1 || progress < -.08f)
         {
-            // A short command can be swallowed by stick startup latency.
-            ratio = Math.Min(5, ratio * 1.5f);
-            return ++misses < 2;
+            HoldMs = SnapTravel.MinimumMs;
+            return true;
         }
-        misses = 0;
-        float dot = Vector2.Dot(previous, actual);
-        if (dot <= 0 || Remaining.Length() >= previous.Length() * 1.15f) return false;
-        float error = MathF.Atan2(previous.X * actual.Y - previous.Y * actual.X, dot);
-        angle = Math.Clamp(angle - error * .7f, -.45f, .45f);
-        ratio = Math.Clamp(ratio * Math.Clamp(predicted / actual.Length(), .5f, 2), .2f, 5);
+        // Short pans may have only one sample, heavily influenced by stream
+        // latency. Leave those on the original timer.
+        if (InitialMs < 750 || videoMs < 260 || progress < .1f || motion.Matches < 7) return false;
+        // A late frame or a changing scene must never create an unlimited hold.
+        int estimate = (int)Math.Round(videoMs / progress);
+        int next = Math.Clamp(estimate, Math.Max(SnapTravel.MinimumMs, InitialMs / 2),
+            Math.Min(SnapTravel.ConfirmedLimitMs, InitialMs * 3 / 2));
+        if (Math.Abs(HoldMs - next) < 15) return false;
+        HoldMs = next;
         return true;
     }
 }

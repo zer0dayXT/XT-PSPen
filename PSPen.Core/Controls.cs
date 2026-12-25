@@ -70,7 +70,7 @@ public sealed class Calibration
 
 public enum Phase { Down, Move, Up, Cancel }
 public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null,
-    Action<int>? Elapsed = null);
+    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
@@ -118,7 +118,8 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     // movement was extrapolated to 150% on the SM-X930. This neutral dwell
     // is separate from the requested time at full deflection.
     public const int SettleMs = 40;
-    public void Pulse(Control key, Vector2 direction, int duration, Action<int> completed)
+    public void Pulse(Control key, Vector2 direction, int duration, Action<int> completed,
+        Func<int>? updatedDuration = null)
     {
         if (!Calibration.IsStick(key) || !map.Ready(key) || duration <= 0)
             throw new ArgumentException("A timed pan requires a calibrated stick and positive duration.");
@@ -127,7 +128,7 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Emit(Phase.Down, center);
         Emit(Phase.Move, map.Deflect(key, direction), SettleMs);
         int elapsed = duration;
-        send(new(Phase.Move, center, duration, Elapsed: ms => elapsed = ms));
+        send(new(Phase.Move, center, duration, Elapsed: ms => elapsed = ms, UpdatedDelay: updatedDuration));
         send(new(Phase.Up, center, Completed: () => completed(elapsed)));
     }
 

@@ -8,12 +8,17 @@ public partial class PenService
 {
     const int TapWidth = 480;
     readonly MapTaps taps = new();
+    PanResponse response = new();
+    int heldMs;
     TapPan? pan;
     Button? tapButton;
     bool tapActive, manualMap, menusOnly, tracking, stickBusy;
     PanReference? reference;
     int cursorFrames, missedFrames;
-    long releasedAt;
+    long deflectedAt, releasedAt;
+    // The streamed view lags the stick command. Use the approximate frame age
+    // for timing, never to declare arrival.
+    int VideoMs(long at) => (int)Math.Max(0, Math.Min(at - 90, releasedAt) - deflectedAt);
     bool TapExperiment => profile.UsingMap && profile.TapToMove &&
         Calibration.IsStick(profile.Bindings[Gesture.Hover]) && map.Ready(profile.Bindings[Gesture.Hover]);
     bool BlockedCapture => scanStatus is "Protected" or "No frames";
@@ -21,6 +26,7 @@ public partial class PenService
     void StopMapTaps()
     {
         CancelMapMove();
+        response = new();
         reader?.SetMapTap(null);
         tapActive = manualMap = menusOnly = tracking = false;
         cursorFrames = missedFrames = 0;
@@ -84,7 +90,7 @@ public partial class PenService
         if (tracking && (previousFrame == null || panStarted - frameAt > 800))
         { LostMap(); return; }
         ui.PostDelayed(() => { if (pan == current) LostMap(); }, 20000);
-        MoveMap(current);
+        StartPan(current);
     }
 
     void SelectMapTarget()
@@ -95,26 +101,29 @@ public partial class PenService
         controller!.Press(Control.Cross);
     }
 
-    void MoveMap(TapPan current)
+    void StartPan(TapPan current)
     {
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
         reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
-        var pulse = current.Next(profile);
+        var pulse = current.Plan(profile, response);
+        deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
+        releasedAt = long.MaxValue;
         stickBusy = true;
-        Android.Util.Log.Info("PSPen", $"Map move {current.Steps}, {pulse.Duration} ms at {pulse.Stick.Length():P1}, remaining {current.Remaining * game.Width() / 2} px");
-        controller!.Pulse(profile.Bindings[Gesture.Hover], pulse.Stick, pulse.Duration, _ =>
+        Android.Util.Log.Info("PSPen", $"Straight pan {pulse.Duration} ms at {pulse.Stick.Length():P1}, target {current.Remaining * game.Width() / 2} px");
+        controller!.Pulse(profile.Bindings[Gesture.Hover], pulse.Stick, pulse.Duration, elapsed =>
         {
             if (pan != current) return;
+            heldMs = elapsed;
             stickBusy = false;
             releasedAt = SystemClock.UptimeMillis();
             if (!tracking) Land();
-        });
+        }, () => current.HoldMs);
     }
 
     void Land()
     {
-        if (tracking) Android.Util.Log.Info("PSPen", $"Map arrived · {pan?.Steps} pulses · estimated error {pan?.Remaining.Length() * game.Width() / 2:F1} px");
+        if (tracking) Android.Util.Log.Info("PSPen", $"Map arrived · estimated error {pan?.Remaining.Length() * game.Width() / 2:F1} px");
         pan = null;
         reference = null;
         if (taps.Arrive()) SelectMapTarget();
@@ -122,7 +131,7 @@ public partial class PenService
 
     void LostMap(bool stationary = false)
     {
-        Android.Util.Log.Info("PSPen", $"Map stopped · tracking lost after {pan?.Steps} pulses");
+        Android.Util.Log.Info("PSPen", "Map stopped · tracking lost");
         CancelMapMove();
         Toast.MakeText(this, stationary ? "Map stayed still. Pause and check PXPlay’s left stick with a finger."
             : "Tracking lost. Movement stopped.", ToastLength.Short)!.Show();
@@ -141,15 +150,33 @@ public partial class PenService
         }
         else if (cursorFrames < 2 || ++missedFrames >= 3) cursorFrames = 0;
         UpdateTapMode();
-        if (pan is not { } current || !tracking || stickBusy || measured == null || measured != reference) return;
+        if (pan is not { } current || !tracking || measured == null || measured != reference) return;
+        if (stickBusy || at < releasedAt + 120)
+        {
+            if (motion is not { } delta || previousFrame == null) return;
+            bool retimed = current.UpdateHold(delta, TapWidth, VideoMs(at));
+            reference = new PanReference(previousFrame, current.Remaining);
+            if (stickBusy && retimed)
+            {
+                output.RecheckTiming();
+                Android.Util.Log.Info("PSPen", $"Pan timing updated to {current.HoldMs} ms · {delta.Matches} patches");
+            }
+            return;
+        }
         long elapsed = at - releasedAt;
         if (elapsed > 2400) { LostMap(); return; }
         if (!manualMap && !cursor) return;
         if (!measured.Settled(motion, elapsed) || motion is not { } m) return;
         current.Observe(m, TapWidth);
-        Android.Util.Log.Info("PSPen", $"Map shift {m.Shift * game.Width() / TapWidth} px · {m.Matches} patches");
-        if (current.Centered) { Land(); return; }
-        if (!current.Refine()) { LostMap(m.Shift.Length() < .72f); return; }
-        MoveMap(current);
+        if (m.Matches >= 7) current.LearnLanding(heldMs);
+        Android.Util.Log.Info("PSPen", $"Camera travel {current.Travel * game.Width() / 2} px · {m.Matches} patches");
+        if (current.WithinReticle) { Land(); return; }
+        if (current.Travel.Length() < .003f) { LostMap(true); return; }
+        // Never start a second contact or reverse the stick. Keep an
+        // unconfirmed landing from selecting an unintended object.
+        float error = current.Remaining.Length() * game.Width() / 2;
+        Android.Util.Log.Info("PSPen", $"Pan ended outside reticle · estimated error {error:F1} px");
+        CancelMapMove();
+        Toast.MakeText(this, "Outside the reticle. Tap again to aim.", ToastLength.Short)!.Show();
     }
 }
