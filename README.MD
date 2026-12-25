@@ -2,14 +2,16 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
-## Tap to move · 0.32
+## Tap to move · 0.33
 
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
-2. Tap a point on the map once with the S Pen. PSPen holds the stick at one angle and strength until release. Tap near the **original screen position** within two seconds for Cross. If a pan is in progress, Cross waits for arrival. A farther or later tap starts a new move and cancels any queued selection.
+2. Tap a point on the map once with the S Pen. PSPen holds the stick at one angle and strength until release. Tap near the **original screen position** within two seconds for Cross. While moving, extra taps there within that window keep one selection queued for arrival. A farther or later tap cancels the queued selection and releases the stick at center before the next move.
 3. Set **Edit mappings → Map taps → Second tap for Cross** to 0.1–5 seconds and **Distance from first tap** to 4–80 dp. The defaults are 2 seconds and 24 dp. Pause and resume mapping after editing.
 4. **Auto · menus** means the centered reticle has not been detected. Ordinary menu gestures and hover panning are available. If the reticle is visible and detection misses it, press **Auto · menus** for **Map lock** to keep using screenshots. Tap the active mode for **Map off** before navigating menus. Pause and resume to reset the override.
 
 **Check frames** on the paused toolbar compares two PXPlay screenshots without moving the map. A contrast value alone cannot verify tracking. Check for matching patches and a visible cursor. If Android refuses capture, **Map off** can explicitly enable **Map ≈** for timing-only control.
+
+If the map stays still, press **Ⅱ Pause**, drag PXPlay’s left stick with a finger toward the middle of the star system and release. A camera at the map boundary can stop responding in one direction. If the map moves, press **▶ PSPen** to resume. If even a full drag in several directions has no effect, check whether PXPlay is still streaming and the game has a menu open.
 
 PSPen checks a detailed center crop for the reticle and compares grayscale frames in RAM. The vector from the reticle to the pen determines the desired camera direction. A saved aim calibration takes priority. Otherwise the visual tracker uses the measured horizontal, vertical and diagonal response in the Sol system to choose a single stick angle and hold time. The speed slider sets the deflection. Frame comparisons during a pan may adjust the release time without steering or starting another contact.
 

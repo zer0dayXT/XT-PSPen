@@ -54,6 +54,39 @@ public class MapTapTests
     }
 
     [Fact]
+    public void RepeatedNearbyTapsWhileMovingKeepOneSelectionAndOnePan()
+    {
+        Assert.Equal(TapAction.Move, taps.Tap(profile, location, 0));
+        foreach (int time in new[] { 110, 570, 660 })
+            Assert.Equal(TapAction.Queued, taps.Tap(profile, location + new Vector2(5, 1), time));
+        Assert.True(taps.Arrive());
+        Assert.False(taps.Arrive());
+        Assert.Equal(TapAction.Move, taps.Tap(profile, location, 800));
+        Assert.Equal(TapAction.Queued, taps.Tap(profile, location, 850));
+        Assert.Equal(TapAction.Move, taps.Tap(profile, location, 2801));
+        Assert.False(taps.Arrive());
+    }
+
+    [Fact]
+    public void ReplacingTargetExpiresTheHoldButKeepsItsNeutralAndUp()
+    {
+        var nav = new TapPan(new(.7f, .3f), true);
+        var pulse = nav.Plan(profile);
+        var map = TabletLayout.Repair(new Calibration
+            { Width = 2960, Height = 1848, Rotation = 1, WindowFrame = "0,0,2960,1848" }, 1.75f)!;
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        controller.Pulse(Control.LeftStick, pulse.Stick, pulse.Duration, _ => { }, () => nav.HoldMs);
+        Assert.True(touches[2].UpdatedDelay!() > 0);
+        nav.EndHold();
+        Assert.False(nav.UpdateHold(new(new(-110, -48), 1, 21), 480, 600));
+        controller.Pulse(Control.LeftStick, -pulse.Stick, pulse.Duration, _ => { });
+        Assert.Equal(0, touches[2].UpdatedDelay!());
+        Assert.Equal([Phase.Move, Phase.Up, Phase.Down], touches.Skip(2).Take(3).Select(t => t.Phase));
+        Assert.All(touches.Skip(2).Take(3), t => Assert.Equal(map.Position(Control.LeftStick), t.Position));
+    }
+
+    [Fact]
     public void PlainTapRoutesImmediatelyWhileMenuGesturesAndSwipesStillWork()
     {
         List<Signal> events = [];

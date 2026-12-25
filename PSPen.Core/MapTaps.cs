@@ -17,7 +17,9 @@ public sealed class MapTaps
         if (first is { } anchor && now >= at && now - at <= Math.Clamp(profile.SelectWindowMs, 100, 5000) &&
             Vector2.DistanceSquared(pointDp, anchor) <= radius * radius)
         {
-            first = null;
+            // While the stick is held, repeated taps on the same target
+            // must not tear down the contact or queue multiple presses.
+            if (!Moving) first = null;
             PendingCross = Moving;
             return Moving ? TapAction.Queued : TapAction.Select;
         }
@@ -31,6 +33,7 @@ public sealed class MapTaps
     public bool Arrive()
     {
         bool press = PendingCross;
+        if (press) first = null;
         Moving = PendingCross = false;
         return press;
     }
@@ -112,6 +115,9 @@ public sealed class TapPan
     public bool WithinReticle => Remaining.Length() <= .015f;
     public int InitialMs { get; private set; }
     public int HoldMs { get; private set; }
+    // Superseded while still in the game. Wake the output worker and let
+    // the existing neutral move and up finish before the next contact.
+    public void EndHold() => HoldMs = 0;
     int observedMs;
     PanResponse? feedback;
 
@@ -161,6 +167,7 @@ public sealed class TapPan
 
     public bool UpdateHold(MapMotion motion, int width, int videoMs)
     {
+        if (HoldMs == 0) return false;
         Observe(motion, width);
         observedMs = videoMs;
         float progress = Vector2.Dot(target - Remaining, target) / target.LengthSquared();

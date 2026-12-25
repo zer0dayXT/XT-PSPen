@@ -81,7 +81,12 @@ public partial class PenService
         Android.Util.Log.Info("PSPen", $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
-        if (stickBusy) output.Cancel();
+        if (stickBusy && pan is { } prior)
+        {
+            prior.EndHold();
+            output.RecheckTiming();
+            Android.Util.Log.Info("PSPen", "New target · releasing previous stick at center");
+        }
         stickBusy = false;
         tracking = !BlockedCapture;
         long panStarted = SystemClock.UptimeMillis();
@@ -131,9 +136,9 @@ public partial class PenService
 
     void LostMap(bool stationary = false)
     {
-        Android.Util.Log.Info("PSPen", "Map stopped · tracking lost");
+        Android.Util.Log.Info("PSPen", stationary ? "Map stopped · no displacement" : "Map stopped · tracking lost");
         CancelMapMove();
-        Toast.MakeText(this, stationary ? "Map stayed still. Pause and check PXPlay’s left stick with a finger."
+        Toast.MakeText(this, stationary ? "Map stayed still. Pause PSPen, then drag the left stick back toward the system with a finger."
             : "Tracking lost. Movement stopped.", ToastLength.Short)!.Show();
     }
 
