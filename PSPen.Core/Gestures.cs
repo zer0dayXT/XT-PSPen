@@ -40,6 +40,7 @@ public sealed class Profile
     public int DeadZone { get; set; } = 10;
     public int Travel { get; set; } = 90;
     public int HoverDelayMs { get; set; } = 1500;
+    public int TriangleHoldMs { get; set; } = Controller.SpeedMs;
     public bool TapToMove { get; set; } = true;
     public int SelectWindowMs { get; set; } = 2000;
     public int SelectRadiusDp { get; set; } = 24;
@@ -102,7 +103,8 @@ public sealed class Profile
 public sealed class Profiles
 {
     // Shared by all profiles, including copies made with Save as.
-    public int CircleDiameterMm { get; set; } = 15;
+    public int CircleDiameterMm { get; set; } = 10;
+    public int CircleRevision { get; set; }
     public float CircleDiameterDp(float dpi, float density) =>
         Math.Clamp(CircleDiameterMm, 0, 60) / 25.4f *
         (dpi > 0 && density > 0 ? dpi / density : 160);
@@ -118,7 +120,11 @@ public sealed class Profiles
         Items.Add(key, Profile.Assignments());
         Selected = key;
     }
-    public string Encode() => JsonSerializer.Serialize(this, ProfileJson.Default.Profiles);
+    public string Encode()
+    {
+        CircleRevision = 1;
+        return JsonSerializer.Serialize(this, ProfileJson.Default.Profiles);
+    }
     public static Profiles Decode(string? data)
     {
         if (string.IsNullOrEmpty(data)) return new();
@@ -139,6 +145,10 @@ public sealed class Profiles
                     profile.OldFit = null;
                 }
             }
+            // Replace the previous 15 mm default once, keeping custom sizes
+            // and allowing the user to select 15 mm again after upgrading.
+            if (result.CircleRevision == 0 && result.CircleDiameterMm == 15) result.CircleDiameterMm = 10;
+            result.CircleRevision = 1;
             return result;
         }
         catch (JsonException) { return new(); }

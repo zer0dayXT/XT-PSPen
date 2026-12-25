@@ -180,6 +180,73 @@ public class MapTapTests
     }
 
     [Fact]
+    public void SlowAlignedTravelRenewsOneHoldWithoutChangingStickStrength()
+    {
+        profile.MapSpeed = 20;
+        var target = new Vector2(564, -501) / 1480;
+        var pan = new TapPan(target, true);
+        var pulse = pan.Plan(profile);
+        var shift = -new Vector2(40, -32) * (240f / 1480);
+        Assert.True(pan.UpdateHold(new(shift * .5f, 1, 38), 480, 645));
+        Assert.InRange(pan.HoldMs, pulse.Duration + 1, 1895);
+        Assert.True(pan.UpdateHold(new(shift * .5f, 1, 38), 480, 1290));
+        Assert.InRange(pan.HoldMs, 2000, 2540);
+        for (int i = 3; i <= 10; i++)
+            pan.UpdateHold(new(shift * .5f, 1, 38), 480, i * 645);
+        Assert.Equal(SnapTravel.ConfirmedLimitMs, pan.HoldMs);
+        Assert.Throws<InvalidOperationException>(() => pan.Plan(profile));
+    }
+
+    [Fact]
+    public void SlowLandingChangesTheNextDurationInBothDirectionsAndResetsOnZoom()
+    {
+        profile.MapSpeed = 20;
+        var feedback = new PanResponse();
+        var target = new Vector2(-281, 135) / 1480;
+        var pan = new TapPan(target, true);
+        var baseline = pan.Plan(profile, feedback);
+        pan.Observe(new(new Vector2(49, -24) * (240f / 1480), 1, 10), 480);
+        pan.LearnLanding(469);
+        var next = new TapPan(target, true).Plan(profile, feedback);
+        Assert.InRange(next.Duration, 2500, 2900);
+        Assert.InRange(Vector2.Distance(baseline.Stick, next.Stick), 0, .0001f);
+        Assert.True(new TapPan(-target, true).Plan(profile, feedback).Duration > 2500);
+        profile.Dial.SetEstimate(profile.Zoom, 90);
+        Assert.Equal(baseline, new TapPan(target, true).Plan(profile, feedback));
+    }
+
+    [Fact]
+    public void DiagonalAtSlowZoomLearnsBothAxesFromTheFirstClearLanding()
+    {
+        profile.MapSpeed = 20;
+        var feedback = new PanResponse();
+        var target = new Vector2(-260, 220) / 1480;
+        var pan = new TapPan(target, true);
+        var first = pan.Plan(profile, feedback);
+        pan.Observe(new(new Vector2(56, -38) * (240f / 1480), 1, 17), 480);
+        pan.LearnLanding(first.Duration);
+        var next = new TapPan(-target, true).Plan(profile, feedback);
+        Assert.InRange(next.Duration, 2800, 3200);
+        Assert.True(Math.Abs(next.Stick.Y) > Math.Abs(first.Stick.Y));
+        Assert.Equal(first.Stick.Length(), next.Stick.Length(), 5);
+    }
+
+    [Fact]
+    public void StationaryOrSidewaysPatchesCannotTrainSlowSpeedOrExtendAMove()
+    {
+        profile.MapSpeed = 20;
+        var feedback = new PanResponse();
+        var target = new Vector2(.8f, 0);
+        var pan = new TapPan(target, true);
+        var baseline = pan.Plan(profile, feedback);
+        Assert.False(pan.UpdateHold(new(new(0, 20), 1, 25), 480, 450));
+        Assert.True(pan.UpdateHold(new(Vector2.Zero, 1, 25), 480, 900));
+        Assert.Equal(SnapTravel.MinimumMs, pan.HoldMs);
+        pan.LearnLanding(900);
+        Assert.Equal(baseline, new TapPan(target, true).Plan(profile, feedback));
+    }
+
+    [Fact]
     public void FixedStickStrengthAndInversionSurviveShortAndLongTargets()
     {
         profile.MapSpeed = 15;

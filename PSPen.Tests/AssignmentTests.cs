@@ -64,7 +64,7 @@ public class AssignmentTests
     }
 
     [Theory]
-    [InlineData(1, false, Control.HoldTriangle, 1200)]
+    [InlineData(1, false, Control.HoldTriangle, 600)]
     [InlineData(-1, false, Control.Triangle, 100)]
     [InlineData(1, true, Control.Touchpad, 55)]
     public void CirclesDeliverCalibratedPress(int sign, bool side, Control key, int duration)
@@ -82,6 +82,22 @@ public class AssignmentTests
         Assert.Equal(side ? 4 : 2, touches.Count);
         Assert.Equal(new Touch(Phase.Down, p), touches[0]);
         Assert.Equal(new Touch(Phase.Up, p, duration), touches[1]);
+    }
+
+    [Theory]
+    [InlineData(200, 300)]
+    [InlineData(550, 550)]
+    [InlineData(2000, 1200)]
+    public void SpeedHoldOnlyChangesOneTrianglePress(int setting, int expected)
+    {
+        var map = new Calibration { Width = 1600, Height = 900 };
+        map.Place(Control.Triangle, p);
+        List<Touch> touches = [];
+        var controller = new Controller(map, touches.Add);
+        controller.Press(Control.HoldTriangle, speedMs: setting);
+        controller.Press(Control.Triangle, speedMs: setting);
+        Assert.Equal([Phase.Down, Phase.Up, Phase.Down, Phase.Up], touches.Select(t => t.Phase));
+        Assert.Equal([0, expected, 0, 100], touches.Select(t => t.Delay));
     }
 
     [Theory]

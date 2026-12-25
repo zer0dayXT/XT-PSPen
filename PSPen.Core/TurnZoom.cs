@@ -94,7 +94,7 @@ public sealed class ZoomDial
     public int InMs { get; set; } = 3000;
     public int OutMs { get; set; } = 3000;
     double target = 50;
-    public int Requested { get => (int)Math.Round(target); set => target = Math.Clamp(value, 1, 100); }
+    public int Requested { get => (int)Math.Clamp(Math.Round(target), 1, 100); set => target = Math.Clamp(value, 1, 100); }
     public double Estimated { get; set; } = 50;
     public int Percent => (int)Math.Round(Estimated);
     public int Range(int sign) => Math.Clamp(sign > 0 ? InMs : OutMs, 500, 15000);
@@ -103,7 +103,14 @@ public sealed class ZoomDial
 
     // The display has 99 intervals between 1 and 100. Keep fractional
     // positions so 50 angular steps use exactly half the calibrated time.
-    public void Request(int delta) => target = Math.Clamp(target + delta * .99, 1, 100);
+    // Only the readout has endpoints. A timing estimate cannot tell whether
+    // Stellaris is actually at a limit. Always accept fresh rotation.
+    public void Request(int delta, bool preview = false)
+    {
+        target += delta * .99;
+        // Diagnostics has no trigger delivery to debit past an endpoint.
+        if (preview) target = Math.Clamp(target, 1, 100);
+    }
 
     public void SetEstimate(SnapZoom zoom, double value)
     {
@@ -112,8 +119,13 @@ public sealed class ZoomDial
         zoom.Level += Percent - old;
     }
 
-    public void Delivered(SnapZoom zoom, int sign, long ms) =>
-        SetEstimate(zoom, Estimated + sign * ms * 99.0 / Range(sign));
+    public void Delivered(SnapZoom zoom, int sign, long ms)
+    {
+        double raw = Estimated + sign * ms * 99.0 / Range(sign);
+        SetEstimate(zoom, raw);
+        // Debit the full delivered time even when the displayed zoom saturates.
+        target += Estimated - raw;
+    }
 
     public int RemainingMs(int sign) =>
         Math.Max(0, (int)Math.Round((target - Estimated) * sign * Range(sign) / 99));

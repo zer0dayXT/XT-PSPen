@@ -41,12 +41,25 @@ public class TurnZoomTests
     public void PhysicalThresholdIsGlobalAndPersistsAcrossProfiles()
     {
         var profiles = Profiles.Decode("{}");
-        Assert.Equal(15, profiles.CircleDiameterMm);
-        Assert.InRange(profiles.CircleDiameterDp(239.46f, 1.75f) * 1.75f, 141, 142);
+        Assert.Equal(10, profiles.CircleDiameterMm);
+        Assert.InRange(profiles.CircleDiameterDp(239.46f, 1.75f) * 1.75f, 94, 95);
         profiles.AddAssignments();
         profiles.CircleDiameterMm = 23;
         profiles.Selected = "Stellaris";
         Assert.Equal(23, Profiles.Decode(profiles.Encode()).CircleDiameterMm);
+    }
+
+    [Fact]
+    public void OnlyTheOldDefaultMigratesAndTheSliderCanStillBeSetToFifteen()
+    {
+        var profiles = Profiles.Decode("""{"CircleDiameterMm":15}""");
+        Assert.Equal(10, profiles.CircleDiameterMm);
+        profiles.CircleDiameterMm = 15;
+        profiles.Active.TriangleHoldMs = 550;
+        var saved = Profiles.Decode(profiles.Encode());
+        Assert.Equal(15, saved.CircleDiameterMm);
+        Assert.Equal(550, saved.Active.TriangleHoldMs);
+        Assert.Equal(17, Profiles.Decode("""{"CircleDiameterMm":17}""").CircleDiameterMm);
     }
 
     [Theory]
@@ -113,6 +126,18 @@ public class TurnZoomTests
             for (int i = 0; i <= 60; i++) pen.Hover(Point(i, sign), i * 50, true, Screen);
             Assert.Equal(dial.Range(sign) / 2, dial.RemainingMs(sign));
         }
+    }
+
+    [Fact]
+    public void PreviewCanReverseImmediatelyAtEitherDisplayedEndpoint()
+    {
+        var dial = new ZoomDial();
+        dial.Request(100, preview: true);
+        dial.Request(-10, preview: true);
+        Assert.Equal(90, dial.Requested);
+        dial.Request(-150, preview: true);
+        dial.Request(10, preview: true);
+        Assert.Equal(11, dial.Requested);
     }
 
     [Fact]

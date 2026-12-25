@@ -8,6 +8,7 @@ public partial class PenService
 {
     const int ScanWidth = 320;
     readonly Handler scans = new(Looper.MainLooper!);
+    bool scanQueued;
     int epoch, scanFailures;
     byte[]? previousFrame;
     long frameAt;
@@ -127,6 +128,7 @@ public partial class PenService
     {
         epoch++;
         scans.RemoveCallbacksAndMessages(null);
+        scanQueued = false;
         previousFrame = null;
         frameAt = 0;
         observation = null;
@@ -137,9 +139,11 @@ public partial class PenService
     void ScheduleScan(int delay = 360)
     {
         int token = epoch;
+        scanQueued = true;
         scans.PostDelayed(() =>
         {
             if (token != epoch || !mapping) return;
+            scanQueued = false;
             using var window = Windows?.FirstOrDefault(w => w.IsFocused && w.DisplayId == 0);
             using var root = window?.GetRoot(0);
             if (window == null || root?.PackageName != Remote || !RemoteFocused()) { Close(); return; }

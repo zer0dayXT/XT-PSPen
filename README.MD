@@ -15,7 +15,7 @@ If the map stays still, press **Ⅱ Pause**, drag PXPlay’s left stick with a f
 
 PSPen checks a detailed center crop for the reticle and compares grayscale frames in RAM. The vector from the reticle to the pen determines the desired camera direction. A saved aim calibration takes priority. Otherwise the visual tracker uses the measured horizontal, vertical and diagonal response in the Sol system to choose a single stick angle and hold time. The speed slider sets the deflection. Frame comparisons during a pan may adjust the release time without steering or starting another contact.
 
-After release, two consistent frames confirm the landing. If the estimate is outside the reticle or tracking is lost, PSPen drops any queued Cross and leaves the camera still. Tap the target again to reposition. Reliable landings refine future taps at the current speed and estimated zoom. Pausing discards those adjustments. Streaming delay, sparse maps, moving objects, camera limits and zoom changes can affect accuracy. The estimate measures map translation and cannot verify which object the game selected.
+After release, two consistent frames confirm the landing. If the estimate is outside the reticle or tracking is lost, PSPen drops any queued Cross and leaves the camera still. Tap the target again to reposition. Consistent movement toward the target can extend the original hold up to 6.5 seconds. When the measured speed differs sharply from the prediction, a clear landing can adjust timing in all directions. Pausing or turning the zoom dial clears these session adjustments. Streaming delay, sparse maps, moving objects, camera limits and zoom changes can affect accuracy. The estimate measures map translation and cannot verify which object the game selected.
 
 The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. PXPlay has separate controller and profile preferences. Gesture settings are imported once. Controller positions and camera measurements are specific to PXPlay.
 
@@ -40,7 +40,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 | Double tap | Circle | Cancel or back |
 | Long press (460 ms) | Square | Contextual shortcut |
 | Draw a counterclockwise circle ↺ | Triangle | Play, pause or reset a menu value |
-| Draw a clockwise circle ↻ | Hold Triangle (1.2 s) | Change speed |
+| Draw a clockwise circle ↻ | Hold Triangle (600 ms by default) | Change speed |
 | Button + swipe left | L1 | Previous tab |
 | Button + swipe right | R1 | Next tab |
 | Button + counterclockwise turn ↺ | Timed L2 | Zoom out |
@@ -63,7 +63,7 @@ The app selects this profile once on first launch after updating. **Switch profi
 - **Edit mappings → Stick response → Map speed** sets the target speed for hover and snap from 1% to 100%. At a given zoom, moving the pen farther past the dead zone or changing direction keeps the same stick strength. Farther snaps hold the stick longer. Try 10% for slower movement. If the game ignores small inputs, raise the setting one point at a time. **Drag sensitivity** and **Full travel** adjust button drags independently.
 - Swipe anywhere in the game view. With the button held, flick left or right at least 26 dp within 260 ms for L1/R1. Hold a straight drag past 260 ms (480 ms vertically) to use the right stick, then steer freely. Lift to release.
 - **Click the button in the air** to interrupt ordinary panning and aim at the point where you pressed it. Release in the air. Once confirmed, the pan finishes even if the pen leaves hover range. Touch down to interrupt it. The stick returns to center and releases, then the full hover delay begins. Tap to select at the crosshairs. Ordinary panning requires fresh movement after the delay, even in continuous mode.
-- Draw one continuous loop on the glass, at least 1.5 cm across by default, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for a 1.2 s hold. Start curving immediately when using the button so the gesture stays distinct from a drag.
+- Draw one continuous loop on the glass, at least 1 cm across by default, then lift. A small gap or overshoot is fine. Use ↺ for a 100 ms Triangle tap and ↻ for one speed hold. In **Edit mappings → Circles → Triangle speed hold**, reduce the duration by 50 ms if a turn skips a speed. Increase it if it pauses instead. Start curving immediately when using the button so the gesture stays distinct from a drag.
 - **Edit mappings → Stick response → Hover delay** sets the wait per profile from immediate to 5 seconds in 0.1-second steps. Tap **Save**. The default is 1.5 seconds. Panning begins using the current pen position when the delay expires. Returning to center keeps the pen ready to pan again. Lifting out of range, touching down, pressing the side button or entering the toolbar resets the delay.
 
 ### Offline camera map
@@ -81,11 +81,11 @@ To check input delivery, pause PSPen and open **Check layout → Test stick**. T
 
 These are timing predictions. The model cannot determine the game’s actual zoom, camera acceleration, dead zone or landing position from controller commands alone. A percentage change made outside PSPen can put the estimate out of sync.
 
-### Circle dead zone and zoom · 0.34
+### Circle dead zone and zoom · 0.35
 
-**Edit mappings → Circles → Circle dead zone** sets the minimum diameter for every profile with circle gestures. Adjust it from Off to 6.0 cm in 0.1 cm steps and tap **Save**. The default 1.5 cm is about 141 pixels across on the SM-X930. It applies to both directions, including time controls, button zoom in hover or on glass, and the optional touchpad gesture. Off keeps basic shape and noise checks. The stick dead zone is independent.
+**Edit mappings → Circles → Circle dead zone** sets the minimum diameter for every profile with circle gestures. Adjust it from Off to 6.0 cm in 0.1 cm steps and tap **Save**. The default 1 cm is about 94 pixels across on the SM-X930. It applies to both directions, including time controls, button zoom in hover or on glass, and the optional touchpad gesture. Off keeps basic shape and noise checks. The stick dead zone is independent.
 
-Hold the side button and trace an arc in hover or on the glass. Clockwise zooms in and counterclockwise zooms out. The first distinct arc establishes the center and estimated diameter. Its angle counts toward the request. Each 7.2° requests 1% of the calibrated range. A half turn requests 25% and a full turn requests **50%**, limited by the nearest endpoint. Reverse to change direction.
+Hold the side button and trace an arc in hover or on the glass. Clockwise zooms in and counterclockwise zooms out. The first distinct arc establishes the center and estimated diameter. Its angle counts toward the request. Each 7.2° requests 1% of the calibrated range. A half turn requests 25% and a full turn requests **50%**. The 1–100% estimate can drift, so continued rotation still sends trigger input at either displayed limit. Reverse to change direction.
 
 The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. Continued rotation extends a trigger press while more time is needed. The separate per-circle time cap from 0.33 no longer applies. **Tune zoom** sets the full range in each direction. Release the button or stop rotating for 120 ms to stop input. A fast turn can outrun the game. With a three-second range, allow about two seconds per full circle including initial recognition. PSPen discards unfinished movement on release. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
 

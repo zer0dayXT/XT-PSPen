@@ -143,14 +143,26 @@ public class CameraMapTests
     [Theory]
     [InlineData(3, -1, 1)]
     [InlineData(98, 1, 100)]
-    public void CanReachAnEndpointWithoutRepeatingAtTheLimit(int start, int sign, int end)
+    public void EstimatedEndpointStillAllowsMoreRotationButNeverRepeatsWithoutInput(int start, int sign, int end)
     {
         var dial = new ZoomDial { Requested = start, Estimated = start };
         var zoom = new SnapZoom();
         dial.Request(sign * 8);
-        dial.Delivered(zoom, sign, ZoomHold.Delay(dial, sign, 0));
+        int sent = ZoomHold.Delay(dial, sign, 0);
+        dial.Delivered(zoom, sign, sent);
         Assert.Equal(end, dial.Percent);
+        Assert.Equal(240 - sent, dial.RemainingMs(sign));
+        dial.Delivered(zoom, sign, 240 - sent);
         Assert.Equal(0, ZoomHold.Delay(dial, sign, 0));
+        dial.Anchor();
+        dial.Request(sign * 50);
+        Assert.Equal(1500, dial.RemainingMs(sign));
+        dial.Delivered(zoom, sign, 1500);
+        Assert.Equal(0, dial.RemainingMs(sign));
+        Assert.Equal(end, dial.Percent);
+        dial.Anchor();
+        dial.Request(-sign * 10);
+        Assert.Equal(300, dial.RemainingMs(-sign));
     }
 
     [Theory]

@@ -4,7 +4,7 @@ namespace PSPen.Core;
 
 // All points are in display dp. Android screen Y increases downwards.
 public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null,
-    Action<string>? trace = null, float circleDiameterDp = 15 * 160 / 25.4f) : IPenGestures
+    Action<string>? trace = null, float circleDiameterDp = 10 * 160 / 25.4f) : IPenGestures
 {
     const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
     const int Slop = 10, SwipeDistance = 26;
@@ -70,7 +70,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         var key = profile.Bindings[g];
         if (key == Control.Off) return;
-        hoverAfter = Math.Max(hoverAfter, now + (key == Control.HoldTriangle ? Controller.SpeedMs + 100 : 240));
+        hoverAfter = Math.Max(hoverAfter, now + (key == Control.HoldTriangle ? profile.TriangleHoldMs + 100 : 240));
         emit(new(g, key));
     }
 

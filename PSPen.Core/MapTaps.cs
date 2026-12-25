@@ -53,9 +53,21 @@ public sealed class PanReference(byte[] origin, Vector2 target = default)
 {
     MapMotion? last;
 
-    public MapMotion? Measure(byte[] frame, int width, Vector2 expected = default) =>
-        MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true,
-            target: target * (width / 2f), expected: expected * (width / 2f));
+    public MapMotion? Measure(byte[] frame, int width, Vector2 expected = default)
+    {
+        var aim = target * (width / 2f);
+        var offset = expected * (width / 2f);
+        var motion = MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true,
+            target: aim, expected: offset);
+        // After zooming, the old prediction can put slow motion entirely
+        // outside the search window. Retry near the original positions.
+        if (offset.Length() < 55) return motion;
+        var nearby = MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true, target: aim);
+        if (nearby is not { } slow || slow.Matches <= (motion?.Matches ?? 0)) return motion;
+        if (motion is { } predicted && predicted.Shift.LengthSquared() >= 4 && slow.Shift.LengthSquared() < 4)
+            return predicted;
+        return slow;
+    }
 
     public bool Settled(MapMotion? sample, long sinceReleaseMs)
     {
@@ -72,16 +84,32 @@ public sealed class PanResponse
 {
     (Control Stick, int Speed, int Zoom) key;
     Vector2 positive = Vector2.One, negative = Vector2.One;
+    Vector2 speed = Vector2.One;
 
     public Vector2 For(Profile profile, Vector2 target)
     {
         var next = (profile.Bindings[Gesture.Hover], profile.MapSpeed, profile.Dial.Percent);
-        if (key != next) { key = next; positive = negative = Vector2.One; }
-        return new(target.X < 0 ? negative.X : positive.X, target.Y < 0 ? negative.Y : positive.Y);
+        if (key != next) { key = next; positive = negative = speed = Vector2.One; }
+        return speed * new Vector2(target.X < 0 ? negative.X : positive.X, target.Y < 0 ? negative.Y : positive.Y);
     }
 
     public void Learn(Vector2 expected, Vector2 observed)
     {
+        // A large, well-aligned miss indicates a different camera speed.
+        // Share the speed with the opposite direction. A well-resolved
+        // diagonal also measures how perspective affects each axis.
+        float progress = Vector2.Dot(expected, observed) / expected.LengthSquared();
+        if (expected.Length() >= .08f && observed.Length() >= .018f &&
+            progress is >= .04f and < .65f or > 1.45f and <= 12f &&
+            Vector2.Dot(expected, observed) >= .95f * expected.Length() * observed.Length())
+        {
+            var change = new Vector2(progress);
+            if (Math.Min(Math.Abs(expected.X), Math.Abs(expected.Y)) >= .08f &&
+                Math.Min(Math.Abs(observed.X), Math.Abs(observed.Y)) >= .02f)
+                change = Vector2.Clamp(observed / expected, change * .8f, change * 1.2f);
+            speed = Vector2.Clamp(speed * change, new(.05f), new(3f));
+            return;
+        }
         static float Adjust(float prior, float planned, float actual)
         {
             if (Math.Abs(planned) < .055f) return prior;
@@ -119,6 +147,8 @@ public sealed class TapPan
     // the existing neutral move and up finish before the next contact.
     public void EndHold() => HoldMs = 0;
     int observedMs;
+    float plannedMs;
+    int lastProgressMs;
     PanResponse? feedback;
 
     public TapPulse Plan(Profile profile, PanResponse? response = null)
@@ -147,6 +177,7 @@ public sealed class TapPan
                 MathF.CopySign(MathF.Sqrt(Math.Abs(seconds.Y)), seconds.Y));
             ms = 1000d * (Math.Abs(seconds.X) + Math.Abs(seconds.Y));
         }
+        plannedMs = (float)ms;
         InitialMs = HoldMs = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
         return new(profile.Analog(Vector2.Normalize(command) * 100, true), HoldMs);
     }
@@ -158,8 +189,8 @@ public sealed class TapPan
 
     public void LearnLanding(int heldMs)
     {
-        if (heldMs >= 160 && InitialMs > 0 && InitialMs < SnapTravel.ConfirmedLimitMs)
-            feedback?.Learn(target * ((float)heldMs / InitialMs), Travel);
+        if (heldMs >= 160 && plannedMs >= SnapTravel.MinimumMs)
+            feedback?.Learn(target * (heldMs / plannedMs), Travel);
     }
 
     public void Observe(MapMotion motion, int width) =>
@@ -176,13 +207,30 @@ public sealed class TapPan
             HoldMs = SnapTravel.MinimumMs;
             return true;
         }
-        // Short pans may have only one sample, heavily influenced by stream
-        // latency. Leave those on the original timer.
-        if (InitialMs < 750 || videoMs < 260 || progress < .1f || motion.Matches < 7) return false;
-        // A late frame or a changing scene must never create an unlimited hold.
+        if (videoMs < 160 || motion.Matches < 7) return false;
+        // Only extend while the scene is still moving along the original
+        // line. Do not keep pushing against the edge of a map.
+        float forward = Vector2.Dot(-motion.Shift, Vector2.Normalize(target));
+        if (forward >= .6f) lastProgressMs = videoMs;
+        else if (videoMs - lastProgressMs >= 850)
+        {
+            HoldMs = SnapTravel.MinimumMs;
+            return true;
+        }
+        if (progress <= 0 || Travel.Length() * width / 2 < 1.8f ||
+            Vector2.Dot(target, Travel) < .94f * target.Length() * Travel.Length()) return false;
         int estimate = (int)Math.Round(videoMs / progress);
-        int next = Math.Clamp(estimate, Math.Max(SnapTravel.MinimumMs, InitialMs / 2),
-            Math.Min(SnapTravel.ConfirmedLimitMs, InitialMs * 3 / 2));
+        if (videoMs < 260 && estimate < 2 * InitialMs) return false;
+        if (InitialMs < 750 && estimate <= InitialMs * 1.5f) return false;
+        if (estimate > HoldMs && forward < .6f) return false;
+        // Blend small revisions on long holds so one delayed video frame
+        // doesn't override a consistent rate from a previous landing.
+        if (InitialMs >= 1500 && Math.Abs(estimate - InitialMs) < InitialMs * .18f)
+            estimate = (2 * InitialMs + estimate) / 3;
+        // A slow map can need many times the original duration. Renew the
+        // same contact a little at a time, with an absolute 6.5 s cutoff.
+        int next = Math.Clamp(estimate, SnapTravel.MinimumMs,
+            Math.Min(SnapTravel.ConfirmedLimitMs, Math.Max(InitialMs, videoMs + 1250)));
         if (Math.Abs(HoldMs - next) < 15) return false;
         HoldMs = next;
         return true;

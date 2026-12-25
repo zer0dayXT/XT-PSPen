@@ -115,6 +115,14 @@ public partial class PenService
         deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
         releasedAt = long.MaxValue;
         stickBusy = true;
+        // A periodic capture just after DOWN sees the old video frame.
+        // Re-phase the pending scan to allow for stream latency and leave
+        // time to retime a short pan. Never overlap a capture in progress.
+        if (tracking && scanQueued && pulse.Duration >= 460)
+        {
+            scans.RemoveCallbacksAndMessages(null);
+            ScheduleScan(375);
+        }
         Android.Util.Log.Info("PSPen", $"Straight pan {pulse.Duration} ms at {pulse.Stick.Length():P1}, target {current.Remaining * game.Width() / 2} px");
         controller!.Pulse(profile.Bindings[Gesture.Hover], pulse.Stick, pulse.Duration, elapsed =>
         {
@@ -159,8 +167,11 @@ public partial class PenService
         if (stickBusy || at < releasedAt + 120)
         {
             if (motion is not { } delta || previousFrame == null) return;
+            // A stationary overlay may win one frame. Keep the last moving
+            // reference so the next camera sample can recover the full shift.
             bool retimed = current.UpdateHold(delta, TapWidth, VideoMs(at));
-            reference = new PanReference(previousFrame, current.Remaining);
+            if (delta.Shift.LengthSquared() >= .5f)
+                reference = new PanReference(previousFrame, current.Remaining);
             if (stickBusy && retimed)
             {
                 output.RecheckTiming();

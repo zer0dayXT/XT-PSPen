@@ -81,6 +81,28 @@ public class MapMotionTests
     }
 
     [Fact]
+    public void SlowCameraCanFallOutsideThePredictedSearchAfterZoom()
+    {
+        var reference = new PanReference(Stars(42));
+        var sample = reference.Measure(Stars(42, 1, -6, 3), Width, new(-.8f, .4f));
+        Assert.NotNull(sample);
+        Assert.InRange(Vector2.Distance(new(-6, 3), sample.Value.Shift), 0, .001f);
+    }
+
+    [Fact]
+    public void MovingObjectsOutvoteStationaryTutorialTextWhenPanning()
+    {
+        var start = Stars(3);
+        var end = Stars(3, 1, -8, 6);
+        // Most features are fixed. A narrow band of stars still follows
+        // the intended camera line, spread across the map.
+        Array.Copy(start, Width * 70, end, Width * 70, start.Length - Width * 70);
+        var sample = new PanReference(start, new(.4f, -.3f)).Measure(end, Width);
+        Assert.NotNull(sample);
+        Assert.InRange(Vector2.Distance(new(-8, 6), sample.Value.Shift), 0, .001f);
+    }
+
+    [Fact]
     public void TiltedMapFavorsMotionAtTheTappedDepth()
     {
         var start = Stars(11);

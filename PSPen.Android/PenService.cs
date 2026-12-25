@@ -362,7 +362,7 @@ public partial class PenService : AccessibilityService
                 foreach (int side in new[] { 1, -1 })
                     row.AddView(Tool(side > 0 ? "Test ↗" : "Test ↙", () =>
                     {
-                        if (!tapActive || manualMap || pan != null || !RemoteFocused()) return;
+                        if (!tapActive || BlockedCapture || pan != null || !RemoteFocused()) return;
                         var size = new Vector2(game.Width(), game.Height()) / Density;
                         var tip = size / 2 + new Vector2(260, -220) * side / Density;
                         taps.Cancel();
@@ -572,6 +572,9 @@ public partial class PenService : AccessibilityService
                     SaveZoom();
                 });
             }
+            else if (signal.Control == Control.HoldTriangle)
+                controller?.Press(signal.Control, speedMs: profile.TriangleHoldMs,
+                    elapsed: ms => Android.Util.Log.Info("PSPen", $"Triangle speed hold sent {ms} ms"));
             else controller?.Press(signal.Control);
         }
     }

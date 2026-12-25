@@ -15,7 +15,7 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
         if (width < 128 || height < 80 || before.Length != width * height || after.Length != before.Length)
             return null;
         int radius = mapPan ? 4 : 3;
-        int rows = mapPan ? 16 : 10, cols = mapPan ? 24 : 12;
+        int rows = mapPan ? 20 : 10, cols = mapPan ? 30 : 12;
         int rangeX = mapPan ? 68 : 56, rangeY = mapPan ? 62 : 48;
         // A continuous pan can travel farther than one search radius.
         // Center the same bounded search on the predicted frame displacement.
@@ -30,14 +30,15 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
             for (int i = col * width / cols; i < (col + 1) * width / cols; i++)
             {
                 // Ignore the fixed reticle, PXPlay control rims and the outliner.
-                if (mapPan && (i > width * .78f || j > height * .745f || j < height * .15f ||
+                if (mapPan && (i > width * .78f || j > height * .745f || j < height * .12f ||
+                    (j > height * .68f && i < width * .5f) ||
                     (j < height * .26f && i < width * .18f) || i < width * .12f ||
                     (Math.Abs(i - center.X) < width / 32 && Math.Abs(j - center.Y) < width / 32))) continue;
                 int k = i + j * width;
                 int score = Math.Abs(before[k - 1] - before[k + 1]) + Math.Abs(before[k - width] - before[k + width]);
                 if (score > contrast) { x = i; y = j; contrast = score; }
             }
-            if (contrast < (mapPan ? 65 : 40)) continue;
+            if (contrast < 40) continue;
             int best = mapPan ? 2100 : 700, second = best, bx = 0, by = 0;
             for (int j = Math.Max(radius, y + dy - rangeY); j <= Math.Min(height - radius - 1, y + dy + rangeY); j++)
             for (int i = Math.Max(radius, x + dx - rangeX); i <= Math.Min(width - radius - 1, x + dx + rangeX); i++)
@@ -60,7 +61,10 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
         if (mapPan)
         {
             Vector2 mean = default;
-            int votes = 0;
+            int votes = 0, fixedCount = 0;
+            foreach (var m in matches)
+                if (Vector2.DistanceSquared(m.From, m.To) <= 1) fixedCount++;
+            bool moving = false;
             float band = width * .08f;
             foreach (var candidate in matches)
             {
@@ -80,11 +84,20 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
                     count++;
                     if (Vector2.Distance(m.From, candidate.From) >= width / 12f) spread = true;
                 }
-                if (!spread || count <= votes) continue;
-                mean = total / weights;
+                if (!spread || count < 5) continue;
+                // Stationary HUD text can outvote moving planets, especially
+                // when a tutorial is open. Prefer a coherent map translation
+                // in the commanded direction over a stationary majority.
+                var candidateMean = total / weights;
+                bool aligned = target.LengthSquared() > 0 && candidateMean.LengthSquared() >= 4 &&
+                    Vector2.Dot(-candidateMean, target) >= .9f * candidateMean.Length() * target.Length() &&
+                    count >= (matches.Count - fixedCount) * .35f;
+                if (moving && !aligned || moving == aligned && count <= votes) continue;
+                moving = aligned;
+                mean = candidateMean;
                 votes = count;
             }
-            if (votes < Math.Max(5, matches.Count * .25f)) return null;
+            if (!moving && votes < Math.Max(5, matches.Count * .25f)) return null;
             return new(mean, 1, votes);
         }
 

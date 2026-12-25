@@ -28,6 +28,8 @@ public partial class PenService
         if (direction == 0 || direction != sign)
         {
             if (!RemoteFocused()) { Close(); return; }
+            // The camera can change even with a saturated zoom readout.
+            response = new();
             Watch(System.Numerics.Vector2.Zero);
             if (heldTrigger != 0) ReleaseTrigger();
             direction = sign;

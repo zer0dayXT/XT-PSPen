@@ -74,13 +74,13 @@ public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action?
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
-    public const int SpeedMs = 1200;
+    public const int SpeedMs = 600;
     public const int TriangleTapMs = 100;
     Control held;
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
 
-    public void Press(Control key, Action? completed = null)
+    public void Press(Control key, Action? completed = null, int speedMs = SpeedMs, Action<int>? elapsed = null)
     {
         if (!map.Ready(key) || Calibration.IsStick(key)) return;
         // A button (including a finger shortcut during hover) takes priority.
@@ -90,10 +90,10 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         Emit(Phase.Down, point);
         send(new(Phase.Up, point, key switch
         {
-            Control.HoldTriangle => SpeedMs,
+            Control.HoldTriangle => Math.Clamp(speedMs, 300, 1200),
             Control.Triangle => TriangleTapMs,
             _ => 55
-        }, completed));
+        }, completed, elapsed));
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {
             Emit(Phase.Down, point, 60);

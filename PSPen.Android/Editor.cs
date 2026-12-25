@@ -112,7 +112,7 @@ public partial class MainActivity
         {
             if (signal.Gesture == Gesture.ZoomTurn)
             {
-                profiles.Active.Dial.Request(signal.ZoomDelta);
+                profiles.Active.Dial.Request(signal.ZoomDelta, preview: true);
                 recognized.Text = $"Zoom request {profiles.Active.Dial.Requested}%   {(signal.End ? "stopped" : signal.Control)}";
                 return;
             }
@@ -198,7 +198,7 @@ public partial class MainActivity
         }
         Label(form, "Gestures", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. Triangle taps for 100 ms. HoldTriangle presses for 1.2 s."
+            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. Triangle taps for 100 ms. Adjust HoldTriangle under Circles."
             : "Swipes begin within 48 dp of an edge. Disable double tap for immediate single taps.", 14, Subtle);
         foreach (var g in p.Inputs)
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
@@ -239,6 +239,9 @@ public partial class MainActivity
             Slider("Circle dead zone", 0, 60, profiles.CircleDiameterMm, v => profiles.CircleDiameterMm = v,
                 v => v == 0 ? "Off" : $"{v / 10f:F1} cm");
             Label(form, "Minimum diameter for both directions across all profiles. Applies to time controls, touchpad and button zoom, including hover.", 14, Subtle);
+            Slider("Triangle speed hold", 6, 24, p.TriangleHoldMs / 50, v => p.TriangleHoldMs = v * 50,
+                v => $"{v * 50} ms");
+            Label(form, "One hold per clockwise circle. Shorten it if speed skips a step. Lengthen it if the game pauses instead.", 14, Subtle);
             Label(form, "Zoom", 20, Mint, true);
             var rotate = new CheckBox(this) { Text = "Hold the button and circle to zoom", Checked = p.Dial.Enabled };
             rotate.CheckedChange += (_, e) => p.Dial.Enabled = e.IsChecked;
