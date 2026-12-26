@@ -32,7 +32,8 @@ public partial class PenService
             Toast.MakeText(this, message, ToastLength.Long)!.Show();
     }
 
-    static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width, out bool cursor)
+    static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width, out bool cursor,
+        out SystemProjection? projection, bool estimate = false)
     {
         using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
         cursor = false;
@@ -47,7 +48,16 @@ public partial class PenService
         int height = original.Height * width / original.Width;
         // A second filtering pass preserves thin orbit lines, stars and
         // text edges that would otherwise flicker with subpixel movement.
-        using var half = Bitmap.CreateScaledBitmap(original, 2 * width, 2 * height, true);
+        int sampleHeight = estimate && original.Width == 2960 && original.Height == 1848 ? 600 : 2 * height;
+        using var half = Bitmap.CreateScaledBitmap(original, 2 * width, sampleHeight, true);
+        projection = null;
+        if (estimate && half.Width == 960 && half.Height == 600)
+        {
+            using var rgb = half.Copy(Bitmap.Config.Argb8888!, false)!;
+            var pixels = new int[960 * 600];
+            rgb.GetPixels(pixels, 0, 960, 0, 0, 960, 600);
+            projection = SystemProjection.Detect(pixels);
+        }
         return Gray(half, width, height);
     }
 
@@ -80,7 +90,9 @@ public partial class PenService
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible);
+                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, true);
+                    if (pose is { } p)
+                        Android.Util.Log.Info("PSPen", $"System check · pitch ratio {p.Pitch:F2} · radius {p.Radius:F1} · star {p.Star} · score {p.Confidence:F2}");
                     return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth, mapPan: true), visible);
                 });
                 if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
@@ -130,6 +142,7 @@ public partial class PenService
         scans.RemoveCallbacksAndMessages(null);
         scanQueued = false;
         previousFrame = null;
+        systemView = null;
         frameAt = 0;
         observation = null;
         scanStatus = "";
@@ -187,18 +200,20 @@ public partial class PenService
                 ? current.ExpectedShift(owner.VideoMs(at)) : Vector2.Zero;
             try
             {
-                var (frame, motion, cursor) = await Task.Run(() =>
+                bool estimate = experiment && owner.profile.MapSpeed == 40;
+                var (frame, motion, cursor, view) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, width, out bool visible);
+                    var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, estimate);
                     int height = gray.Length / width;
                     var motion = experiment ? measured?.Measure(gray, width, expected)
                         : before == null ? null : MapMotion.Compare(before, gray, width, height);
-                    return (gray, motion, visible);
+                    return (gray, motion, visible, pose);
                 });
                 owner.ui.Post(() =>
                 {
                     if (owner.epoch != token || !owner.mapping) return;
                     owner.previousFrame = frame;
+                    owner.systemView = view;
                     if (experiment) owner.TapFrame(at, measured, motion, cursor);
                     else owner.ScanFrame(at, motion);
                 });

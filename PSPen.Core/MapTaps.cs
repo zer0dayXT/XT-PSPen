@@ -151,9 +151,14 @@ public sealed class TapPan
     int lastProgressMs;
     PanResponse? feedback;
 
-    public TapPulse Plan(Profile profile, PanResponse? response = null)
+    public TapPulse Plan(Profile profile, PanResponse? response = null, TapPulse? measured = null)
     {
         if (InitialMs != 0 || Centered) throw new InvalidOperationException("No new movement needed.");
+        if (measured is { } calibrated)
+        {
+            InitialMs = HoldMs = calibrated.Duration;
+            return calibrated;
+        }
         var drive = profile.Drive;
         var aim = profile.Rates.AimFor(profile)?.Aim;
         var command = aim?.Correct(target) ?? target;

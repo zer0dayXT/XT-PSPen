@@ -14,6 +14,9 @@ public partial class PenService
     Button? tapButton;
     bool tapActive, manualMap, menusOnly, tracking, stickBusy;
     PanReference? reference;
+    SystemProjection? systemView, origin;
+    Vector2? priorResidual;
+    bool corrected;
     int cursorFrames, missedFrames;
     long deflectedAt, releasedAt;
     // The streamed view lags the stick command. Use the approximate frame age
@@ -34,6 +37,7 @@ public partial class PenService
 
     void CancelMapMove()
     {
+        origin = null;
         if (stickBusy) output.Cancel();
         stickBusy = false;
         pan = null;
@@ -81,6 +85,7 @@ public partial class PenService
         Android.Util.Log.Info("PSPen", $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
+        bool interrupting = pan != null;
         if (stickBusy && pan is { } prior)
         {
             prior.EndHold();
@@ -94,8 +99,13 @@ public partial class PenService
         if (current.Centered) { Land(); return; }
         if (tracking && (previousFrame == null || panStarted - frameAt > 800))
         { LostMap(); return; }
-        ui.PostDelayed(() => { if (pan == current) LostMap(); }, 20000);
-        StartPan(current);
+        corrected = false;
+        bool calibrated = tracking && !interrupting && profile.MapSpeed == 40 &&
+            !profile.InvertX && !profile.InvertY && profile.Bindings[Gesture.Hover] == Control.LeftStick &&
+            map.Width == 2960 && map.Height == 1848 &&
+            Math.Abs(map.Radii[Control.LeftStick] * map.Height - 188) < 1 &&
+            profile.Rates.AimFor(profile) == null && Math.Abs(profile.Drive.StickPercent - 40) < .01;
+        StartPan(current, calibrated ? systemView : null);
     }
 
     void SelectMapTarget()
@@ -106,12 +116,18 @@ public partial class PenService
         controller!.Press(Control.Cross);
     }
 
-    void StartPan(TapPan current)
+    void StartPan(TapPan current, SystemProjection? projection)
     {
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
         reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
-        var pulse = current.Plan(profile, response);
+        ui.PostDelayed(() => { if (pan == current) LostMap(); }, 20000);
+        var measured = projection?.Plan(current.Remaining * 1480);
+        origin = measured.HasValue ? projection : null;
+        priorResidual = null;
+        var pulse = current.Plan(profile, response, measured);
+        if (origin is { } pose)
+            Android.Util.Log.Info("PSPen", $"System pan · pitch ratio {pose.Pitch:F2} · radius {pose.Radius:F1} · correction {corrected}");
         deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
         releasedAt = long.MaxValue;
         stickBusy = true;
@@ -138,6 +154,7 @@ public partial class PenService
     {
         if (tracking) Android.Util.Log.Info("PSPen", $"Map arrived · estimated error {pan?.Remaining.Length() * game.Width() / 2:F1} px");
         pan = null;
+        origin = null;
         reference = null;
         if (taps.Arrive()) SelectMapTarget();
     }
@@ -164,6 +181,31 @@ public partial class PenService
         else if (cursorFrames < 2 || ++missedFrames >= 3) cursorFrames = 0;
         UpdateTapMode();
         if (pan is not { } current || !tracking || measured == null || measured != reference) return;
+        if (origin is { } start)
+        {
+            if (stickBusy || at < releasedAt + 500) return;
+            if (at > releasedAt + 2700) { LostMap(); return; }
+            if ((!manualMap && !cursor) || systemView is not { } end ||
+                start.Remaining(current.Remaining * 1480, end) is not { } residual)
+            { priorResidual = null; return; }
+            var last = priorResidual;
+            priorResidual = residual;
+            if (last == null || Vector2.Distance(last.Value, residual) > 4) return;
+            float errorPx = residual.Length();
+            float initial = current.Remaining.Length() * 1480;
+            Android.Util.Log.Info("PSPen", $"System landing · estimated residual {residual} px");
+            if (errorPx <= 11) { Land(); return; }
+            if (!corrected && errorPx < Math.Min(65, initial * .65f) && end.Plan(residual).HasValue)
+            {
+                corrected = true;
+                var trim = pan = new TapPan(residual / 1480, true);
+                StartPan(trim, end);
+                return;
+            }
+            if (errorPx <= 18 && errorPx < initial * .65f) Land();
+            else LostMap(Vector2.Distance(start.Star, end.Star) < 3);
+            return;
+        }
         if (stickBusy || at < releasedAt + 120)
         {
             if (motion is not { } delta || previousFrame == null) return;
