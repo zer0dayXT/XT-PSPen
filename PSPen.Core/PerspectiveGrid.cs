@@ -15,8 +15,11 @@ public sealed class PerspectiveGrid
 
     // Compare patches from the SAME frame interval. Dividing by the speed
     // at mid-height factors out the duration, latency and global pan rate.
-    public bool Observe(int zoom, MapMotion motion)
+    public bool Observe(int zoom, MapMotion motion) => Observe(zoom, motion, out _);
+
+    public bool Observe(int zoom, MapMotion motion, out float gradient)
     {
+        gradient = 0;
         if (motion.Patches is not { Length: >= 7 } patches || motion.Shift.LengthSquared() < 16 ||
             motion.Scale != 1) return false;
         var unit = Vector2.Normalize(motion.Shift);
@@ -44,6 +47,9 @@ public sealed class PerspectiveGrid
         float slope = (sumYV / n - sumY * sumV / (n * n)) / variance;
         float center = (sumV - slope * sumY) / n;
         if (!float.IsFinite(center) || center < speed * .75f || center > speed * 1.25f) return false;
+        // Relative speed change per screen height. A positive gradient
+        // means foreground features move faster. This is not a pitch angle.
+        gradient = slope / center;
 
         // Each frame has at most one vote per cell, even if an object
         // contains many features. Decay old evidence in populated cells.

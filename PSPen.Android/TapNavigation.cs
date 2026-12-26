@@ -58,6 +58,27 @@ public partial class PenService
     PanReference? reference;
     int cursorFrames, missedFrames;
     long deflectedAt, releasedAt;
+    long waitingSince;
+    int cameraView, gradientSamples;
+    float gradientTotal;
+    bool rotatingView;
+
+    void NewCameraView()
+    {
+        cameraView = Math.Max(cameraView, scores.Readings.LastOrDefault()?.View ?? 0) + 1;
+        response = new();
+        experiment = TapExperiment ? new(scores) : null;
+        if (TapExperiment) Android.Util.Log.Info("PSPen", $"Camera view {cameraView} · fresh speed and perspective estimates");
+    }
+
+    void MeasurePerspective(MapMotion motion)
+    {
+        if (experiment != null && experiment.Grid.Observe(profile.Dial.Percent, motion, out float gradient))
+        {
+            gradientTotal += gradient;
+            gradientSamples++;
+        }
+    }
     // The streamed view lags the stick command. Use the approximate frame age
     // for timing, never to declare arrival.
     int VideoMs(long at) => (int)Math.Max(0, Math.Min(at - 90, releasedAt) - deflectedAt);
@@ -79,6 +100,7 @@ public partial class PenService
         FinishTrial(PanOutcome.Interrupted);
         if (stickBusy) output.Cancel();
         stickBusy = false;
+        waitingSince = 0;
         pan = null;
         reference = null;
         taps.Cancel();
@@ -132,13 +154,22 @@ public partial class PenService
             Android.Util.Log.Info("PSPen", "New target · releasing previous stick at center");
         }
         stickBusy = false;
+        waitingSince = 0;
+        reference = null;
         tracking = !BlockedCapture;
         long panStarted = SystemClock.UptimeMillis();
         var current = pan = new TapPan((point - size / 2) / (size.X / 2), tracking);
         if (current.Centered) { Land(); return; }
-        if (tracking && (previousFrame == null || panStarted - frameAt > 800))
-        { LostMap(); return; }
         ui.PostDelayed(() => { if (pan == current) LostMap(); }, 20000);
+        if (tracking && (previousFrame == null || panStarted - frameAt > 800))
+        {
+            // A previous landing can still be processing. Wait for a new
+            // origin, never issue a command using that stale image.
+            waitingSince = panStarted;
+            Android.Util.Log.Info("PSPen", $"Waiting for fresh frame · age {panStarted - frameAt} ms");
+            ui.PostDelayed(() => { if (pan == current && waitingSince != 0) LostMap(); }, 1500);
+            return;
+        }
         StartPan(current);
     }
 
@@ -154,19 +185,27 @@ public partial class PenService
     {
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
+        waitingSince = 0;
         reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
+        gradientTotal = 0;
+        gradientSamples = 0;
         float factor = 1;
+        bool comparing = false;
         if (tracking && experiment != null && profile.Rates.AimFor(profile) == null)
         {
             var size = new Vector2(game.Width(), game.Height());
             var offset = current.Remaining * (size.X / 2);
             var position = offset / size + new Vector2(.5f);
-            var trial = experiment.Begin(experimentMode, position, profile.Dial.Percent, offset.Length());
-            factor = trial.Applied;
-            Android.Util.Log.Info("PSPen", $"P2 {trial.Name} zoom={trial.Zoom} xy={position} " +
-                $"factor={trial.Factor:F3} applied={factor:F3} scored={trial.Scored}");
+            factor = experiment.Begin(experimentMode, position, profile.Dial.Percent, offset.Length()).Applied;
+            comparing = true;
         }
         var pulse = current.Plan(profile, response, factor);
+        if (comparing)
+        {
+            var trial = experiment!.CheckDuration(current);
+            Android.Util.Log.Info("PSPen", $"P2 {trial.Name} zoom={trial.Zoom} xy={trial.Position} " +
+                $"factor={trial.Factor:F3} applied={factor:F3} scored={trial.Scored}");
+        }
         deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
         releasedAt = long.MaxValue;
         stickBusy = true;
@@ -176,7 +215,7 @@ public partial class PenService
         if (tracking && scanQueued && pulse.Duration >= 460)
         {
             scans.RemoveCallbacksAndMessages(null);
-            ScheduleScan(375);
+            ScheduleScan(310);
         }
         Android.Util.Log.Info("PSPen", $"Straight pan {pulse.Duration} ms at {pulse.Stick.Length():P1}, target {current.Remaining * game.Width() / 2} px");
         controller!.Pulse(profile.Bindings[Gesture.Hover], pulse.Stick, pulse.Duration, elapsed =>
@@ -211,7 +250,9 @@ public partial class PenService
         scanFailures = 0;
         frameAt = at;
         scanStatus = cursor ? "Cursor" : "No cursor";
-        ScheduleScan();
+        long age = SystemClock.UptimeMillis() - at;
+        // Include comparison time in the interval between captures.
+        ScheduleScan(pan == null ? 360 : (int)Math.Clamp(365 - age, 10, 365));
         if (cursor)
         {
             missedFrames = 0;
@@ -219,15 +260,23 @@ public partial class PenService
         }
         else if (cursorFrames < 2 || ++missedFrames >= 3) cursorFrames = 0;
         UpdateTapMode();
-        if (pan is not { } current || !tracking || measured == null || measured != reference) return;
+        if (pan is not { } current || !tracking) return;
+        if (waitingSince != 0)
+        {
+            if (at >= waitingSince && age <= 400 && (manualMap || cursor)) StartPan(current);
+            return;
+        }
+        if (measured == null || measured != reference) return;
+        Android.Util.Log.Info("PSPen", $"Pan frame video={VideoMs(at)}ms age={age}ms matches={motion?.Matches ?? 0} " +
+            $"shift={motion?.Shift} cursor={cursor} held={stickBusy}");
         if (stickBusy || at < releasedAt + 120)
         {
             if (motion is not { } delta || previousFrame == null) return;
-            if (stickBusy) experiment?.Grid.Observe(profile.Dial.Percent, delta);
+            if (stickBusy) MeasurePerspective(delta);
             // A stationary overlay may win one frame. Keep the last moving
             // reference so the next camera sample can recover the full shift.
             bool retimed = current.UpdateHold(delta, TapWidth, VideoMs(at));
-            if (delta.Shift.LengthSquared() >= .5f)
+            if (TapPan.AdvanceReference(delta))
                 reference = new PanReference(previousFrame, current.Remaining);
             if (stickBusy && retimed)
             {
@@ -237,13 +286,22 @@ public partial class PenService
             return;
         }
         long elapsed = at - releasedAt;
-        if (elapsed > 2400) { LostMap(); return; }
+        if (elapsed > 3200) { LostMap(); return; }
         if (!manualMap && !cursor) return;
         if (!measured.Settled(motion, elapsed) || motion is not { } m) return;
         current.Observe(m, TapWidth);
-        experiment?.Grid.Observe(profile.Dial.Percent, m);
+        MeasurePerspective(m);
+        var target = (current.Travel + current.Remaining) * (game.Width() / 2f);
+        var travel = current.Travel * (game.Width() / 2f);
+        var reading = new PanReading(cameraView, profile.Dial.Percent, profile.MapSpeed, heldMs, m.Matches,
+            target.X, target.Y, travel.X, travel.Y, gradientSamples == 0 ? null : gradientTotal / gradientSamples);
+        scores.Record(reading);
+        if (m.Matches >= 7) current.LearnLanding(heldMs, m.Matches);
+        Android.Util.Log.Info("PSPen", $"Camera sample view={cameraView} zoom={reading.Zoom} stick={reading.Stick} " +
+            $"elapsed={heldMs}ms speed={reading.Speed:F1}px/s gradient={reading.Gradient?.ToString("F3") ?? "unknown"} " +
+            $"error={reading.Error:F1}px rateFactors={response.For(profile, target)}");
+        if (profile.Rates.AimFor(profile) != null) Storage.SaveAccuracy(this, scores);
         FinishTrial(PanOutcome.Settled, current.Remaining.Length() * game.Width() / 2, current.WithinReticle);
-        if (m.Matches >= 7) current.LearnLanding(heldMs);
         Android.Util.Log.Info("PSPen", $"Camera travel {current.Travel * game.Width() / 2} px · {m.Matches} patches");
         if (current.WithinReticle) { Land(); return; }
         if (current.Travel.Length() < .003f) { LostMap(true); return; }

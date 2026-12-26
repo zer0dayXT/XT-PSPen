@@ -232,6 +232,53 @@ public class MapTapTests
     }
 
     [Fact]
+    public void UpwardSystemPansLearnFromBothShortLandingsWithoutSlowingHorizontalMotion()
+    {
+        profile.MapSpeed = 20;
+        var response = new PanResponse();
+        void Replay(Vector2 target, Vector2 travel, int held, int matches, float expectedGain)
+        {
+            var pan = new TapPan(target / 1480, true);
+            var command = pan.Plan(profile, response);
+            pan.Observe(new(-travel * (240f / 1480), 1, matches), 480);
+            pan.LearnLanding(held, matches);
+            var factors = response.For(profile, target);
+            Assert.Equal(1, factors.X);
+            Assert.Equal(expectedGain, factors.Y, 4);
+            var next = new TapPan(target / 1480, true).Plan(profile, response);
+            Assert.True(next.Duration > command.Duration);
+            Assert.Equal(.2f, next.Stick.Length(), 5);
+        }
+        Replay(new(14.1f, -444.1f), new(-1.33f, -19.3f), 600, 27, 1f / 3);
+        Replay(new(21.08f, -430.05f), new(-.71f, -25.85f), 589, 24, 1f / 9);
+    }
+
+    [Fact]
+    public void WeakOrUnrelatedShortShiftsCannotSlowTheNextHold()
+    {
+        var response = new PanResponse();
+        var aim = new Vector2(0, -.3f);
+        response.For(profile, aim);
+        response.Learn(aim, new(0, -.013f), 8);
+        response.Learn(aim, new(0, -.005f), 50);
+        response.Learn(aim, new(.013f, 0), 30);
+        response.Learn(aim, new(0, .013f), 30);
+        Assert.Equal(Vector2.One, response.For(profile, aim));
+    }
+
+    [Fact]
+    public void SubpixelShiftsFromOneOriginAreNotCountedTwice()
+    {
+        var pan = new TapPan(new(0, -.4f), true);
+        pan.Plan(profile);
+        pan.UpdateHold(new(new(0, .5f), 1, 21), 480, 200);
+        pan.UpdateHold(new(new(0, .6f), 1, 21), 480, 400);
+        Assert.Equal(Vector2.Zero, pan.Travel);
+        pan.UpdateHold(new(new(0, 3), 1, 21), 480, 600);
+        Assert.Equal(-3f / 240, pan.Travel.Y, 5);
+    }
+
+    [Fact]
     public void StationaryOrSidewaysPatchesCannotTrainSlowSpeedOrExtendAMove()
     {
         profile.MapSpeed = 20;

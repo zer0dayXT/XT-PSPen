@@ -10,6 +10,7 @@ public partial class PenService
     readonly Handler scans = new(Looper.MainLooper!);
     bool scanQueued;
     int epoch, scanFailures;
+    long lastCapture;
     byte[]? previousFrame;
     long frameAt;
     string scanStatus = "";
@@ -140,6 +141,7 @@ public partial class PenService
     {
         int token = epoch;
         scanQueued = true;
+        delay = (int)Math.Max(delay, lastCapture + 360 - SystemClock.UptimeMillis());
         scans.PostDelayed(() =>
         {
             if (token != epoch || !mapping) return;
@@ -149,6 +151,7 @@ public partial class PenService
             if (window == null || root?.PackageName != Remote || !RemoteFocused()) { Close(); return; }
             try
             {
+                lastCapture = SystemClock.UptimeMillis();
                 TakeScreenshotOfWindow(window.Id, MainExecutor!, new FrameCallback(this, token));
             }
             catch (Exception) { ScanFailed(token, 2); }

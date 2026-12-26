@@ -213,7 +213,8 @@ public partial class PenService : AccessibilityService
             mapping = true;
             StartScans();
             scores = Storage.LoadAccuracy(this);
-            experiment = TapExperiment ? new(scores) : null;
+            rotatingView = false;
+            NewCameraView();
             AirCommand.Mapping(reader.UsesButtonInAir);
             if (reader.HasHover)
             {
@@ -520,6 +521,10 @@ public partial class PenService : AccessibilityService
     void Dispatch(Signal signal)
     {
         if (tapActive) CancelMapMove();
+        bool rotating = signal.Control == Control.RightStick && !signal.End && signal.Deflection.HasValue;
+        if (TapExperiment && ((rotating && !rotatingView) ||
+            (!signal.End && signal.Control is Control.R3 or Control.L3))) NewCameraView();
+        rotatingView = rotating;
         if (signal.Gesture == Gesture.ZoomTurn) { Turn(signal); return; }
         if (signal.End)
         {

@@ -90,6 +90,21 @@ public class MapMotionTests
     }
 
     [Fact]
+    public void PredictionOvershootDoesNotLeaveABlindGapBetweenSearchWindows()
+    {
+        var before = Stars(17);
+        var after = new byte[before.Length];
+        for (int y = 0; y < Height; y++)
+            Array.Copy(before, y * Width, after, y * Width + 85, Width - 85);
+        var reference = new PanReference(before, new(-1, 0));
+        var sample = reference.Measure(after, Width, new(1.1f, 0));
+        Assert.NotNull(sample);
+        Assert.Equal(85, sample.Value.Shift.X, 3);
+        Assert.False(reference.Settled(sample, 420));
+        Assert.True(reference.Settled(reference.Measure(after, Width, new(1.1f, 0)), 800));
+    }
+
+    [Fact]
     public void MovingObjectsOutvoteStationaryTutorialTextWhenPanning()
     {
         var start = Stars(3);

@@ -24,13 +24,29 @@ public sealed class AccuracyTotals
     }
 }
 
-// Only these counters are serialized. Partial pairs and the grid are session-only.
+// Keep a bounded, numeric history of settled moves. Images, pending pairs
+// and the learned controller state never enter the saved report.
 public sealed class AccuracyReport
 {
     public int Warmups { get; set; }
     public int Pairs { get; set; }
     public AccuracyTotals Baseline { get; set; } = new();
     public AccuracyTotals Perspective { get; set; } = new();
+    public List<PanReading> Readings { get; set; } = [];
+    public void Record(PanReading reading)
+    {
+        Readings.Add(reading);
+        if (Readings.Count > 120) Readings.RemoveRange(0, Readings.Count - 120);
+    }
+}
+
+public sealed record PanReading(int View, int Zoom, int Stick, int HeldMs, int Matches,
+    float TargetX, float TargetY, float TravelX, float TravelY, float? Gradient)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public float Speed => MathF.Sqrt(TravelX * TravelX + TravelY * TravelY) * 1000 / Math.Max(1, HeldMs);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public float Error => Vector2.Distance(new(TargetX, TargetY), new(TravelX, TravelY));
 }
 
 internal readonly record struct Landing(float Error, float Fraction, bool Hit);
@@ -49,6 +65,18 @@ public sealed class PerspectiveExperiment(AccuracyReport report)
     int pairIndex = -1;
 
     public void ClearPairs() => pending.Clear();
+
+    public PanTrial CheckDuration(TapPan pan)
+    {
+        var trial = active ?? throw new InvalidOperationException("No active trial.");
+        if (trial.Scored && pan.DurationAt(1) == pan.DurationAt(trial.Factor))
+        {
+            trial = trial with { Scored = false };
+            active = trial;
+            report.Warmups++;
+        }
+        return trial;
+    }
 
     static int Row(float y) => y < .38f ? 0 : y > .62f ? 2 : 1;
 

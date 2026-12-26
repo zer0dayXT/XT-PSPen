@@ -57,16 +57,8 @@ public sealed class PanReference(byte[] origin, Vector2 target = default)
     {
         var aim = target * (width / 2f);
         var offset = expected * (width / 2f);
-        var motion = MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true,
+        return MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true,
             target: aim, expected: offset);
-        // After zooming, the old prediction can put slow motion entirely
-        // outside the search window. Retry near the original positions.
-        if (offset.Length() < 55) return motion;
-        var nearby = MapMotion.Compare(origin, frame, width, frame.Length / width, mapPan: true, target: aim);
-        if (nearby is not { } slow || slow.Matches <= (motion?.Matches ?? 0)) return motion;
-        if (motion is { } predicted && predicted.Shift.LengthSquared() >= 4 && slow.Shift.LengthSquared() < 4)
-            return predicted;
-        return slow;
     }
 
     public bool Settled(MapMotion? sample, long sinceReleaseMs)
@@ -93,21 +85,34 @@ public sealed class PanResponse
         return speed * new Vector2(target.X < 0 ? negative.X : positive.X, target.Y < 0 ? negative.Y : positive.Y);
     }
 
-    public void Learn(Vector2 expected, Vector2 observed)
+    public void Learn(Vector2 expected, Vector2 observed, int matches = 0)
     {
+        if (expected.LengthSquared() < 1e-8f || !float.IsFinite(observed.LengthSquared())) return;
+        float progress = Vector2.Dot(expected, observed) / expected.LengthSquared();
+        float alignment = Vector2.Dot(expected, observed) / (expected.Length() * observed.Length());
+        // A 19 px landing still spans three pixels at tracking resolution.
+        // Require strong consensus and limit how much a short observation
+        // can slow the prediction. Never learn a stall or transverse motion.
+        if (observed.Length() < .018f)
+        {
+            if (matches >= 12 && observed.Length() >= .010f && expected.Length() >= .08f &&
+                progress is >= .015f and < .65f && alignment >= .97f)
+                ApplySpeed(expected, new(Math.Max(progress, 1f / 3)));
+            return;
+        }
+        if (!(alignment >= .9f)) return;
         // A large, well-aligned miss indicates a different camera speed.
         // Share the speed with the opposite direction. A well-resolved
         // diagonal also measures how perspective affects each axis.
-        float progress = Vector2.Dot(expected, observed) / expected.LengthSquared();
-        if (expected.Length() >= .08f && observed.Length() >= .018f &&
+        if (expected.Length() >= .08f &&
             progress is >= .04f and < .65f or > 1.45f and <= 12f &&
-            Vector2.Dot(expected, observed) >= .95f * expected.Length() * observed.Length())
+            alignment >= .95f)
         {
             var change = new Vector2(progress);
             if (Math.Min(Math.Abs(expected.X), Math.Abs(expected.Y)) >= .08f &&
                 Math.Min(Math.Abs(observed.X), Math.Abs(observed.Y)) >= .02f)
                 change = Vector2.Clamp(observed / expected, change * .8f, change * 1.2f);
-            speed = Vector2.Clamp(speed * change, new(.05f), new(3f));
+            ApplySpeed(expected, change);
             return;
         }
         static float Adjust(float prior, float planned, float actual)
@@ -121,6 +126,14 @@ public sealed class PanResponse
         else positive.X = Adjust(positive.X, expected.X, observed.X);
         if (expected.Y < 0) negative.Y = Adjust(negative.Y, expected.Y, observed.Y);
         else positive.Y = Adjust(positive.Y, expected.Y, observed.Y);
+    }
+
+    void ApplySpeed(Vector2 expected, Vector2 change)
+    {
+        // A near-vertical pan cannot measure horizontal speed or vice versa.
+        if (Math.Abs(expected.X) < .25f * Math.Abs(expected.Y)) change.X = 1;
+        if (Math.Abs(expected.Y) < .25f * Math.Abs(expected.X)) change.Y = 1;
+        speed = Vector2.Clamp(speed * change, new(.05f), new(3f));
     }
 }
 
@@ -147,7 +160,7 @@ public sealed class TapPan
     // the existing neutral move and up finish before the next contact.
     public void EndHold() => HoldMs = 0;
     int observedMs;
-    float plannedMs;
+    double plannedMs;
     int lastProgressMs;
     PanResponse? feedback;
 
@@ -183,22 +196,24 @@ public sealed class TapPan
         }
         // Keep the baseline rate for LearnLanding. A deliberate change in
         // hold time must not be learned a second time as a speed change.
-        plannedMs = (float)ms;
-        if (visual && aim == null && float.IsFinite(perspective))
-            ms *= Math.Clamp(perspective, .88f, 1.12f);
-        InitialMs = HoldMs = (int)Math.Clamp(Math.Round(ms), SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
+        plannedMs = ms;
+        InitialMs = HoldMs = DurationAt(visual && aim == null ? perspective : 1);
         return new(profile.Analog(Vector2.Normalize(command) * 100, true), HoldMs);
     }
+
+    public int DurationAt(float factor) => (int)Math.Clamp(
+        Math.Round(plannedMs * (float.IsFinite(factor) ? Math.Clamp(factor, .88f, 1.12f) : 1)),
+        SnapTravel.MinimumMs, SnapTravel.ConfirmedLimitMs);
 
     // Use predicted translation only to position the patch search window.
     // Measured frame motion is the sole source of progress.
     public Vector2 ExpectedShift(int videoMs) =>
         -target * (Math.Max(0, videoMs - observedMs) / (float)Math.Max(InitialMs / 2, HoldMs));
 
-    public void LearnLanding(int heldMs)
+    public void LearnLanding(int heldMs, int matches = 0)
     {
         if (heldMs >= 160 && plannedMs >= SnapTravel.MinimumMs)
-            feedback?.Learn(target * (heldMs / plannedMs), Travel);
+            feedback?.Learn(target * (float)(heldMs / plannedMs), Travel, matches);
     }
 
     public void Observe(MapMotion motion, int width) =>
@@ -207,8 +222,13 @@ public sealed class TapPan
     public bool UpdateHold(MapMotion motion, int width, int videoMs)
     {
         if (HoldMs == 0) return false;
-        Observe(motion, width);
-        observedMs = videoMs;
+        // Advance time and distance together. A subpixel sample still uses
+        // the prior origin, so accumulating it here would count it twice.
+        if (AdvanceReference(motion))
+        {
+            Observe(motion, width);
+            observedMs = videoMs;
+        }
         float progress = Vector2.Dot(target - Remaining, target) / target.LengthSquared();
         if (progress >= 1 || progress < -.08f)
         {
@@ -243,4 +263,6 @@ public sealed class TapPan
         HoldMs = next;
         return true;
     }
+
+    public static bool AdvanceReference(MapMotion motion) => motion.Shift.LengthSquared() >= .5f;
 }

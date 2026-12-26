@@ -18,9 +18,27 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
         int radius = mapPan ? 4 : 3;
         int rows = mapPan ? 20 : 10, cols = mapPan ? 30 : 12;
         int rangeX = mapPan ? 68 : 56, rangeY = mapPan ? 62 : 48;
-        // A continuous pan can travel farther than one search radius.
-        // Center the same bounded search on the predicted frame displacement.
-        int dx = (int)Math.Round(expected.X), dy = (int)Math.Round(expected.Y);
+        // Search from zero through the prediction in one pass. The first
+        // prediction after a zoom can be many times the real displacement.
+        int dx = (int)Math.Clamp(Math.Round(expected.X), -width, width);
+        int dy = (int)Math.Clamp(Math.Round(expected.Y), -height, height);
+        // Origin points are contrast peaks. Index possible matches by row
+        // once, so empty space doesn't cost an 81-pixel comparison per point.
+        List<int>[]? edges = null;
+        if (mapPan)
+        {
+            edges = new List<int>[height];
+            for (int j = radius; j < height - radius; j++)
+            {
+                var line = edges[j] = new();
+                for (int i = radius; i < width - radius; i++)
+                {
+                    int k = j * width + i;
+                    if (Math.Abs(after[k - 1] - after[k + 1]) +
+                        Math.Abs(after[k - width] - after[k + width]) >= 20) line.Add(i);
+                }
+            }
+        }
         var matches = new List<Match>();
         var center = new Vector2(width, height) / 2;
         for (int row = 2; row < rows - 2; row++)
@@ -41,17 +59,29 @@ public readonly record struct MapMotion(Vector2 Shift, float Scale, int Matches)
             }
             if (contrast < 40) continue;
             int best = mapPan ? 2100 : 700, second = best, bx = 0, by = 0;
-            for (int j = Math.Max(radius, y + dy - rangeY); j <= Math.Min(height - radius - 1, y + dy + rangeY); j++)
-            for (int i = Math.Max(radius, x + dx - rangeX); i <= Math.Min(width - radius - 1, x + dx + rangeX); i++)
+            int left = Math.Max(radius, x + Math.Min(dx, 0) - rangeX);
+            int right = Math.Min(width - radius - 1, x + Math.Max(dx, 0) + rangeX);
+            int bottom = Math.Min(height - radius - 1, y + Math.Max(dy, 0) + rangeY);
+            int a = x + y * width;
+            for (int j = Math.Max(radius, y + Math.Min(dy, 0) - rangeY); j <= bottom; j++)
             {
-                int a = x + y * width, b = i + j * width;
-                if (Math.Abs(before[a] - after[b]) > 50) continue;
-                int error = 0;
-                for (int v = -radius; v <= radius && error < second; v++)
-                for (int u = -radius; u <= radius; u++)
-                    error += Math.Abs(before[a + v * width + u] - after[b + v * width + u]);
-                if (error < best) { second = best; best = error; bx = i; by = j; }
-                else if (error < second) second = error;
+                var line = edges?[j];
+                int start = line?.BinarySearch(left) ?? left;
+                if (start < 0) start = ~start;
+                int end = line?.Count ?? right + 1;
+                for (int index = start; index < end; index++)
+                {
+                    int i = line?[index] ?? index;
+                    if (i > right) break;
+                    int b = i + j * width;
+                    if (Math.Abs(before[a] - after[b]) > 50) continue;
+                    int error = 0;
+                    for (int v = -radius; v <= radius && error < second; v++)
+                    for (int u = -radius; u <= radius; u++)
+                        error += Math.Abs(before[a + v * width + u] - after[b + v * width + u]);
+                    if (error < best) { second = best; best = error; bx = i; by = j; }
+                    else if (error < second) second = error;
+                }
             }
             if (best + 10 < second * (mapPan ? .94f : .82f))
                 matches.Add(new(new Vector2(x, y) - center, new Vector2(bx, by) - center));

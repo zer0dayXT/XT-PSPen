@@ -11,7 +11,9 @@ This branch starts at **改善** (0.35, `a0d653d`). The same moving patches used
 3. If the count stays at zero, try a more detailed part of the map with visible features above and below center. Each pair needs two similar taps in the same part of the screen and a measurable correction. Use the same zoom until a pair completes.
 4. Open **PSPen → Accuracy results · 02 Perspective** after the session. Lower error and more hits favor that approach. The human check is whether the intended object is actually selectable. See [accuracy experiment log](ACCURACY.md) for the comparison rules.
 
-Tap the comparison button to cycle through **P2 only**, **改善** and **P2 · Compare**. The first two let you try one approach without adding to the comparison. A saved manual aim correction takes priority. Timing-only mode cannot learn perspective. Pausing discards the grid and incomplete pairs. Only aggregate comparison numbers persist on the tablet.
+Tap the comparison button to cycle through **P2 only**, **改善** and **P2 · Compare**. The first two let you try one approach without adding to the comparison. A saved manual aim correction takes priority. Timing-only mode cannot learn perspective. Pausing discards the grid and incomplete pairs.
+
+In 0.38-p2, **Accuracy results** also shows the 12 most recent measured landings. The tablet saves up to 120 numerical readings alongside the comparison totals. Screenshots stay in memory. Change zoom or tilt the camera with the right stick and repeat similar taps to compare speeds. A positive gradient indicates faster motion lower on the screen. A dash means the image lacked enough features at different heights to estimate that effect. **Reset results** clears both the readings and the comparison totals.
 
 ## Tap to move
 

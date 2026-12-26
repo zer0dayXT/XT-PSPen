@@ -89,6 +89,42 @@ public class PerspectiveTests
     }
 
     [Fact]
+    public void ReadingsRetainMeasuredGradientAndDistanceButNoFrameData()
+    {
+        Assert.True(new PerspectiveGrid().Observe(22, Tilted(), out var gradient));
+        Assert.Equal(.55f, gradient, 4);
+        var report = new AccuracyReport();
+        for (int i = 1; i <= 122; i++)
+            report.Record(new(i, 22, 40, 500, 23, 33, 44, 30, 40, gradient));
+        var copy = System.Text.Json.JsonSerializer.Deserialize<AccuracyReport>(
+            System.Text.Json.JsonSerializer.Serialize(report))!;
+        Assert.Equal(120, copy.Readings.Count);
+        Assert.Equal(3, copy.Readings[0].View);
+        Assert.Equal(100, copy.Readings[^1].Speed);
+        Assert.Equal(5, copy.Readings[^1].Error);
+        Assert.Equal(gradient, copy.Readings[^1].Gradient);
+    }
+
+    [Fact]
+    public void MatchedPairsIgnoreCorrectionWhenBothPlansReachTheHoldLimit()
+    {
+        var report = new AccuracyReport();
+        var e = Learned(report);
+        var p = Profile.Assignments();
+        p.MapSpeed = 1;
+        for (int i = 0; i < 2; i++)
+        {
+            var trial = e.Begin(PerspectiveMode.Compare, new(.5f, .15f), 35, 630);
+            Assert.True(trial.Scored);
+            var pan = new TapPan(new(0, -.43f), true);
+            pan.Plan(p, perspective: trial.Applied);
+            Assert.False(e.CheckDuration(pan).Scored);
+            e.Finish(PanOutcome.Settled, 400);
+        }
+        Assert.Equal(0, report.Pairs);
+    }
+
+    [Fact]
     public void CompareUsesRealPairsOnlyAndSeparatesFailures()
     {
         var scores = new AccuracyReport();

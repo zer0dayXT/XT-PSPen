@@ -19,7 +19,7 @@ Each numbered experiment starts from the annotated **改善** tag, PSPen 0.35 at
 
 **Measurements** – Use the first settled landing for each tap. Compare mean pixel error and mean error divided by requested distance for complete pairs. Count reticle hits using the unchanged 0.35 threshold (about 22 px at 2960 px wide). Lost tracking and interruptions are counted separately for each approach. Confirmed stationary moves count as misses. Screen motion is a proxy for target position. Confirm actual object selection manually and check that loss rates are comparable before declaring improvement.
 
-**Data** – The tablet stores only the report totals under `accuracy.02.perspective`. The grid and pending pairs stay in memory. Use the results screen or the `P2` lines from `adb logcat -s PSPen:I`. The results screen can reset just these totals. Record the totals below before resetting. Avoid mixing dissimilar sessions without noting changes in view, stick settings or zoom.
+**Data** – The tablet stores the report under `accuracy.02.perspective`. From 0.38-p2 it includes the last 120 numerical landing measurements. The grid and pending pairs stay in memory. Use the results screen or the `P2` lines from `adb logcat -s PSPen:I`. Reset clears both the totals and the camera readings. Record the totals below before resetting. Avoid mixing dissimilar sessions without noting changes in view, stick settings or zoom.
 
 | Build and view | Pairs | Mean error px, 改善 / P2 | Relative error, 改善 / P2 | Hits, 改善 / P2 | Lost, 改善 / P2 | User assessment |
 |---|---:|---|---|---|---|---|
@@ -60,3 +60,22 @@ For the next trial the user chose a higher fixed speed. The paused toolbar was s
 At 40% and estimated zoom 22%, the two dispatched holds both used 75.20 px. The first targeted 640 px for 438 ms. A nearby tap queued Cross, then another tap interrupted the landing check and tracking was lost. No Cross was sent. The second targeted 695 px for 561 ms and tracking timed out after release. Neither pan produced a measured displacement or landing error. Android reported no active touch afterward.
 
 No zoom commands or perspective corrections were recorded in either gameplay run on this build. The 40% trial cannot establish a change in camera speed or accuracy. Diagnose the missing frame measurements before comparing perspective modes again.
+
+### 0.38-p2 · 2026-12-26 · awaiting gameplay
+
+The two short upward readings from 0.37 now lengthen the next vertical hold in a replay test. The horizontal rate stays unchanged. Another test recovers an 85 px translation that fell in the gap between the old search windows. Equal baseline and adjusted durations are now excluded from scoring. The saved 0.36 pair remains in the historical total.
+
+On the SM-X930, Check frames found the reticle and 81–82 matching patches in stationary PXPlay frames. With Shizuku running, Test stick received 75.20 px horizontally for 320 ms and diagonally for 641 ms. Android reported no remaining touch. Neither check sent game input. These checks do not measure gameplay accuracy.
+
+### Camera model and measurement plan
+
+The latest PC release I could verify was 4.6.2. Paradox announced a 4.3-equivalent console update separately. [PC release listing](https://store.steampowered.com/app/281990/Stellaris/?l=english) · [Paradox release announcement](https://www.paradoxinteractive.com/media/press-releases/paradox-interactive/new-willpower-expansion-available-today-for-stellaris)
+
+An [early PC developer diary](https://store.steampowered.com/oldnews/?appgroupname=Stellaris&appids=281990&enddate=1462086000&feed=steam_community_announcements&l=greek) illustrates a configurable camera field of view. I found no verified current console formula relating tilt, trigger time, stick deflection and pixel velocity. Even a known field of view would leave camera depth, input response and streaming delay unknown. No PC camera constants were imported.
+
+Keep the stick at 40%. Start with two similar upward taps, then repeat horizontally and diagonally. Allow each landing to settle. Change one variable at a time. Repeat at a second zoom and then after a right-stick camera rotation. PSPen measures ordinary taps automatically. No manual star marking is required. Keep system and galaxy observations separate.
+
+- Use the vector from the reticle to the pen as the target. For each matching frame pair, reverse the observed star translation and convert it to display pixels. The residual is the target vector minus accumulated travel. The reported speed is travel divided by actual stick hold time, including the effects of acceleration and coast.
+- Estimate apparent tilt from patches moving together in different screen rows. Fit projected patch travel against normalized screen height. Divide its slope by the fitted center travel to get a dimensionless gradient. A gradient of 0.4 predicts about 0.9 times the center rate at quarter height and 1.1 times at three-quarter height. This example illustrates the calculation. The game does not report pitch in degrees. Poor vertical coverage leaves the gradient unknown.
+- Use the estimated zoom band and the route across the perspective grid to adjust initial duration. Compare equivalent headings and distances at fixed zoom and view. A camera rotation, map toggle or resume starts a new view. An unobserved camera change made outside PSPen can invalidate these groupings.
+- Check `Pan frame` for image age, cursor detection and patch votes. `Camera sample` gives the view, estimated zoom, slider, duration, effective speed, gradient, error and rate factors. Treat interrupted and lost moves separately. Verify estimated hits with the player. A passing stationary frame check alone cannot establish that the map was tracked correctly.

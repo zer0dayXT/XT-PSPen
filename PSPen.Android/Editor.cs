@@ -55,11 +55,20 @@ public partial class MainActivity
         Result("改善   ·   Baseline", report.Baseline);
         Result("02   ·   Perspective", report.Perspective);
         Label(panel, $"{report.Warmups} taps without a usable correction. Only completed pairs count toward error and hits. Confirm actual object selection in Stellaris.", 14, Subtle);
+        if (report.Readings.Count > 0)
+        {
+            Label(panel, "Recent camera measurements", 18, Mint, true);
+            Label(panel, "Newest first. Speed is estimated travel per second of stick input. A new view starts on resume, camera rotation or a map switch. A positive gradient means faster movement lower on the screen.", 14, Subtle);
+            foreach (var r in report.Readings.TakeLast(12).Reverse())
+                Label(panel, $"View {r.View}   ·   Zoom ≈{r.Zoom}%   ·   Stick {r.Stick}%   ·   {r.HeldMs} ms\n" +
+                    $"Target ({r.TargetX:F0}, {r.TargetY:F0})   ·   Travel ({r.TravelX:F0}, {r.TravelY:F0}) px\n" +
+                    $"{r.Speed:F0} px/s   ·   Error {r.Error:F0} px   ·   Gradient {r.Gradient?.ToString("F2") ?? "—"}", 14);
+        }
         new AlertDialog.Builder(this)!.SetTitle("Camera accuracy")!.SetView(scroll)!
             .SetPositiveButton("Done", (_, _) => { })!
             .SetNeutralButton("Reset results", (_, _) =>
                 new AlertDialog.Builder(this)!.SetTitle("Clear perspective results?")!
-                    .SetMessage("This clears only the comparison counts and errors for experiment 02.")!
+                    .SetMessage("This clears experiment 02 comparison totals and camera measurements.")!
                     .SetPositiveButton("Clear", (_, _) => Storage.SaveAccuracy(this, new()))!
                     .SetNegativeButton("Cancel", (_, _) => { })!.Show())!.Show();
     }
