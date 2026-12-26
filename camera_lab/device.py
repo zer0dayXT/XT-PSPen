@@ -1,6 +1,5 @@
 """SM-X930 camera-only controls. No game images are written to disk."""
 import os
-import re
 import shutil
 import subprocess as sp
 import threading
@@ -11,9 +10,9 @@ import av
 import cv2 as cv
 import numpy as np
 
-ADB = [os.environ.get("ADB") or shutil.which("adb") or
-       r"C:\Program Files (x86)\Android\android-sdk\platform-tools\adb.exe",
-       "-s", os.environ.get("ANDROID_SERIAL", "R5GL35JT2EF")]
+ADB = [os.getenv("ADB") or shutil.which("adb") or "adb"]
+if os.getenv("ANDROID_SERIAL"):
+    ADB += ["-s", os.environ["ANDROID_SERIAL"]]
 W, H = 2960, 1848
 PTR = np.array([1480., 924.])
 REMOTE = "psplay.grill.com/com.grill.psplay.RemoteActivity"
@@ -36,6 +35,8 @@ def neutral():
 
 def inspect():
     focused()
+    if shell("getprop ro.product.model")!="SM-X930":
+        raise RuntimeError("Unexpected device")
     views = shell("dumpsys activity " + REMOTE)
     if not all(token in views for token in ("0,91-2960,1756", "0,0-2960,1848",
                "455,1393-910,1848", "2050,1393-2505,1848", "40,40-267,267", "188,40-415,267")):
@@ -152,40 +153,6 @@ def map_frame(video):
             return frame
         time.sleep(.045)
     raise RuntimeError("Paused HUD or map cursor not confirmed")
-
-
-def pulse(video, control, xy, ms):
-    x, y = CONTROLS[control]
-    analog = control in ("left", "right")
-    if not (20 <= ms <= 1600 and np.isfinite(ms) and np.linalg.norm(xy) <= 1.00001):
-        raise ValueError("Invalid pulse")
-    if analog != (np.linalg.norm(xy) > 0):
-        raise ValueError("Invalid control vector")
-    xx, yy = np.array([x, y]) + np.array(xy)*188
-    guard(video)
-    # Run the entire contact on-device so host scheduling cannot strand DOWN.
-    touch = "cmd input touchscreen -d 0 motionevent"
-    up = f"{touch} UP {x} {y}"
-    move = f"sleep .040; {touch} MOVE {xx:.3f} {yy:.3f} || exit 2;" if analog else ""
-    center = f"{touch} MOVE {x} {y};" if analog else ""
-    command = f"""trap '{up}' EXIT; date +%s%N
-    {touch} DOWN {x} {y} || exit 1; {move}
-    date +%s%N; sleep {ms/1000:.5f}; {center}
-    date +%s%N; {up} || exit 3; trap - EXIT; date +%s%N"""
-    t0 = clock()
-    try:
-        stamps = [int(s)*1e-9 for s in shell(command).splitlines() if s.isdigit()]
-        t1 = clock()
-        if len(stamps) != 4:
-            raise RuntimeError("Missing device timestamps")
-    finally:
-        if not neutral():
-            shell(f"{touch} CANCEL {x} {y}")
-            raise RuntimeError("Contact did not release normally. Stopping.")
-    base = (t0 + t1 - stamps[-1] + stamps[0])/2
-    begin = stamps[1] if analog else stamps[0]
-    end = stamps[2] if analog else stamps[3]
-    return base + begin - stamps[0], (end - begin)*1000, (t1-t0-stamps[-1]+stamps[0])*500
 
 
 if __name__ == "__main__":

@@ -4,6 +4,10 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
+**Test 2 · 0.40-test2** adds a measured camera model to the 改善 build. On the SM-X930 use **Map 40%**, full-screen landscape and the existing PXPlay stick layout. Start with a nearby point in the Arrakis system while the warm star and orbit lines are visible. **Check frames** on the paused toolbar logs a **System check** when the detector recognizes a view. During play look for **System pan** and **System landing** in PSPen logcat.
+
+The planner estimates orbit flattening and checks the apparent star size before choosing the angle and hold time. It can add one short correction after two consistent frames. Other speeds, explicit aim calibrations, unsupported distances and views without a confident match keep the earlier planner described below. The calibration is local to the measured system views. See the [Test 2 measurements and limits](camera_lab/README.md).
+
 1. Use **Stellaris · S Pen 19** with **Use offline camera map** and **Tap to move on the map** enabled. In the full-screen PXPlay session, press **▶ PSPen**. Wait for **Map auto**.
 2. Tap a point on the map once with the S Pen. PSPen holds the stick at one angle and strength until release. Tap near the **original screen position** within two seconds for Cross. While moving, extra taps there within that window keep one selection queued for arrival. A farther or later tap cancels the queued selection and releases the stick at center before the next move.
 3. Set **Edit mappings → Map taps → Second tap for Cross** to 0.1–5 seconds and **Distance from first tap** to 4–80 dp. The defaults are 2 seconds and 24 dp. Pause and resume mapping after editing.

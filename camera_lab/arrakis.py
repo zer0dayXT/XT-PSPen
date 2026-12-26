@@ -50,15 +50,33 @@ def check(f):
         raise RuntimeError("Need paused map with visible reticle")
     return star(f)
 
+def snapshot():
+    for i in range(4):
+        inspect()
+        f=shot()
+        if not paused(f) or overlay(): raise RuntimeError("Paused stream not confirmed")
+        if reticle(f)[0]>=12:
+            try: star(f)
+            except ValueError: continue
+            return f
+    raise RuntimeError("No reliable cursor and star pair")
 
-def measure(control,angle,ms,state,role,video=None):
+
+def measure(control,angle,ms,state,role,video=None,expected=None):
     inspect()
-    f=guard(video) if video else shot()
+    f=guard(video) if video else snapshot()
     start=check(f)
+    if expected is not None and np.linalg.norm(start[:3]-expected[:3])>4:
+        raise RuntimeError("Pose changed after prediction")
     xy=vec(angle) if control in ("right","left") else np.zeros(2)
     if not (950<start[0]<1910 and 520<start[1]<1350):
         raise RuntimeError("Leave room to track")
-    if not (DATA/"timing.csv").is_file(): raise RuntimeError("Run preflight")
+    for filename,count,key,limit in [("timing.csv",8,"measured",25),("preflight.csv",10,"error",1.5)]:
+        with (DATA/filename).open() as file:
+            rows=list(csv.DictReader(file))[-count:]
+        if len(rows)!=count or any(r["released"]!="True" or
+            abs(float(r[key])-float(r.get("requested",0)))>limit for r in rows):
+            raise RuntimeError("Repeat preflight on the consuming overlay")
     ident=uuid.uuid4().hex[:10]
     stamp=datetime.now(timezone.utc).isoformat()
     focused()
@@ -76,7 +94,13 @@ def measure(control,angle,ms,state,role,video=None):
             except ValueError: continue
             trace.append([round(1000*(t-t0),2),*value.round(2)])
         record("timelines.csv",id=ident,call_ms=1000*(t1-t0),samples=json.dumps(trace))
-    end=check(guard(video) if video else shot())
+    for attempt in range(3):
+        try:
+            end=check(guard(video) if video else shot())
+            break
+        except (RuntimeError, ValueError):
+            if attempt==2: raise
+            time.sleep(.2)
     delta=end-start
     print(ident,role,control,angle,held,start.round(2),end.round(2),"delta",delta[:3].round(2),flush=True)
     record("landings.csv",id=ident,role=role,state=state,control=control,angle=angle,

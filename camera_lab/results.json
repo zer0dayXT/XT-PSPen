@@ -1,0 +1,87 @@
+{
+  "inputs": 124,
+  "released": 124,
+  "missing_landings": [
+    "f43409b946",
+    "fef22d945b",
+    "bc9977ae8d",
+    "373f813a45"
+  ],
+  "hold_abs_error_ms": {
+    "n": 124,
+    "median": 2.0,
+    "mean": 2.39,
+    "p95": 6.0,
+    "max": 10.0
+  },
+  "first_visible_ms_from_host_call": {
+    "n": 48,
+    "median": 418.2,
+    "mean": 441.07,
+    "p95": 554.41,
+    "max": 1076.71
+  },
+  "initial": {
+    "first": {
+      "n": 14,
+      "median": 9.25,
+      "mean": 11.18,
+      "p95": 29.44,
+      "max": 51.09
+    },
+    "final": {
+      "n": 14,
+      "median": 6.46,
+      "mean": 6.01,
+      "p95": 11.05,
+      "max": 11.97
+    },
+    "trims": 3,
+    "start_range": [
+      39.669038121679996,
+      275.2793717822157
+    ]
+  },
+  "refined": {
+    "first": {
+      "n": 7,
+      "median": 5.76,
+      "mean": 5.0,
+      "p95": 9.0,
+      "max": 9.02
+    },
+    "final": {
+      "n": 7,
+      "median": 5.76,
+      "mean": 5.0,
+      "p95": 9.0,
+      "max": 9.02
+    },
+    "trims": 0,
+    "start_range": [
+      43.00063500728458,
+      223.0534132565823
+    ]
+  },
+  "reserved_J": {
+    "first": {
+      "n": 6,
+      "median": 4.48,
+      "mean": 4.88,
+      "p95": 9.0,
+      "max": 9.02
+    },
+    "final": {
+      "n": 6,
+      "median": 4.48,
+      "mean": 4.88,
+      "p95": 9.0,
+      "max": 9.02
+    },
+    "trims": 0,
+    "start_range": [
+      43.00063500728458,
+      223.0534132565823
+    ]
+  }
+}

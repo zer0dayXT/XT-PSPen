@@ -1,10 +1,11 @@
 """Physical tablet preflight. Run only on PSPen's consuming Check layout panel."""
 import csv
+import re
 from pathlib import Path
 from device import *
 
 ROOT=Path(__file__).parent
-DATA=ROOT/"data"
+DATA=Path(os.environ.get("PSPEN_LAB_DATA", ROOT/"output"))
 def record(file,**values):
     DATA.mkdir(exist_ok=True)
     path=DATA/file
@@ -47,7 +48,7 @@ def timed(control,xy,ms):
     if not 60<=ms<=1250 or control not in CONTROLS:
         raise ValueError("Invalid duration or control")
     analog=control in ("left","right")
-    if abs(np.linalg.norm(xy)-(.4 if analog else 0))>.00001:
+    if not np.isfinite(xy).all() or abs(np.linalg.norm(xy)-(.4 if analog else 0))>.00001:
         raise ValueError("Only preflight strength supported")
     start=f"sleep .040; {cmd} MOVE {d};" if analog else ""
     end=f"{cmd} MOVE {c};" if analog else ""
