@@ -94,7 +94,7 @@ public partial class PenService
                 {
                     var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, out _, true);
                     if (pose is { } p)
-                        Android.Util.Log.Info("PSPen", $"System check · pitch ratio {p.Pitch:F2} · radius {p.Radius:F1} · star {p.Star} · score {p.Confidence:F2}");
+                        Android.Util.Log.Info("PSPen", $"System check · {p.Camera} · pitch ratio {p.Pitch:F2} · radius {p.Radius:F1} · reference {p.Star} · score {p.Confidence:F2}");
                     return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth, mapPan: true), visible);
                 });
                 if (owner.mapping || Current != owner || !owner.RemoteFocused()) return;
@@ -201,8 +201,8 @@ public partial class PenService
             bool experiment = owner.TapExperiment;
             int width = experiment ? TapWidth : ScanWidth;
             var measured = experiment && at > owner.deflectedAt + 100 ? owner.reference : null;
-            var leg = owner.checkpoint;
-            bool settling = leg != null && !owner.stickBusy && at - owner.releasedAt >= 500;
+            var move = owner.cameraMove;
+            bool settling = move != null && !owner.stickBusy && at - owner.releasedAt >= 500;
             var expected = measured != null && owner.pan is { } current
                 ? current.ExpectedShift(owner.VideoMs(at)) : Vector2.Zero;
             try
@@ -212,9 +212,9 @@ public partial class PenService
                 {
                     var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, out var fine, estimate);
                     int height = gray.Length / width;
-                    var motion = leg != null ? null : experiment ? measured?.Measure(gray, width, expected)
+                    var motion = move != null ? null : experiment ? measured?.Measure(gray, width, expected)
                         : before == null ? null : MapMotion.Compare(before, gray, width, height);
-                    var result = settling && fine != null ? leg?.Measure(fine, pose) : null;
+                    var result = settling && fine != null ? move?.Measure(fine, pose) : null;
                     return (gray, motion, visible, pose, fine, result);
                 });
                 owner.ui.Post(() =>
@@ -223,7 +223,7 @@ public partial class PenService
                     owner.previousFrame = frame;
                     owner.systemView = view;
                     owner.detailFrame = detail;
-                    if (experiment) owner.TapFrame(at, measured, motion, cursor, leg, landing);
+                    if (experiment) owner.TapFrame(at, measured, motion, cursor, move, landing);
                     else owner.ScanFrame(at, motion);
                 });
             }

@@ -41,7 +41,7 @@ public class ProjectionTests
     {
         Assert.Null(SystemProjection.Detect(new int[960 * 600]));
         Assert.Null(SystemProjection.Detect([]));
-        Assert.Null(View.Plan(new(600, 0)));
+        Assert.Null(View.Plan(new(6000, 0)));
         Assert.Null(View.Plan(new(float.NaN, 10)));
         Assert.Null((View with { Radius = 28 }).Plan(new(42, 0)));
         Assert.Null((View with { Confidence = .1f }).Plan(new(42, 0)));

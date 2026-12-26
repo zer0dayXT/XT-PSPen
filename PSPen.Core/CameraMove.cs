@@ -3,7 +3,7 @@ using System.Numerics;
 namespace PSPen.Core;
 
 // Coordinates are offsets from the reticle in 2960-wide display pixels.
-// A checkpoint keeps one immutable image from before the pulse. Only the
+// A move keeps one immutable image from before the pulse. Only the
 // small patches around the tap are searched in subsequent images.
 public sealed class TargetPatch
 {
@@ -101,39 +101,33 @@ public sealed class TargetPatch
 public readonly record struct Landing(Vector2 Residual, bool Local);
 
 // Immutable per-contact state. Camera processing may finish after a replacement
-// tap, so the Android service also checks the identity of this leg on delivery.
-public sealed class Checkpoint
+// tap, so the Android service also checks the identity of this move on delivery.
+public sealed class CameraMove
 {
-    public const int Limit = 10;
     public required Vector2 Target { get; init; }
-    public required Vector2 Expected { get; init; }
     public required TapPulse Pulse { get; init; }
     public required TargetPatch Patch { get; init; }
-    public required SystemProjection? View { get; init; }
-    public int Number { get; init; }
+    public required SystemProjection View { get; init; }
 
-    public static Checkpoint? Create(Vector2 target, byte[]? image, SystemProjection? view, int number = 1)
+    public static CameraMove? Create(Vector2 target, byte[]? image, SystemProjection? view)
     {
-        if (image == null || number > Limit || target.Length() <= 9) return null;
-        var patch = new TargetPatch(image, target);
-        if (view is not { Supported: true }) view = null;
-        if (view == null && !patch.Usable) return null;
-        // E is a measured intermediate pitch. Without a registered orbit,
-        // allow a shorter probe and require direct evidence of target motion.
-        var model = view ?? new SystemProjection(default, 69, .64f, 1);
-        if (model.Checkpoint(target, view == null, out var expected) is not { } pulse) return null;
-        return new() { Target = target, Expected = expected, Pulse = pulse, View = view, Patch = patch, Number = number };
+        if (image?.Length != 960 * 600 || view is not { } pose || pose.Plan(target) is not { } pulse)
+            return null;
+        return new() { Target = target, Pulse = pulse, View = pose, Patch = new(image, target) };
     }
 
     public Landing? Measure(byte[] image, SystemProjection? end)
     {
         Vector2? projected = null;
-        if (View is { } start && end is { Supported: true } finish)
+        // Sol's fleet labels identify a measured view but can reflow. Never
+        // use their translation as evidence that the tapped object arrived.
+        if (end is { } current && current.Camera != View.Camera) return null;
+        if (View.Camera == CameraProfile.Arrakis && end is { Supported: true } finish)
         {
-            projected = start.Remaining(Target, finish);
+            projected = View.Remaining(Target, finish);
             if (!projected.HasValue) return null;
         }
-        var local = Patch.Locate(image, projected ?? Expected, projected.HasValue ? 17 : 50);
+        var local = Patch.Locate(image, projected ?? Vector2.Zero, projected.HasValue ? 17 : 50);
         if (projected is { } p)
         {
             // Fixed stars in the backdrop can dominate the local search. Only
@@ -145,16 +139,5 @@ public sealed class Checkpoint
             return new(p, false);
         }
         return local is { } tracked ? new(tracked, true) : null;
-    }
-
-    public bool CanContinue(Vector2 residual)
-    {
-        if (Number >= Limit || residual.Length() <= 11) return false;
-        Vector2 travel = Target - residual;
-        float initial = Target.Length();
-        if (residual.Length() >= initial - Math.Max(6, initial * .05f) ||
-            Vector2.Dot(travel, Target) < .75f * travel.Length() * initial) return false;
-        // Permit one small overshoot correction only after substantial progress.
-        return Vector2.Dot(Target, residual) >= 0 || residual.Length() < Math.Min(65, initial * .5f);
     }
 }

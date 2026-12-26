@@ -16,7 +16,7 @@ public partial class PenService
     PanReference? reference;
     SystemProjection? systemView;
     byte[]? detailFrame;
-    Checkpoint? checkpoint;
+    CameraMove? cameraMove;
     long journeyStarted;
     TapPan? waitingForFrame;
     Vector2? priorResidual;
@@ -40,7 +40,7 @@ public partial class PenService
 
     void CancelMapMove()
     {
-        checkpoint = null;
+        cameraMove = null;
         waitingForFrame = null;
         if (stickBusy) output.Cancel();
         stickBusy = false;
@@ -90,7 +90,7 @@ public partial class PenService
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
         bool interrupting = pan != null;
-        checkpoint = null;
+        cameraMove = null;
         waitingForFrame = null;
         reference = null;
         if (stickBusy && pan is { } prior)
@@ -124,10 +124,10 @@ public partial class PenService
             map.Width == 2960 && map.Height == 1848 &&
             Math.Abs(map.Radii[Control.LeftStick] * map.Height - 188) < 1 &&
             profile.Rates.AimFor(profile) == null && Math.Abs(profile.Drive.StickPercent - 40) < .01;
-        var leg = calibrated ? Checkpoint.Create(current.Remaining * 1480, detailFrame, systemView) : null;
-        if (leg == null && tracking)
+        var move = calibrated ? CameraMove.Create(current.Remaining * 1480, detailFrame, systemView) : null;
+        if (move == null && tracking)
             Android.Util.Log.Info("PSPen", $"Standard pan · calibrated={calibrated} · pose={systemView?.Pitch:F2} · detail={detailFrame?.Length}");
-        StartPan(current, leg);
+        StartPan(current, move);
     }
 
     void SelectMapTarget()
@@ -138,17 +138,17 @@ public partial class PenService
         controller!.Press(Control.Cross);
     }
 
-    void StartPan(TapPan current, Checkpoint? leg)
+    void StartPan(TapPan current, CameraMove? move)
     {
         if (!mapping || !tapActive || pan != current || !RemoteFocused() || !Authorized ||
             blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
         reference = tracking && previousFrame != null ? new PanReference(previousFrame, current.Remaining) : null;
         ui.PostDelayed(() => { if (pan == current) LostMap(); }, 20000);
-        checkpoint = leg;
+        cameraMove = move;
         priorResidual = null;
-        var pulse = current.Plan(profile, response, leg?.Pulse);
-        if (leg != null)
-            Android.Util.Log.Info("PSPen", $"Checkpoint {leg.Number} · pitch={leg.View?.Pitch:F2} · radius={leg.View?.Radius:F1} · patches={leg.Patch.Usable} · expected residual {leg.Expected} px");
+        var pulse = current.Plan(profile, response, move?.Pulse);
+        if (move != null)
+            Android.Util.Log.Info("PSPen", $"Acceleration pan · profile={move.View.Camera} · pitch={move.View.Pitch:F2} · radius={move.View.Radius:F1} · patches={move.Patch.Usable}");
         deflectedAt = SystemClock.UptimeMillis() + Controller.SettleMs;
         releasedAt = long.MaxValue;
         stickBusy = true;
@@ -175,7 +175,7 @@ public partial class PenService
     {
         if (tracking) Android.Util.Log.Info("PSPen", $"Map arrived · estimated error {measuredError ?? pan?.Remaining.Length() * game.Width() / 2:F1} px");
         pan = null;
-        checkpoint = null;
+        cameraMove = null;
         waitingForFrame = null;
         reference = null;
         if (taps.Arrive()) SelectMapTarget();
@@ -189,7 +189,7 @@ public partial class PenService
             : "Tracking lost. Movement stopped.", ToastLength.Short)!.Show();
     }
 
-    void TapFrame(long at, PanReference? measured, MapMotion? motion, bool cursor, Checkpoint? sampledLeg, Landing? landing)
+    void TapFrame(long at, PanReference? measured, MapMotion? motion, bool cursor, CameraMove? sampledMove, Landing? landing)
     {
         scanFailures = 0;
         frameAt = at;
@@ -197,7 +197,7 @@ public partial class PenService
         // Count processing time toward the interval. Keep captures serialized
         // and leave Android's screenshot rate limiter enough room.
         int age = (int)Math.Clamp(SystemClock.UptimeMillis() - at, 0, 340);
-        ScheduleScan(checkpoint == null ? 360 : 360 - age);
+        ScheduleScan(cameraMove == null ? 360 : 360 - age);
         if (cursor)
         {
             missedFrames = 0;
@@ -211,8 +211,8 @@ public partial class PenService
             if (at >= journeyStarted + 200 && (manualMap || cursor)) BeginPan(current);
             return;
         }
-        if (measured == null || measured != reference || sampledLeg != checkpoint) return;
-        if (checkpoint is { } leg)
+        if (measured == null || measured != reference || sampledMove != cameraMove) return;
+        if (cameraMove is { } move)
         {
             if (stickBusy || at - releasedAt < 500) return;
             if (at - releasedAt > 3200 || at - journeyStarted > 30000) { LostMap(); return; }
@@ -223,15 +223,11 @@ public partial class PenService
             priorResidual = residual;
             if (last == null || Vector2.Distance(last.Value, residual) > 4) return;
             float errorPx = residual.Length();
-            Android.Util.Log.Info("PSPen", $"Checkpoint {leg.Number} landing · local={sample.Local} · residual {residual} px · error {errorPx:F1}");
+            Android.Util.Log.Info("PSPen", $"Single landing · local={sample.Local} · residual {residual} px · error {errorPx:F1}");
             if (errorPx <= 11) { Land(errorPx); return; }
-            if (leg.CanContinue(residual) && Checkpoint.Create(residual, detailFrame, systemView, leg.Number + 1) is { } next)
-            {
-                var continuation = pan = new TapPan(residual / 1480, true);
-                StartPan(continuation, next);
-                return;
-            }
-            LostMap(Vector2.Distance(leg.Target, residual) < 3);
+            // A missed landing clears any pending Cross. Never start another hold.
+            CancelMapMove();
+            Toast.MakeText(this, "Outside the reticle. Tap again to aim.", ToastLength.Short)!.Show();
             return;
         }
         if (stickBusy || at < releasedAt + 120)
