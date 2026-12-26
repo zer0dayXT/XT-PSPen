@@ -86,8 +86,9 @@ def reticle(frame):
 
 class Video:
     """Decode raw AVC over USB. Timestamp arrival before decoding each chunk."""
-    def __init__(self):
-        self.frames = deque(maxlen=82)
+    def __init__(self, full_rate=False):
+        self.full_rate = full_rate
+        self.frames = deque(maxlen=360 if full_rate else 82)
         self.proc = None
         self.closed = False
 
@@ -104,7 +105,8 @@ class Video:
     def read(self):
         while not self.closed:
             p = self.proc = sp.Popen(ADB + ["exec-out", "screenrecord", "--output-format=h264",
-                "--size", "1920x1200", "--bit-rate", "14M", "--time-limit", "0", "-"],
+                "--size", "1280x800" if self.full_rate else "1920x1200",
+                "--bit-rate", "20M", "--time-limit", "0", "-"],
                 stdout=sp.PIPE, bufsize=0)
             decoder = av.CodecContext.create("h264", "r")
             decoder.thread_count = 1
@@ -114,7 +116,7 @@ class Video:
                     for packet in decoder.parse(chunk):
                         for frame in decoder.decode(packet):
                             bgr = frame.to_ndarray(format="bgr24")
-                            if not self.frames or now-self.frames[-1][0] >= .035:
+                            if self.full_rate or not self.frames or now-self.frames[-1][0] >= .035:
                                 self.frames.append((now, bgr))
             finally:
                 if p.poll() is None:

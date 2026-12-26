@@ -3,9 +3,9 @@ from arrakis import *
 import argparse
 
 
-def sweep(state,plan,temporal=False):
+def sweep(state,plan,temporal=False,full_rate=False):
     from contextlib import nullcontext
-    with Video() if temporal else nullcontext() as v:
+    with Video(full_rate) if temporal or full_rate else nullcontext() as v:
         time.sleep(.8)
         first=None
         for ms,angle in plan:
@@ -25,5 +25,6 @@ if __name__=="__main__":
     p.add_argument("state")
     p.add_argument("plan",type=json.loads)
     p.add_argument("--temporal",action="store_true")
+    p.add_argument("--full-rate",action="store_true")
     args=p.parse_args()
-    sweep(args.state,args.plan,args.temporal)
+    sweep(args.state,args.plan,args.temporal,args.full_rate)
