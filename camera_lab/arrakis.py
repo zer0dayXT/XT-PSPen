@@ -1,0 +1,95 @@
+"""Arrakis measurement. Full screenshots for geometry, AVC only for motion timelines."""
+import json,uuid
+from datetime import datetime,timezone
+from preflight import *
+
+def star(frame):
+    # The only large orange disc in the central area of the paused Arrakis system.
+    h,w=frame.shape[:2]
+    s=w/W
+    x0,y0=int(.22*w),int(.20*h)
+    b,g,r=cv.split(frame[y0:int(.78*h),x0:int(.76*w)].astype(np.float32))
+    light=np.uint8((r>214)&(g>107)&(r-b>104)&(r-g>10))
+    if not light.any(): raise ValueError("No bright objects")
+    _,_,stat,centers=cv.connectedComponentsWithStats(light)
+    k=1+stat[1:,4].argmax()
+    if stat[k,4]<1400*s*s: raise ValueError("No visible star")
+    q=centers[k]
+    radius=stat[k,2]*.44
+    # Fleet banners can split the disc into disjoint arcs.
+    parts=stat[(np.linalg.norm(centers-q,axis=1)<radius*2.35)&(stat[:,4]>stat[k,4]*.12)]
+    if stat[k,3]<stat[k,2]*.7 and len(parts)>1:
+        lo=parts[:,:2].min(axis=0)
+        hi=(parts[:,:2]+parts[:,2:4]).max(axis=0)
+        q=(lo+hi)/2
+        radius=(hi-lo).mean()/2
+    theta=np.arange(128)*np.pi/64
+    uv=np.c_[np.cos(theta),np.sin(theta)]
+    for i in range(5):
+        d=np.arange(max(4,radius*(.5 if i==0 else .8)),radius*1.35+4,.25)
+        grid=(q+uv[:,None]*d[None,:,None]).astype(np.float32)
+        ray=cv.remap(g,grid,None,cv.INTER_LINEAR)
+        hot=cv.remap(r-b,grid,None,cv.INTER_LINEAR)
+        strength=(ray[:,:-12]-ray[:,12:])*(hot[:,:-12]>75)
+        j=strength.argmax(axis=1)
+        rad=d[j+6]
+        good=strength.max(axis=1)>18
+        if good.sum()<42: raise ValueError("Too few rays")
+        ok=good&(abs(rad-np.median(rad[good]))<max(2,11*s/(1+i)))
+        if ok.sum()<40: raise ValueError(f"Star occluded {ok.sum()}")
+        design=np.c_[uv[ok],np.ones(ok.sum())]
+        if np.linalg.cond(design)>5: raise ValueError("Ambiguous limb")
+        dx,dy,radius=np.linalg.lstsq(design,rad[ok],rcond=None)[0]
+        q+=[dx,dy]
+    if not 22<radius/s<120 or np.hypot(dx,dy)>1: raise ValueError("Star fit failed")
+    return np.r_[(q+[x0,y0])/[s,h/H],radius/s,ok.sum()]
+
+
+def check(f):
+    if not paused(f) or reticle(f)[0]<12 or overlay():
+        raise RuntimeError("Need paused map with visible reticle")
+    return star(f)
+
+
+def measure(control,angle,ms,state,role,video=None):
+    inspect()
+    f=guard(video) if video else shot()
+    start=check(f)
+    xy=vec(angle) if control in ("right","left") else np.zeros(2)
+    if not (950<start[0]<1910 and 520<start[1]<1350):
+        raise RuntimeError("Leave room to track")
+    if not (DATA/"timing.csv").is_file(): raise RuntimeError("Run preflight")
+    ident=uuid.uuid4().hex[:10]
+    stamp=datetime.now(timezone.utc).isoformat()
+    focused()
+    t0=clock()
+    held=timed(control,xy,ms)
+    t1=clock()
+    record("inputs.csv",id=ident,utc=stamp,role=role,state=state,control=control,angle=angle,
+           x=xy[0],y=xy[1],requested=ms,held=held,released=True)
+    time.sleep(1.05)
+    trace=[]
+    if video:
+        for t,img in list(video.frames):
+            if t<t0-.15: continue
+            try: value=star(cv.resize(img,(960,600),interpolation=cv.INTER_AREA))
+            except ValueError: continue
+            trace.append([round(1000*(t-t0),2),*value.round(2)])
+        record("timelines.csv",id=ident,call_ms=1000*(t1-t0),samples=json.dumps(trace))
+    end=check(guard(video) if video else shot())
+    delta=end-start
+    print(ident,role,control,angle,held,start.round(2),end.round(2),"delta",delta[:3].round(2),flush=True)
+    record("landings.csv",id=ident,role=role,state=state,control=control,angle=angle,
+           requested=ms,held=held,x=start[0],y=start[1],radius=start[2],rays=start[3],
+           x1=end[0],y1=end[1],r1=end[2],rays1=end[3],dx=delta[0],dy=delta[1],
+           initial=np.linalg.norm(start[:2]-PTR),error=np.linalg.norm(end[:2]-PTR))
+    if abs(held-ms)>35: raise RuntimeError("Dispatcher timing out of range")
+    return start,end,held
+
+
+if __name__=="__main__":
+    inspect()
+    print(check(shot()))
+    with Video() as v:
+        time.sleep(1)
+        print(check(guard(v)))

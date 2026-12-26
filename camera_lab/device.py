@@ -86,8 +86,7 @@ def reticle(frame):
 class Video:
     """Decode raw AVC over USB. Timestamp arrival before decoding each chunk."""
     def __init__(self):
-        self.frames = deque(maxlen=32)
-        self.history = deque(maxlen=100)
+        self.frames = deque(maxlen=82)
         self.proc = None
         self.closed = False
 
@@ -114,9 +113,8 @@ class Video:
                     for packet in decoder.parse(chunk):
                         for frame in decoder.decode(packet):
                             bgr = frame.to_ndarray(format="bgr24")
-                            self.frames.append((now, bgr))
-                            if not self.history or now-self.history[-1][0] >= .035:
-                                self.history.append((now, cv.cvtColor(bgr, cv.COLOR_BGR2GRAY)))
+                            if not self.frames or now-self.frames[-1][0] >= .035:
+                                self.frames.append((now, bgr))
             finally:
                 if p.poll() is None:
                     p.terminate()
