@@ -83,15 +83,26 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
 
     // Find a resolved warm stellar disc, then test whether the faint lines
     // around it become concentric circles under a single inverse projection.
-    public static SystemProjection? Detect(int[] pixels)
+    public static byte[] Gray(int[] pixels)
+    {
+        var gray = new byte[pixels.Length];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int c = pixels[i];
+            gray[i] = (byte)((77 * ((c >> 16) & 255) + 150 * ((c >> 8) & 255) + 29 * (c & 255)) >> 8);
+        }
+        return gray;
+    }
+
+    public static SystemProjection? Detect(int[] pixels, byte[]? frame = null)
     {
         if (pixels.Length != W * H) return null;
-        var gray = new byte[pixels.Length];
+        var gray = frame ?? Gray(pixels);
+        if (gray.Length != pixels.Length) return null;
         var mask = new bool[pixels.Length];
         for (int i = 0; i < pixels.Length; i++)
         {
             int c = pixels[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            gray[i] = (byte)((77 * r + 150 * g + 29 * b) >> 8);
             mask[i] = r > 214 && g > 107 && r - b > 104 && r - g > 10;
         }
         int count = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;

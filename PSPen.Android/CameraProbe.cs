@@ -33,7 +33,7 @@ public partial class PenService
     }
 
     static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width, out bool cursor,
-        out SystemProjection? projection, bool estimate = false)
+        out SystemProjection? projection, out byte[]? detail, bool estimate = false)
     {
         using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
         cursor = false;
@@ -51,12 +51,14 @@ public partial class PenService
         int sampleHeight = estimate && original.Width == 2960 && original.Height == 1848 ? 600 : 2 * height;
         using var half = Bitmap.CreateScaledBitmap(original, 2 * width, sampleHeight, true);
         projection = null;
+        detail = null;
         if (estimate && half.Width == 960 && half.Height == 600)
         {
             using var rgb = half.Copy(Bitmap.Config.Argb8888!, false)!;
             var pixels = new int[960 * 600];
             rgb.GetPixels(pixels, 0, 960, 0, 0, 960, 600);
-            projection = SystemProjection.Detect(pixels);
+            detail = SystemProjection.Gray(pixels);
+            projection = SystemProjection.Detect(pixels, detail);
         }
         return Gray(half, width, height);
     }
@@ -90,7 +92,7 @@ public partial class PenService
             {
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, true);
+                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, out _, true);
                     if (pose is { } p)
                         Android.Util.Log.Info("PSPen", $"System check · pitch ratio {p.Pitch:F2} · radius {p.Radius:F1} · star {p.Star} · score {p.Confidence:F2}");
                     return (gray, before == null ? null : MapMotion.Compare(before, gray, TapWidth, gray.Length / TapWidth, mapPan: true), visible);
@@ -143,6 +145,7 @@ public partial class PenService
         scanQueued = false;
         previousFrame = null;
         systemView = null;
+        detailFrame = null;
         frameAt = 0;
         observation = null;
         scanStatus = "";
@@ -172,6 +175,8 @@ public partial class PenService
     {
         if (epoch != token || !mapping) return;
         previousFrame = null;
+        detailFrame = null;
+        systemView = null;
         observation = null;
         if (TapExperiment) CancelMapMove();
         if (code is not (2 or 6) && ++scanFailures < 3) { ScheduleScan(600); return; }
@@ -196,25 +201,29 @@ public partial class PenService
             bool experiment = owner.TapExperiment;
             int width = experiment ? TapWidth : ScanWidth;
             var measured = experiment && at > owner.deflectedAt + 100 ? owner.reference : null;
+            var leg = owner.checkpoint;
+            bool settling = leg != null && !owner.stickBusy && at - owner.releasedAt >= 500;
             var expected = measured != null && owner.pan is { } current
                 ? current.ExpectedShift(owner.VideoMs(at)) : Vector2.Zero;
             try
             {
                 bool estimate = experiment && owner.profile.MapSpeed == 40;
-                var (frame, motion, cursor, view) = await Task.Run(() =>
+                var (frame, motion, cursor, view, detail, landing) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, estimate);
+                    var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, out var fine, estimate);
                     int height = gray.Length / width;
-                    var motion = experiment ? measured?.Measure(gray, width, expected)
+                    var motion = leg != null ? null : experiment ? measured?.Measure(gray, width, expected)
                         : before == null ? null : MapMotion.Compare(before, gray, width, height);
-                    return (gray, motion, visible, pose);
+                    var result = settling && fine != null ? leg?.Measure(fine, pose) : null;
+                    return (gray, motion, visible, pose, fine, result);
                 });
                 owner.ui.Post(() =>
                 {
                     if (owner.epoch != token || !owner.mapping) return;
                     owner.previousFrame = frame;
                     owner.systemView = view;
-                    if (experiment) owner.TapFrame(at, measured, motion, cursor);
+                    owner.detailFrame = detail;
+                    if (experiment) owner.TapFrame(at, measured, motion, cursor, leg, landing);
                     else owner.ScanFrame(at, motion);
                 });
             }
