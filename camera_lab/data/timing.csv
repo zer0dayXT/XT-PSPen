@@ -1,0 +1,9 @@
+angle,requested,measured,released
+0,160,170,True
+45,320,336,True
+90,480,488,True
+135,640,645,True
+180,160,171,True
+225,320,332,True
+270,480,485,True
+315,640,646,True
