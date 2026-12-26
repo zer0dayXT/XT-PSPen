@@ -41,7 +41,7 @@ def star(frame):
         if np.linalg.cond(design)>5: raise ValueError("Ambiguous limb")
         dx,dy,radius=np.linalg.lstsq(design,rad[ok],rcond=None)[0]
         q+=[dx,dy]
-    if not 22<radius/s<120 or np.hypot(dx,dy)>1: raise ValueError("Star fit failed")
+    if not 22<radius/s<155 or np.hypot(dx,dy)>1: raise ValueError("Star fit failed")
     return np.r_[(q+[x0,y0])/[s,h/H],radius/s,ok.sum()]
 
 
