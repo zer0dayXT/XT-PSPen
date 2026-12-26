@@ -9,7 +9,7 @@ from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-from device import Video, PTR, clock, guard, pulse, reticle, paused
+from device import PTR, clock, guard, pulse, map_frame
 from vision import trajectory, points
 from landmarks import local_fit
 
@@ -41,14 +41,19 @@ class Trial:
             role=role,control=control,x=xy[0],y=xy[1],ms=ms,measured_ms=held,released=True))
         time.sleep(1.05)
         frames=[(t,f) for t,f in list(video.history) if t0-.11 <= t <= clock()]
-        end=video.latest()[1]
-        in_map=paused(end) and reticle(end)[0] >= 12
+        try:
+            map_frame(video)
+            in_map=True
+        except RuntimeError:
+            in_map=False
         if anchors is None:
             samples,tracks=trajectory(frames,t0,target) if frames else ([],[])
         else:
             samples,tracks=[],[]
             trace=anchors.trace(frames,t0)
             self.trace=trace
+            if not trace or trace[0][0]>0:
+                raise RuntimeError("Missing pre-contact video. Input release logged.")
             start=trace[0][1]
             for dt,shifts,scores in trace:
                 delta=shifts-start

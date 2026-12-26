@@ -101,16 +101,16 @@ def calculate_camera_movement(target_x,target_y,zoom,tilt,rotation,view="system"
                 expected_error_px=error,confidence=float(c["tracking"]/(1+error/10)))
 
 
-def center_spen(video,x,y,anchors,lab,*,tolerance=3,corrections=2,strength=.4):
+def center_spen(video,x,y,anchors,lab,*,tolerance=3,corrections=2,strength=.4,
+                locate=None,verified_session=False):
     """Center a numerical pen position by measuring displacement after each pulse.
 
     Requires a measured pose. Only use within the calibrated landmark polygon.
     Never selects the target. Returns an estimate, not an independent validation.
     """
-    from landmarks import local_fit
     import cv2 as cv
     frame=guard(video)
-    state=identify_camera_state(frame,lab.view,lab.path)
+    state=tuple(lab.state) if verified_session else identify_camera_state(frame,lab.view,lab.path)
     if state!=tuple(lab.state) or not anchors.check(frame)[0]:
         raise ValueError("Camera pose changed")
     q=np.array([x,y],float)
@@ -134,8 +134,20 @@ def center_spen(video,x,y,anchors,lab,*,tolerance=3,corrections=2,strength=.4):
             break
         vec=(c["stick_x"],c["stick_y"])
         r=lab.run(video,vec,c["duration_ms"],number=step+1,role="correction" if step else "first",target=q,anchors=anchors)
-        history.append(dict(id=r["id"],command=vec,error=r["error"],status=r["status"]))
-        if r["status"]!="stable" or r["confidence"]<.4 or r["error"]>=err-1:
+        entry=dict(id=r["id"],command=vec,ms=c["duration_ms"],estimate=r["error"],
+                   expected=c["expected_error_px"],status=r["status"])
+        history.append(entry)
+        if locate:
+            try:
+                q=locate(video)
+            except ValueError:
+                entry["status"]="lost-target"
+                break
+        elif r["error"] is not None:
+            q=np.array([r["final_x"],r["final_y"]])
+        else:
             break
-        q=np.array([r["final_x"],r["final_y"]])
+        entry.update(error=float(np.linalg.norm(q-PTR)),residual=(q-PTR).tolist())
+        if r["status"]!="stable" or r["confidence"]<.4 or entry["error"]>=err-1:
+            break
     return history

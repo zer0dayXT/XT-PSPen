@@ -14,6 +14,7 @@ class Anchors:
         self.xy=np.asarray(xy,float)
         self.p=np.rint(self.xy*self.scale).astype(int)
         self.tiles=[]
+        self.prior=np.zeros_like(self.xy)
         for i,(x,y) in enumerate(self.p):
             r=23 if i==0 and y>760 else 12
             tile=gray(frame[y-r:y+r+1,x-r:x+r+1]).copy()
@@ -49,20 +50,22 @@ class Anchors:
         return shifts,scores
 
     def check(self,frame,tolerance=5.5):
-        shifts,scores=self.locate(frame,radius=100)
+        shifts,scores=self.locate(frame,self.prior,radius=100)
         good=scores>.74
         if good.sum()<4:
             raise RuntimeError(f"Reference lost. Scores {scores.round(2)}")
+        self.prior[good]=shifts[good]
         rms=np.sqrt(np.mean(np.sum(shifts[good]**2,axis=1)))
         return bool(rms<=tolerance),rms,shifts
 
     def trace(self,frames,t0):
-        prev=np.zeros_like(self.xy)
+        prev=self.prior.copy()
         out=[]
         for t,frame in frames:
             shifts,scores=self.locate(frame,prev,55)
             prev[scores>0]=shifts[scores>0]
             out.append((round((t-t0)*1000,2),shifts,scores))
+        self.prior=prev
         return out
 
 

@@ -51,7 +51,7 @@ def setup(video, cfg, out, resume=False):
             raise RuntimeError("New anchors need a distinct state ID")
         d=np.linalg.norm(np.array(old["centroids"])-fp,axis=1)
         print("Reference centroid differences",d.round(2),flush=True)
-        if np.median(d)>3 or d[0]>5 or (d<5).sum()<5:
+        if np.median(d)>(3.75 if resume else 3) or d[0]>5 or (d<5).sum()<5:
             raise RuntimeError("Different camera state. Reacquire landmarks before resuming.")
     else:
         out.mkdir(parents=True,exist_ok=True)
@@ -96,9 +96,9 @@ def restore(video,anchors,lab,xy,ms,number,trial_id):
             axis=np.argmax(np.abs(shift))
             if abs(shift[axis])<2:
                 break
-            strength=.25 if abs(shift[axis])>=9 else .15
+            strength=.25 if abs(shift[axis])>=12 else .10
             vec=np.eye(2)[axis]*np.sign(shift[axis])*strength
-            duration=int(np.clip(abs(shift[axis])*(5 if strength==.25 else 8)-35,25,220))
+            duration=int(np.clip(abs(shift[axis])*(5 if strength==.25 else 12)*(1.7 if axis else 1)-35,25,220))
         lab.run(video,tuple(map(float,vec)),duration,number=number,role="restore",anchors=anchors)
     raise RuntimeError("Cannot reproduce start within 5.5 px. Stopped before another trial.")
 

@@ -141,10 +141,19 @@ class Video:
 
 def guard(video):
     inspect()
-    _, frame = video.latest()
-    if not paused(frame) or reticle(frame)[0] < 12:
-        raise RuntimeError("Paused HUD or map cursor not confirmed")
-    return frame
+    return map_frame(video)
+
+
+def map_frame(video):
+    # A pulsing gold cursor over a bright star can fade for several frames.
+    for _ in range(35):
+        _,frame=video.latest()
+        if not paused(frame):
+            break
+        if reticle(frame)[0]>=12:
+            return frame
+        time.sleep(.045)
+    raise RuntimeError("Paused HUD or map cursor not confirmed")
 
 
 def pulse(video, control, xy, ms):

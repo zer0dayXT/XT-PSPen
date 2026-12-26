@@ -1,0 +1,9 @@
+# Test 1 · paused Sol camera pilot
+
+Saved on the test-1 tag. This checkpoint includes the original 改善 Android source and a separate laptop experiment. The installed 0.35 app was unchanged.
+
+The measurements are in data. Recreate results with Python 3.12, pip install -r camera_lab/requirements.txt, then python camera_lab/analyze.py. Run python camera_lab/test_lab.py for offline tests. Set ADB and ANDROID_SERIAL for a different adb executable or tablet. Captures are ephemeral. Frame references are join keys only.
+
+On the exact registered paused Sol system pose with PSPen paused, device.py checks the capture, pilot.py --config camera_lab/sol_c.json --plan '[[0,0.4,200]]' executes and reverses a five-repeat cell. Angles start right and increase clockwise. Use a separate output directory and new measured landmark coordinates for a new view. Pilot retries suspect measurements and excludes unverified returns. A capture timeout during the early strength sweep and the final screen-off interruption left incomplete records. inputs.csv started mid-pilot. The inverse in model.py accepts display coordinates and local pose IDs only. Sol-B and Sol-C are local registrations at similar framing, not known zoom percentages. state_probe.py is experimental and was not run.
+
+77 eligible training measurements yielded 15 commands with five repeats. Horizontal and vertical travel differed substantially and nominally identical holds varied. The exposed stick duration estimate includes ADB overhead. Onset and apparent coast include stream delay. The separate Sun detector in validate.py completed one independent one-correction test, from 79.3 px to 18.4 px to 9.8 px. Two other trials lost the target. The last reverse command released before the tablet slept, without a verified return. One visible landing cannot establish general accuracy. No Galaxy, pitch, zoom or rotation sweep was completed.

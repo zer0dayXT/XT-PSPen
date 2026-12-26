@@ -51,8 +51,9 @@ if __name__=="__main__":
     p.add_argument("--out",default=ROOT/"data",type=type(ROOT))
     p.add_argument("--ms",default=60,type=int)
     p.add_argument("--repeats",default=5,type=int)
+    p.add_argument("--resume-offset",action="store_true")
     args=p.parse_args()
     cfg=json.loads(args.config.read_text())
     with Video() as video:
-        anchor=setup(video,cfg,args.out)
+        anchor=setup(video,cfg,args.out,args.resume_offset)
         probe(video,anchor,Trial(args.out,cfg["view"],cfg["state"]),args.axis,args.ms,args.repeats)
