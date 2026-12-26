@@ -1,0 +1,22 @@
+12-26 18:11:04.043  5447  5447 I PSPen   : Map tap Move, visual
+12-26 18:11:04.051  5447  5447 I PSPen   : Checkpoint 1 · pitch=0.57 · radius=120.3 · patches=True · expected residual <-619.02655, 112.19855> px
+12-26 18:11:04.051  5447  5447 I PSPen   : Straight pan 413 ms at 40.0%, target <-799.99994, 144.99995> px
+12-26 18:11:04.519  5447  5474 I PSPen   : Stick requested 413 ms, sent 413 ms
+12-26 18:11:06.024  5447  5447 I PSPen   : Checkpoint 1 landing · local=False · residual <-632.51886, 114.013916> px · error 642.7
+12-26 18:11:06.039  5447  5447 I PSPen   : Checkpoint 2 · pitch=0.57 · radius=120.3 · patches=True · expected residual <-457.21716, 82.41512> px
+12-26 18:11:06.039  5447  5447 I PSPen   : Straight pan 413 ms at 40.0%, target <-632.51886, 114.01392> px
+12-26 18:11:06.505  5447  5474 I PSPen   : Stick requested 413 ms, sent 413 ms
+12-26 18:11:07.592  5447  5447 I PSPen   : Checkpoint 2 landing · local=True · residual <-470.64386, 84.753914> px · error 478.2
+12-26 18:11:07.600  5447  5447 I PSPen   : Checkpoint 3 · pitch=0.56 · radius=120.9 · patches=True · expected residual <-300.66885, 54.14468> px
+12-26 18:11:07.600  5447  5447 I PSPen   : Straight pan 413 ms at 40.0%, target <-470.64386, 84.753914> px
+12-26 18:11:08.066  5447  5474 I PSPen   : Stick requested 413 ms, sent 413 ms
+12-26 18:11:09.147  5447  5447 I PSPen   : Checkpoint 3 landing · local=True · residual <-313.39386, 55.49391> px · error 318.3
+12-26 18:11:09.155  5447  5447 I PSPen   : Checkpoint 4 · pitch=0.56 · radius=121.2 · patches=True · expected residual <-148.53064, 26.300919> px
+12-26 18:11:09.155  5447  5447 I PSPen   : Straight pan 413 ms at 40.0%, target <-313.39386, 55.49391> px
+12-26 18:11:09.619  5447  5474 I PSPen   : Stick requested 413 ms, sent 414 ms
+12-26 18:11:10.728  5447  5447 I PSPen   : Checkpoint 4 landing · local=True · residual <-168.47719, 28.543911> px · error 170.9
+12-26 18:11:10.737  5447  5447 I PSPen   : Checkpoint 5 · pitch=0.56 · radius=121.7 · patches=True · expected residual <-0, 0> px
+12-26 18:11:10.737  5447  5447 I PSPen   : Straight pan 429 ms at 40.0%, target <-168.47719, 28.543911> px
+12-26 18:11:11.221  5447  5474 I PSPen   : Stick requested 429 ms, sent 430 ms
+12-26 18:11:12.688  5447  5447 I PSPen   : Checkpoint 5 landing · local=False · residual <-8.356491, 1.8878095> px · error 8.6
+12-26 18:11:12.688  5447  5447 I PSPen   : Map arrived Â· estimated error 8.6 px

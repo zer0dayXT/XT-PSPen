@@ -69,7 +69,8 @@ def measure(control,angle,ms,state,role,video=None,expected=None):
     if expected is not None and np.linalg.norm(start[:3]-expected[:3])>4:
         raise RuntimeError("Pose changed after prediction")
     xy=vec(angle) if control in ("right","left") else np.zeros(2)
-    if not (950<start[0]<1910 and 520<start[1]<1350):
+    returning = role=="checkpoint" and np.dot(start[:2]-PTR,xy)>0
+    if not (950<start[0]<(2060 if returning else 1910) and 520<start[1]<1350):
         raise RuntimeError("Leave room to track")
     for filename,count,key,limit in [("timing.csv",8,"measured",25),("preflight.csv",10,"error",1.5)]:
         with (DATA/filename).open() as file:
