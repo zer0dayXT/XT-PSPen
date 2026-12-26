@@ -9,3 +9,6 @@
 *.jks
 artifacts/
 TestResults/
+__pycache__/
+.venv/
+camera_lab/output/
