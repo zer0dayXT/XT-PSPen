@@ -42,6 +42,7 @@ public sealed class Profile
     public int HoverDelayMs { get; set; } = 1500;
     public int TriangleHoldMs { get; set; } = Controller.SpeedMs;
     public bool TapToMove { get; set; } = true;
+    public bool ProCamera { get; set; } = true;
     public int SelectWindowMs { get; set; } = 2000;
     public int SelectRadiusDp { get; set; } = 24;
     public int SnapMs { get; set; } = 600;

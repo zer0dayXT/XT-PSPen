@@ -119,10 +119,9 @@ public sealed class CameraMove
     public Landing? Measure(byte[] image, SystemProjection? end)
     {
         Vector2? projected = null;
-        // Sol's fleet labels identify a measured view but can reflow. Never
-        // use their translation as evidence that the tapped object arrived.
+        // A missing disc cannot verify an arrival. Match local features only.
         if (end is { } current && current.Camera != View.Camera) return null;
-        if (View.Camera == CameraProfile.Arrakis && end is { Supported: true } finish)
+        if (View.Radius > 0 && end is { Supported: true, Radius: > 0 } finish)
         {
             projected = View.Remaining(Target, finish);
             if (!projected.HasValue) return null;

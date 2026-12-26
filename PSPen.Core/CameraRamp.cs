@@ -28,6 +28,10 @@ public readonly record struct CameraRamp(float Acceleration, float Speed)
         {
             // Measured axis endpoints at 90, 143, 255 and 416 ms.
             ms -= fast ? 24 : 7;
+            // V1, V3 and V4 all overshot by 7–10 ms of travel at close
+            // zoom. Fade the correction out toward either axis.
+            if (view.Radius is >= 145 and <= 185)
+                ms -= 8 * Math.Clamp((1 - factor) / .16f, 0, 1);
         }
         else
         {

@@ -124,7 +124,17 @@ public partial class PenService
             map.Width == 2960 && map.Height == 1848 &&
             Math.Abs(map.Radii[Control.LeftStick] * map.Height - 188) < 1 &&
             profile.Rates.AimFor(profile) == null && Math.Abs(profile.Drive.StickPercent - 40) < .01;
-        var move = calibrated ? CameraMove.Create(current.Remaining * 1480, detailFrame, systemView) : null;
+        var view = systemView;
+        if (profile.ProCamera && view is not { Supported: true })
+        {
+            // Reuse only the tilt when the orbit is obscured. Never reuse
+            // the star's old coordinates as the origin of a new contact.
+            var fallback = SystemProjection.ProDefault;
+            if (proPitchAt > 0 && frameAt - proPitchAt is >= 0 and < 5000)
+                fallback = fallback with { Pitch = recentProPitch };
+            view = fallback;
+        }
+        var move = calibrated ? CameraMove.Create(current.Remaining * 1480, detailFrame, view) : null;
         if (move == null && tracking)
             Android.Util.Log.Info("PSPen", $"Standard pan · calibrated={calibrated} · pose={systemView?.Pitch:F2} · detail={detailFrame?.Length}");
         StartPan(current, move);

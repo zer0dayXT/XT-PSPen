@@ -5,6 +5,38 @@ namespace PSPen.Tests;
 
 public class CameraMoveTests
 {
+    [Fact]
+    public void ProTimingIsDefaultAndConsoleChoicePersists()
+    {
+        var profiles = new Profiles();
+        profiles.AddAssignments();
+        Assert.True(profiles.Active.ProCamera);
+        profiles.Active.ProCamera = false;
+        Assert.False(Profiles.Decode(profiles.Encode()).Active.ProCamera);
+    }
+
+    [Fact]
+    public void ReplaysSingleHoldProValidation()
+    {
+        var pro = SystemProjection.ProDefault with { Radius = 169, Pitch = .91f };
+        var move = CameraMove.Create(new(-94.53f, 256.83f), Blank, pro)!;
+        Assert.Equal(119, move.Pulse.Duration);
+        Assert.Equal(.4f, move.Pulse.Stick.Length(), 5);
+        Assert.True(move.Pulse.Stick.X < 0 && move.Pulse.Stick.Y > 0);
+    }
+
+    [Fact]
+    public void ProUsesSameRampForTheSamePlaneDistanceAtTwoTilts()
+    {
+        var near = SystemProjection.ProDefault with { Radius = 165 };
+        var tilted = near with { Pitch = .90f };
+        Vector2 plane = new(0, 265);
+        Assert.Equal(near.Plan(near.Screen(plane)), tilted.Plan(tilted.Screen(plane)));
+        Assert.InRange(tilted.Plan(tilted.Screen(plane))!.Value.Duration, 117, 135);
+        Assert.Null(near.Remaining(plane, SystemProjection.ProDefault));
+        Assert.Null(SystemProjection.ProDefault.Remaining(plane, near));
+    }
+
     static readonly SystemProjection View = new(new(-183, -109), 120, .57f, 1.7f);
     static readonly byte[] Blank = new byte[960 * 600];
 

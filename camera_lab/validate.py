@@ -1,8 +1,9 @@
 from arrakis import *
-def predict(f,z):
-    image=cv.cvtColor(cv.resize(f,(960,600),interpolation=cv.INTER_AREA),cv.COLOR_BGR2BGRA)
+def predict(f,z,pro=False):
+    sample=cv.resize(cv.resize(f,(1440,900)),(960,600)) if pro else cv.resize(f,(960,600),interpolation=cv.INTER_AREA)
+    image=cv.cvtColor(sample,cv.COLOR_BGR2BGRA)
     app=ROOT/"Replay/bin/Release/net11.0/Replay.dll"
-    return json.loads(sp.check_output(["dotnet",str(app),str(z[0]),str(z[1])],input=image.tobytes()))
+    return json.loads(sp.check_output(["dotnet",str(app),str(z[0]),str(z[1])]+(["--pro"] if pro else []),input=image.tobytes()))
 
 def validate(state,execute):
     f=snapshot()

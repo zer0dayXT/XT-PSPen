@@ -325,6 +325,14 @@ public partial class PenService : AccessibilityService
             row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
+            if (active.UsingMap && active.TapToMove && active.MapSpeed == 40)
+                row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
+                {
+                    var bank = Storage.LoadProfiles(this);
+                    bank.Active.ProCamera = !bank.Active.ProCamera;
+                    Storage.SaveProfiles(this, bank);
+                    ShowBar();
+                }));
             if (active.UseAssignments && active.PointToPan && Calibration.IsStick(active.Bindings[Gesture.Hover]))
                 row.AddView(Tool(active.PanOnlyWhileMoving ? "Pan on move" : "Pan continuously", () =>
                 {

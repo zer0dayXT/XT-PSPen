@@ -17,13 +17,13 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
     }
 
     public bool Supported => Camera == CameraProfile.Sol
-        ? Pitch == .76f && Confidence >= 1
+        ? Pitch is >= .34f and <= .93f && Confidence >= .8f && (Radius == 0 || Radius is >= 30 and <= 225)
         : Pitch is >= .34f and <= .8f && Confidence >= .8f && Radius is >= 53 and <= 134;
 
     // A stationary reference and a target on the system plane share a translation.
     public Vector2? Remaining(Vector2 tap, SystemProjection after)
     {
-        if (Camera == CameraProfile.Sol || !after.Supported || Camera != after.Camera || Math.Abs(Pitch - after.Pitch) > .035f ||
+        if (Radius == 0 || after.Radius == 0 || !after.Supported || Camera != after.Camera || Math.Abs(Pitch - after.Pitch) > .035f ||
             Math.Abs(Radius - after.Radius) > Math.Max(3.5f, Radius * .045f)) return null;
         return Screen(Plane(tap) + Plane(after.Star) - Plane(Star));
     }
@@ -56,53 +56,6 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
     }
 
     const int W = 960, H = 600;
-    // At the measured Sol zoom the four fleet emblems obscure the disc.
-    // Require their measured spacing, a warm glow and a dark surrounding
-    // field. This is a local profile, not a generic zoom classification.
-    static SystemProjection? DetectSol(int[] pixels)
-    {
-        int dark = 0;
-        var blue = new byte[pixels.Length];
-        for (int y = 60; y < 510; y++)
-            for (int x = 95; x < 755; x++)
-            {
-                int i = y * W + x;
-                int c = pixels[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                if (r + g + b < 60) dark++;
-                if (b > 65 && b - r > 35 && b - g > 15) blue[i] = 1;
-            }
-        if (dark < 660 * 450 * .65f) return null;
-        Vector2? center = null;
-        int best = 0;
-        for (int y = 66; y < 432; y++)
-            for (int x = 101; x < 711; x++)
-            {
-                int i = y * W + x;
-                if (blue[i] == 0 || blue[i + 72 * W] == 0) continue;
-                int score = 0;
-                for (int k = 0; k < 4; k++)
-                {
-                    int count = 0;
-                    for (int j = -6; j <= 6; j++)
-                        for (int u = -6; u <= 6; u++)
-                            count += blue[i + (k * 24 + j) * W + u];
-                    if (count < 21) { score = 0; break; }
-                    score += count;
-                }
-                if (score <= best) continue;
-                int warm = 0;
-                for (int j = 18; j < 66; j++)
-                    for (int u = 12; u < 49; u++)
-                    {
-                        int c = pixels[i + j * W + u];
-                        if (((c >> 16) & 255) - (c & 255) > 70 && ((c >> 8) & 255) > 55) warm++;
-                    }
-                if (warm < 55) continue;
-                best = score;
-                center = new Vector2(x + 23 - 480, y + 36 - 300) * new Vector2(2960f / W, 1848f / H);
-            }
-        return center is { } pos ? new(pos, 0, .76f, 1, CameraProfile.Sol) : null;
-    }
     static readonly Vector2[] Directions = Enumerable.Range(0, 180)
         .Select(i => new Vector2(MathF.Cos(MathF.Tau * i / 180), MathF.Sin(MathF.Tau * i / 180))).ToArray();
 
@@ -119,7 +72,11 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
         return gray;
     }
 
-    public static SystemProjection? Detect(int[] pixels, byte[]? frame = null)
+    // Obscured or offscreen Sun. The default tilt was measured at both Sol
+    // zooms. With no visible reference only direct target matches can land.
+    public static SystemProjection ProDefault => new(default, 0, .76f, 1, CameraProfile.Sol);
+
+    public static SystemProjection? Detect(int[] pixels, byte[]? frame = null, bool pro = false)
     {
         if (pixels.Length != W * H) return null;
         var gray = frame ?? Gray(pixels);
@@ -128,7 +85,7 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
         for (int i = 0; i < pixels.Length; i++)
         {
             int c = pixels[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            mask[i] = r > 214 && g > 130 && r - b > 104 && r - g > 10;
+            mask[i] = pro ? r > 228 && g > 175 && r - b > 60 : r > 214 && g > 130 && r - b > 104 && r - g > 10;
         }
         int count = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;
         var stack = new Stack<int>();
@@ -151,11 +108,11 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
                 }
                 if (n > count) (count, x0, x1, y0, y1) = (n, l, r, t, b);
             }
-        if (count < 260 || x1 - x0 < 22) return DetectSol(pixels);
-        if (x1 - x0 > 110 || y1 - y0 < (x1 - x0) * .55f || y1 - y0 > (x1 - x0) * 1.3f) return null;
+        if (count < 260 || x1 - x0 < 22) return null;
+        if (x1 - x0 > (pro ? 155 : 110) || y1 - y0 < (x1 - x0) * .55f || y1 - y0 > (x1 - x0) * 1.3f) return null;
         // Refine from the bright outer rim. Ignore occluded rays.
         Vector2 center = new((x0 + x1 + 1) / 2f, (y0 + y1 + 1) / 2f);
-        float radius = (x1 - x0) * .445f;
+        float radius = (x1 - x0) * (pro ? .485f : .445f);
         for (int iter = 0; iter < 5; iter++)
         {
             float xx = 0, yy = 0, xy = 0, xe = 0, ye = 0, sum = 0;
@@ -194,7 +151,7 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
             }
         float top = 0, pitch = 0, second = 0;
         const int firstPitch = 33;
-        Span<float> scores = stackalloc float[51];
+        Span<float> scores = stackalloc float[pro ? 62 : 51];
         Span<float> radial = stackalloc float[330];
         for (int index = 0; index < scores.Length; index++)
         {
@@ -222,7 +179,7 @@ public readonly record struct SystemProjection(Vector2 Star, float Radius, float
         for (int i = 0; i < scores.Length; i++)
             if (Math.Abs((firstPitch + i) * .01f - pitch) > .05f) second = Math.Max(second, scores[i]);
         if (top < .65f || top < second * 1.25f) return null;
-        return new(star, radius * (2960f / 960) / (1 + Gradient(pitch) * star.Y), pitch, top);
+        return new(star, radius * (2960f / 960) / (1 + Gradient(pitch) * star.Y), pitch, top, pro ? CameraProfile.Sol : CameraProfile.Arrakis);
         static bool maskColor(int c) => ((c >> 16) & 255) - (c & 255) > 75;
     }
 }
