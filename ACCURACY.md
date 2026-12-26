@@ -4,7 +4,7 @@ Each numbered experiment starts from the annotated **改善** tag, PSPen 0.35 at
 
 | Experiment | Branch | Gameplay result |
 |---|---|---|
-| 02 · Perspective grid | `codex/pspen-02-perspective` | First run failed for playability. No demonstrated improvement. |
+| 02 · Perspective grid | `codex/pspen-02-perspective` | No demonstrated improvement. 0.38-p2 exposed excessive vertical correction before a separate control freeze. |
 | 01 · Track the tapped object | Pending | Untested |
 | 03 · Learn 36 directions | Pending | Untested |
 | 04 · Predict release time | Pending | Untested |
@@ -61,11 +61,19 @@ At 40% and estimated zoom 22%, the two dispatched holds both used 75.20 px. The 
 
 No zoom commands or perspective corrections were recorded in either gameplay run on this build. The 40% trial cannot establish a change in camera speed or accuracy. Diagnose the missing frame measurements before comparing perspective modes again.
 
-### 0.38-p2 · 2026-12-26 · awaiting gameplay
+### 0.38-p2 · 2026-12-26 · preflight
 
 The two short upward readings from 0.37 now lengthen the next vertical hold in a replay test. The horizontal rate stays unchanged. Another test recovers an 85 px translation that fell in the gap between the old search windows. Equal baseline and adjusted durations are now excluded from scoring. The saved 0.36 pair remains in the historical total.
 
 On the SM-X930, Check frames found the reticle and 81–82 matching patches in stationary PXPlay frames. With Shizuku running, Test stick received 75.20 px horizontally for 320 ms and diagonally for 641 ms. Android reported no remaining touch. Neither check sent game input. These checks do not measure gameplay accuracy.
+
+### Gameplay · 0.38-p2 (`c31a895`) · 2026-12-26, 10:47–10:53 CET
+
+The earlier 22% zoom segment in the tablet log contained four settled moves and two interrupted moves. Stick setting was 40%. The first upward pan traveled an estimated 44 px against a 522 px request in 368 ms. The model reduced its vertical speed multiplier to 0.0837 while leaving horizontal speed at 1. This changes both timing and heading. The next three measured paths deviated from their target headings by approximately 44°, 58° and 43°. Estimated misses for the four moves were 478, 645, 255 and 908 px. The next run should separate startup effects from steady travel and limit the effect of one short measurement on heading.
+
+At estimated zoom 84%, two holds of 729 and 402 ms both dispatched 75.20 px. The tracker matched 102 and 105 patches with zero translation. The user confirmed the map stayed still. PXPlay recorded the down and up events for both pans and three subsequent trigger holds. The estimated zoom dial advanced despite the reported freeze. Exclude these commands from speed calibration. No new matched pair or controlled angle comparison was obtained.
+
+The user reported that direct finger controls also failed with mapping paused. Android showed no stuck touch. PXPlay continued presenting frames. Reconnecting the right-hand Local Play registration started a new process and stream with the same 16 targets. The user still reported no response before resuming PSPen. Repeating the reconnect and finger test is unnecessary. The observations cannot distinguish a controller routing problem from an unresponsive game or console.
 
 ### Camera model and measurement plan
 
