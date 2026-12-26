@@ -104,7 +104,7 @@ class Video:
     def read(self):
         while not self.closed:
             p = self.proc = sp.Popen(ADB + ["exec-out", "screenrecord", "--output-format=h264",
-                "--size", "1920x1200", "--bit-rate", "14M", "--time-limit", "120", "-"],
+                "--size", "1920x1200", "--bit-rate", "14M", "--time-limit", "0", "-"],
                 stdout=sp.PIPE, bufsize=0)
             decoder = av.CodecContext.create("h264", "r")
             decoder.thread_count = 1

@@ -11,6 +11,7 @@ import cv2 as cv
 import numpy as np
 from device import Video, PTR, clock, guard, pulse, reticle, paused
 from vision import trajectory, points
+from landmarks import local_fit
 
 
 def append(path, row):
@@ -31,16 +32,43 @@ class Trial:
         self.state=state
         self.experiment=experiment or uuid.uuid4().hex[:12]
 
-    def run(self, video, xy, ms, control="left", number=1, role="pilot", target=PTR):
+    def run(self, video, xy, ms, control="left", number=1, role="pilot", target=PTR, anchors=None):
         frame=guard(video)
         timestamp=datetime.now(timezone.utc).isoformat()
         uid=uuid.uuid4().hex[:12]
         t0,held,uncertainty=pulse(video,control,xy,ms)
+        append(self.path/"inputs.csv",dict(id=uid,timestamp=timestamp,experiment=self.experiment,
+            role=role,control=control,x=xy[0],y=xy[1],ms=ms,measured_ms=held,released=True))
         time.sleep(1.05)
         frames=[(t,f) for t,f in list(video.history) if t0-.11 <= t <= clock()]
         end=video.latest()[1]
         in_map=paused(end) and reticle(end)[0] >= 12
-        samples,tracks=trajectory(frames,t0,target) if frames else ([],[])
+        if anchors is None:
+            samples,tracks=trajectory(frames,t0,target) if frames else ([],[])
+        else:
+            samples,tracks=[],[]
+            trace=anchors.trace(frames,t0)
+            self.trace=trace
+            start=trace[0][1]
+            for dt,shifts,scores in trace:
+                delta=shifts-start
+                valid=np.isfinite(delta).all(axis=1)
+                pos=anchors.xy+start
+                transform=local_fit(pos,delta,target)
+                sample=dict(ms=dt,tracked=int(valid.sum()))
+                if transform:
+                    d,j,err=transform
+                    sample.update(dx=d[0],dy=d[1],points=int(valid.sum()),geometry="local",
+                        confidence=float(scores[valid].mean()/(1+err/4)),fit_errors=err,
+                        scale=float(np.sqrt(abs(np.linalg.det(j+np.eye(2))))),
+                        rotation_deg=float(np.degrees(np.arctan2(j[1,0]-j[0,1],2+j.trace()))),
+                        transform=j.tolist())
+                samples.append(sample)
+                append(self.path/"landmarks.csv",dict(id=uid,ms=dt,
+                    shifts=[[round(float(x),3) for x in s] if np.isfinite(s).all() else None for s in shifts],
+                    confidence=scores.round(3).tolist()))
+            if trace:
+                tracks.append((pos[valid],(pos+delta)[valid]))
         for sample in samples:
             append(self.path/"frames.csv", dict(id=uid,ms=sample["ms"],tracked=sample["tracked"],
                 dx=sample.get("dx"),dy=sample.get("dy"),votes=sample.get("points"),

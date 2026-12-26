@@ -1,0 +1,6 @@
+{
+  "view": "system",
+  "state": ["Sol-C","tilt-A","heading-A"],
+  "anchors": [[1853,879],[2061,742],[1781,1027],[1530,707],[790,802],[1046,1082]],
+  "description": "Sol, 2026-12-26. Six verified body and belt patches, excluding Saturn behind a tooltip."
+}

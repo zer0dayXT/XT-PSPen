@@ -1,0 +1,6 @@
+{
+  "view": "system",
+  "state": ["Sol-B","tilt-A","heading-A"],
+  "anchors": [[2105,1244],[1861,876],[2068,740],[1789,1024],[1536,705],[799,800],[1057,1079]],
+  "description": "Sol, 2026-12-26. Saturn, belt rocks, Earth, Uranus and two western rocks. Replace coordinates for a new view."
+}
