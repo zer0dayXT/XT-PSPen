@@ -3,6 +3,7 @@ from precision import *
 
 def metrics():
     trials=list(csv.DictReader(open(DATA/"motion.csv")))
+    print("trial,percent,angle,onset_ms,last_motion_ms,cruise_px_s,coast_px,coast_equivalent_ms,rise_px_s2,fall_px_s2")
     for edge in csv.DictReader(open(DATA/"edges.csv")):
         i=int(edge["trial"])
         record=trials[i-1]
@@ -21,7 +22,9 @@ def metrics():
         tail=s[-1]-np.interp(released,t,s)
         # 50 ms averages reduce the jitter of a one-frame derivative.
         def v(x): return (np.interp(x+50,t,s)-np.interp(x,t,s))*20
+        rise=(v(on)-v(on-50))/.05
+        fall=(v(rest)-v(rest-50))/.05
         print(i,record["percent"],record["angle"],*[round(x,1) for x in
-            (on-start,rest-end,speed,tail,tail/speed*1000,v(on-25),v(rest-25))])
+            (on-start,rest-end,speed,tail,tail/speed*1000,rise,fall)],sep=",")
 
 if __name__=="__main__": metrics()

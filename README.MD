@@ -4,6 +4,20 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
+### Test 5 · live tracking on PS5 Pro
+
+1. Use the PSPen layout in PXPlay in full-screen landscape. Start on a system map with the central reticle visible. Use the existing **Map 40%** and **PS5 Pro** settings on the paused toolbar.
+2. Tap **Live** and share **A single app → PXPlay**. Wait for **Map auto**. If the reticle is hidden by a tutorial, use **Map lock** only while the map has focus. Switch to **Map off** before navigating menus.
+3. Tap the map once with the S Pen. The green ring follows the point under the tip, even over empty space. Cyan dots represent reference features. The line leads to the center and the amber circle predicts where the target would stop if the stick were released. The display shows remaining pixels, tracking confidence, feature count, frame rate and speed.
+4. A second tap near the **original** tap in the selection window queues Cross. A farther tap replaces the target. An interrupted or uncertain move drops the queued selection. If tracking stops, wait for the camera to settle and tap the intended location again.
+5. Tap **Ⅱ Live** to stop mapping and sharing. **▶ PSPen** starts the previous Test 4 controls without live capture.
+
+Live mode varies the stick between 8% and 16% for precision. The 40% setting remains the profile selector. Video stays on the tablet in memory. The tracker estimates perspective from moving features, so it does not depend on the displayed zoom percentage. Keep the camera angle and zoom steady during each move. Zoom gestures cancel the move.
+
+The [Sol results and limitations](camera_lab/test5/README.md) include the initial failed runs, recovery behavior and a separate estimate of landing error. The model assumes a system plane. It cannot resolve the depth of a floating ship or infer a plane without enough visible structure.
+
+### Standard mode
+
 **Test 4 · 0.43-test4** sends one continuous stick hold per move. Use **Map 40%**, the existing PXPlay layout and full-screen landscape on the SM-X930. **PS5 Pro** is the default camera timing. Tap that label on the paused toolbar to switch to the original **PS5** profile. The switch is saved and only appears at 40% in tap-to-move mode. It changes PSPen timing and leaves the PXPlay connection alone.
 
 The planner estimates the time to accelerate, travel at steady speed and stop. It keeps direction and strength fixed. Screenshots check the landing and never trigger a second hold. If the move misses, tap the object at its new position. The measured profiles cover Arrakis on PS5 and Sol on PS5 Pro. When the Pro camera cannot see the Sun and orbits it reuses a reliable tilt for up to five seconds, then assumes the measured 0.76 orbit ratio. In that case only a direct match near the tap can confirm a queued selection.

@@ -5,13 +5,13 @@ import json,sys
 
 def planet(frame):
     h,w=frame.shape[:2]
-    region=frame[int(.19*h):int(.44*h),int(.15*w):int(.76*w)]
+    region=frame[int(.10*h):int(.52*h),int(.15*w):int(.76*w)]
     b,g,r=cv.split(region.astype(np.int16))
     m=(b>91)&(b-r>45)&(b-g>28)
     _,_,stat,c=cv.connectedComponentsWithStats(m.astype(np.uint8))
-    found=[j for j in range(1,len(stat)) if stat[j,4]>.52*stat[j,2]*stat[j,3] and 60<stat[j,4]*(1280/w)**2<270]
+    found=[j for j in range(1,len(stat)) if stat[j,4]>.52*stat[j,2]*stat[j,3] and 60<stat[j,4]*(1280/w)**2<950]
     if len(found)!=1: return None
-    return (c[found[0]]+[int(.15*w),int(.19*h)])*[W/w,H/h]
+    return (c[found[0]]+[int(.15*w),int(.10*h)])*[W/w,H/h]
 
 
 def sweep(plan):
