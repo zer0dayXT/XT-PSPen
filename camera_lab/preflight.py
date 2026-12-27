@@ -28,9 +28,9 @@ def shot(source="screencap"):
     return cv.cvtColor(frame,cv.COLOR_RGBA2BGR)
 
 
-def vec(deg):
+def vec(deg,strength=.4):
     a=np.deg2rad(deg)
-    return np.round(.4*np.array([np.cos(a),np.sin(a)]),6)
+    return np.round(strength*np.array([np.cos(a),np.sin(a)]),6)
 
 
 def coords(control,xy):
@@ -48,7 +48,12 @@ def timed(control,xy,ms):
     if not 60<=ms<=1250 or control not in CONTROLS:
         raise ValueError("Invalid duration or control")
     analog=control in ("left","right")
-    if not np.isfinite(xy).all() or abs(np.linalg.norm(xy)-(.4 if analog else 0))>.00001:
+    allowed = [.4] if analog else [0]
+    if control=="left" and (DATA/"precision.csv").exists():
+        with (DATA/"precision.csv").open() as f:
+            allowed.extend(float(row["strength"]) for row in csv.DictReader(f)
+                           if float(row["error"])<=1.5 and row["released"]=="True")
+    if not np.isfinite(xy).all() or not any(abs(np.linalg.norm(xy)-v)<.00001 for v in allowed):
         raise ValueError("Only preflight strength supported")
     start=f"sleep .040; {cmd} MOVE {d};" if analog else ""
     end=f"{cmd} MOVE {c};" if analog else ""
@@ -65,10 +70,10 @@ def timed(control,xy,ms):
     return ages[-3]-ages[-2] if analog else ages[-2]-ages[-1]
 
 
-def verify(control,deg):
+def verify(control,deg,strength=.4):
     if not overlay() or not neutral():
         raise RuntimeError("Missing test surface")
-    xy=vec(deg)
+    xy=vec(deg,strength)
     c,d=coords(control,xy)
     cmd="cmd input touchscreen -d 0 motionevent"
     f=shot(f"set -e; trap '{cmd} UP {c}' EXIT; {cmd} DOWN {c}; sleep .04; {cmd} MOVE {d}; sleep .12; screencap")
@@ -84,7 +89,8 @@ def verify(control,deg):
     off=np.array(delta)-188*xy
     error=np.linalg.norm(off)
     print(control,deg,delta,"error",round(error,3),flush=True)
-    record("preflight.csv",control=control,angle=deg,x=188*xy[0],y=188*xy[1],received_x=delta[0],
+    record("preflight.csv" if strength==.4 else "precision.csv",**({} if strength==.4 else {"strength":strength}),
+           control=control,angle=deg,x=188*xy[0],y=188*xy[1],received_x=delta[0],
            received_y=delta[1],error=error,released=True)
     if error>1.5: raise RuntimeError("Pointer location check failed")
 
