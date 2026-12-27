@@ -4,6 +4,14 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
+### Test 6 · upward movement
+
+Tap **Live** between **+** and **PS5 Pro** on the paused toolbar. Share PXPlay and wait for **Map auto**. Use **▶ PSPen** for the standard controls.
+
+For taps more than 300 display pixels above the center, Live can now follow a dim moving orbit when the surrounding stars stay fixed. The overlay displays **arc pts** while using this reference. A single curve measures travel along the commanded direction. It cannot independently establish sideways error. A featureless view, a curve running along the pan or a disappearing orbit can still stop the move. Try including another orbit or a planet in the view.
+
+Test 6 also updates the estimated camera tilt from observed motion and refreshes the reference when nearby features move farther than the target. Long upward moves include a correction measured on the [tilted Sol map](camera_lab/test6/README.md). Near the edge of a system the camera may stop before the target reaches the reticle. The lower part of the screen keeps the Test 5 point tracker. The original build is tagged `test-5`.
+
 ### Test 5 · live tracking on PS5 Pro
 
 1. Use the PSPen layout in PXPlay in full-screen landscape. Start on a system map with the central reticle visible. Use the existing **Map 40%** and **PS5 Pro** settings on the paused toolbar.

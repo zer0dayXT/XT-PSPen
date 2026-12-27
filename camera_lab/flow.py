@@ -16,8 +16,9 @@ def observation(angle,ms,strength=.16,pitch=.36):
     return frames,t0,mark,end,held
 
 
-def run(frames,t0,tap,pitch=.36):
-    app=ROOT/"SpatialReplay/bin/Release/net11.0/SpatialReplay.dll"
+def run(frames,t0,tap,pitch=.36,app=None):
+    if app is None:
+        app=ROOT/"SpatialReplay/bin/Release/net11.0/SpatialReplay.dll"
     with sp.Popen(["dotnet",str(app),str(tap[0]),str(tap[1]),str(pitch)],stdin=sp.PIPE,stdout=sp.PIPE) as p:
         result=[]
         for t,img in frames:

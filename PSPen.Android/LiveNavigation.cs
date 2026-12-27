@@ -73,14 +73,14 @@ public partial class PenService
             Toast.MakeText(this, "Live tracking unavailable. Pause and share PXPlay again.", ToastLength.Short)!.Show();
             return;
         }
-        var pitch = systemView is { Supported: true } view ? view.Pitch :
-            proPitchAt > 0 && at - proPitchAt < 5000 ? recentProPitch : SystemProjection.ProDefault.Pitch;
+        var (pitch, source) = systemView is { Supported: true } view ? (view.Pitch, "orbit fit") :
+            proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at, pitch);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;
-        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2}");
+        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source})");
         void Watchdog()
         {
             if (live?.Journey != target) return;
@@ -109,7 +109,7 @@ public partial class PenService
         if (changed || at - target.LastLog >= 250 || drive.Phase is DrivePhase.Lost or DrivePhase.Aligned)
         {
             target.LastLog = at;
-            Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps}");
+            Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={target.Servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1}");
         }
         if (drive.Phase == DrivePhase.Lost) { FailLive(target, drive.Reason); return; }
         if (changed)

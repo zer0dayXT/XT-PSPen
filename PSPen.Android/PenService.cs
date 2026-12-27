@@ -373,6 +373,7 @@ public partial class PenService : AccessibilityService
                 // Device tests enter at the recognized tap callback, bypassing
                 // the physical pen. Each test starts with no pending Cross.
                 foreach (var (label,offset) in new (string, Vector2)[] {
+                    ("↑600", new(0, -600)), ("↖", new(-460, -435)),
                     ("↗",new(260,-220)),("↙",new(-260,220)),("→",new(175,0)),
                     ("←",new(-175,0)),("↑",new(0,-95)),("↓",new(0,95)) })
                     row.AddView(Tool("Test "+label, () =>
