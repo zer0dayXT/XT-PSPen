@@ -192,6 +192,11 @@ public partial class PenService
         StopScans();
         scanStatus = code == 6 ? "Protected" : "No frames";
         Android.Util.Log.Info("PSPen", $"Camera analysis unavailable, Android code {code}");
+        if (live != null)
+        {
+            live.End("PXPlay reticle check unavailable. Live mapping stopped.");
+            return;
+        }
         if (TapExperiment) UpdateTapMode();
         RefreshZoom();
     }

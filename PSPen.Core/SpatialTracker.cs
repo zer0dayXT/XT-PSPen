@@ -59,11 +59,11 @@ public sealed class SpatialTracker
             var row = rgba.Slice(y * stride, Width * 4);
             for (int x = 0; x < Width; x++)
             {
-                int i = x * 4, r = row[i], g = row[i+1], b = row[i+2];
+                int i = x * 4, r = row[i], g = row[i + 1], b = row[i + 2];
                 // Fleet panels, green UI, cyan vector overlay and blue badges.
                 bool ui = (g > r + 19 && g > 38 && b > r + 9) ||
                     (g > 104 && g > r + 32) || (b > r + 45 && b > g + 24 && b < 119);
-                gray[y * Width + x] = ui ? (byte)0 : (byte)Math.Max(1, (77*r + 150*g + 29*b) >> 8);
+                gray[y * Width + x] = ui ? (byte)0 : (byte)Math.Max(1, (77 * r + 150 * g + 29 * b) >> 8);
             }
         }
     }
@@ -84,7 +84,7 @@ public sealed class SpatialTracker
     sealed class Key
     {
         public readonly byte[] Pixels;
-        public readonly Vector2 Target;
+        public Vector2 Target;
         public readonly Vector2[] Points;
         public Key(byte[] frame, Vector2 target)
         {
@@ -100,21 +100,21 @@ public sealed class SpatialTracker
                     for (int y = top; y < top + 36; y += 3)
                         for (int x = left; x < left + 40; x += 3)
                         {
-                            if (!Field(x,y)) continue;
+                            if (!Field(x, y)) continue;
                             int z = y * Width + x;
                             int xx = 0, yy = 0, xy = 0;
                             for (int j = -3; j <= 3; j += 2)
                                 for (int i = -3; i <= 3; i += 2)
                                 {
                                     int n = z + j * Width + i;
-                                    int u = frame[n+1] - frame[n-1], v = frame[n+Width] - frame[n-Width];
-                                    xx += u*u; yy += v*v; xy += u*v;
+                                    int u = frame[n + 1] - frame[n - 1], v = frame[n + Width] - frame[n - Width];
+                                    xx += u * u; yy += v * v; xy += u * v;
                                 }
                             float diff = xx - yy;
-                            float score = xx + yy - MathF.Sqrt(diff*diff + 4f*xy*xy);
-                            if (score <= best || !Clean(frame,z)) continue;
+                            float score = xx + yy - MathF.Sqrt(diff * diff + 4f * xy * xy);
+                            if (score <= best || !Clean(frame, z)) continue;
                             best = score;
-                            point = new(x,y);
+                            point = new(x, y);
                         }
                     if (best > 140) points.Add(point);
                 }
@@ -130,7 +130,7 @@ public sealed class SpatialTracker
             for (int i = -6; i <= 6; i += 2)
             {
                 int offset = j * Width + i;
-                cost += Math.Abs(a[src+offset] - b[dst+offset]);
+                cost += Math.Abs(a[src + offset] - b[dst + offset]);
             }
             if (cost >= bound) return cost;
         }
@@ -142,155 +142,167 @@ public sealed class SpatialTracker
     static Vector2? Track(byte[] a, byte[] b, Vector2 start, Vector2 expected, int radius)
     {
         int x = (int)MathF.Round(expected.X), y = (int)MathF.Round(expected.Y);
-        if (!Field(x,y)) return null;
+        if (!Field(x, y)) return null;
         int src = (int)start.Y * Width + (int)start.X;
         int best = 49 * 14, bx = -1, by = -1;
-        for (int j = y-radius; j <= y+radius; j++)
-            for (int i = x-radius; i <= x+radius; i++)
+        for (int j = y - radius; j <= y + radius; j++)
+            for (int i = x - radius; i <= x + radius; i++)
             {
-                int cost = Cost(a,b,src,j * Width + i,best);
+                int cost = Cost(a, b, src, j * Width + i, best);
                 if (cost < best) { best = cost; bx = i; by = j; }
             }
-        if (!Field(bx,by) || Math.Abs(bx-x) == radius || Math.Abs(by-y) == radius) return null;
+        if (!Field(bx, by) || Math.Abs(bx - x) == radius || Math.Abs(by - y) == radius) return null;
         int dst = by * Width + bx;
-        if (!Clean(b,dst)) return null;
-        float xx=0, xy=0, yy=0, xt=0, yt=0, err=0;
-        for (int j=-5; j<=5; j++)
-            for (int i=-5; i<=5; i++)
+        if (!Clean(b, dst)) return null;
+        float xx = 0, xy = 0, yy = 0, xt = 0, yt = 0, err = 0;
+        for (int j = -5; j <= 5; j++)
+            for (int i = -5; i <= 5; i++)
             {
-                int n=j*Width+i, z=dst+n;
-                float u=(b[z+1]-b[z-1])*.5f, v=(b[z+Width]-b[z-Width])*.5f;
-                float t=a[src+n]-b[z];
-                xx+=u*u; xy+=u*v; yy+=v*v; xt+=u*t; yt+=v*t; err+=t*t;
+                int n = j * Width + i, z = dst + n;
+                float u = (b[z + 1] - b[z - 1]) * .5f, v = (b[z + Width] - b[z - Width]) * .5f;
+                float t = a[src + n] - b[z];
+                xx += u * u; xy += u * v; yy += v * v; xt += u * t; yt += v * t; err += t * t;
             }
-        float det=xx*yy-xy*xy;
-        if (det < 60*(xx+yy)+1 || err > (xx+yy)*2+1800) return null;
-        var shift=new Vector2(xt*yy-yt*xy,yt*xx-xt*xy)/det;
-        if (shift.LengthSquared()>1.6f) return null;
-        return new Vector2(bx,by)+shift;
+        float det = xx * yy - xy * xy;
+        if (det < 60 * (xx + yy) + 1 || err > (xx + yy) * 2 + 1800) return null;
+        var shift = new Vector2(xt * yy - yt * xy, yt * xx - xt * xy) / det;
+        if (shift.LengthSquared() > 1.6f) return null;
+        return new Vector2(bx, by) + shift;
     }
 
     public static SpatialSample Fit(ReadOnlySpan<FlowPair> pairs, Vector2 target, float gradient,
         Vector2 expected, int keys = 1)
     {
-        var plane = new PlaneWarp(gradient,default);
+        var plane = new PlaneWarp(gradient, default);
         var prior = plane.Flatten(expected) - plane.Flatten(target);
         Span<Vector2> shifts = stackalloc Vector2[pairs.Length];
-        for (int i=0; i<pairs.Length; i++)
-            shifts[i]=plane.Flatten(pairs[i].To)-plane.Flatten(pairs[i].From);
+        for (int i = 0; i < pairs.Length; i++)
+            shifts[i] = plane.Flatten(pairs[i].To) - plane.Flatten(pairs[i].From);
         // Consensus in the inverse-projected plane. An isolated moving ship
         // cannot win. Suppress fixed HUD/background matches once panning.
-        float best=0;
-        Vector2 mode=default;
-        for (int i=0;i<shifts.Length;i++)
+        float best = 0;
+        Vector2 mode = default;
+        for (int i = 0; i < shifts.Length; i++)
         {
-            bool fixedPoint=shifts[i].LengthSquared()<9;
-            int votes=0;
+            bool fixedPoint = shifts[i].LengthSquared() < 9;
+            int votes = 0;
             foreach (var other in shifts)
-                if (fixedPoint==(other.LengthSquared()<9) && Vector2.DistanceSquared(shifts[i],other)<36) votes++;
-            float score = votes / (1 + Vector2.Distance(prior,shifts[i])*.035f);
-            if (fixedPoint) score*=prior.LengthSquared()>36 ? .02f : .09f;
-            else if (votes<5) continue;
-            if (score>best) { best=score; mode=shifts[i]; }
+                if (fixedPoint == (other.LengthSquared() < 9) && Vector2.DistanceSquared(shifts[i], other) < 36) votes++;
+            float score = votes / (1 + Vector2.Distance(prior, shifts[i]) * .035f);
+            if (fixedPoint) score *= prior.LengthSquared() > 36 ? .02f : .09f;
+            else if (votes < 5) continue;
+            if (score > best) { best = score; mode = shifts[i]; }
         }
         var support = new List<Vector2>();
-        Vector2 center=default, delta=default;
-        for (int i=0;i<shifts.Length;i++)
+        Vector2 center = default, delta = default;
+        for (int i = 0; i < shifts.Length; i++)
         {
-            if (Vector2.DistanceSquared(mode,shifts[i])>49 || mode.LengthSquared()>=9 && shifts[i].LengthSquared()<9) continue;
-            center+=plane.Flatten(pairs[i].From);
-            delta+=shifts[i];
+            if (Vector2.DistanceSquared(mode, shifts[i]) > 49 || mode.LengthSquared() >= 9 && shifts[i].LengthSquared() < 9) continue;
+            center += plane.Flatten(pairs[i].From);
+            delta += shifts[i];
             support.Add(pairs[i].To);
         }
-        int count=support.Count;
-        if (count<4) return new(target,[],0,99,1,keys);
-        center/=count; delta/=count;
-        float spread=0,variance=0,covariance=0;
-        for (int i=0;i<shifts.Length;i++)
+        int count = support.Count;
+        if (count < 4) return new(target, [], 0, 99, 1, keys);
+        center /= count; delta /= count;
+        float spread = 0, variance = 0, covariance = 0;
+        for (int i = 0; i < shifts.Length; i++)
         {
-            if (Vector2.DistanceSquared(mode,shifts[i])>49 || mode.LengthSquared()>=9 && shifts[i].LengthSquared()<9) continue;
-            var a=plane.Flatten(pairs[i].From)-center;
-            var b=shifts[i]-delta;
-            spread+=a.LengthSquared();
-            variance+=b.LengthSquared();
-            covariance+=Vector2.Dot(a,b);
+            if (Vector2.DistanceSquared(mode, shifts[i]) > 49 || mode.LengthSquared() >= 9 && shifts[i].LengthSquared() < 9) continue;
+            var a = plane.Flatten(pairs[i].From) - center;
+            var b = shifts[i] - delta;
+            spread += a.LengthSquared();
+            variance += b.LengthSquared();
+            covariance += Vector2.Dot(a, b);
         }
-        float rms=MathF.Sqrt(variance/count), coverage=MathF.Sqrt(spread/count);
-        float confidence=Math.Clamp(count/9f,0,1)*Math.Clamp(coverage/180,0,1)*
-            Math.Clamp(1.2f-rms*.1f,0,1);
-        if (count < pairs.Length*.12f || Vector2.Distance(delta,prior)>55 ||
-            mode.LengthSquared()<9 && prior.LengthSquared()>100) confidence=0;
-        float zoom = count>=9 && coverage>250 && Math.Abs(covariance)>.0025f*spread
-            ? Math.Clamp(covariance/spread,-.02f,.02f) : 0;
-        var warp=new PlaneWarp(gradient,delta-zoom*center,1+zoom);
-        var point=warp.Apply(target);
-        if (Vector2.Distance(point,expected)>75) confidence=0;
-        return new(point,support.ToArray(),confidence,rms,warp.Scale,keys);
+        float rms = MathF.Sqrt(variance / count), coverage = MathF.Sqrt(spread / count);
+        float confidence = Math.Clamp(count / 9f, 0, 1) * Math.Clamp(coverage / 180, 0, 1) *
+            Math.Clamp(1.2f - rms * .1f, 0, 1);
+        int comparable = 0;
+        foreach (var shift in shifts)
+            if (mode.LengthSquared() < 9 || shift.LengthSquared() >= 9) comparable++;
+        if (count < comparable * .22f || Vector2.Distance(delta, prior) > 55 ||
+            mode.LengthSquared() < 9 && prior.LengthSquared() > 100) confidence = 0;
+        float zoom = count >= 9 && coverage > 250 && Math.Abs(covariance) > .0025f * spread
+            ? Math.Clamp(covariance / spread, -.02f, .02f) : 0;
+        var warp = new PlaneWarp(gradient, delta - zoom * center, 1 + zoom);
+        var point = warp.Apply(target);
+        if (Vector2.Distance(point, expected) > 75) confidence = 0;
+        return new(point, support.ToArray(), confidence, rms, warp.Scale, keys);
     }
 
     SpatialSample Match(Key basis, byte[] frame, Vector2 forecast, int radius)
     {
-        Span<FlowPair> pairs=stackalloc FlowPair[basis.Points.Length];
-        int n=0;
-        var flat=new PlaneWarp(k,default);
-        var warp=new PlaneWarp(k,flat.Flatten(forecast)-scale*flat.Flatten(basis.Target),scale);
+        Span<FlowPair> pairs = stackalloc FlowPair[basis.Points.Length];
+        int n = 0;
+        var flat = new PlaneWarp(k, default);
+        var warp = new PlaneWarp(k, flat.Flatten(forecast) - scale * flat.Flatten(basis.Target), scale);
         foreach (var point in basis.Points)
         {
-            var from=(point-Mid)*Unit;
-            var predicted=warp.Apply(from)/Unit+Mid;
-            if (Track(basis.Pixels,frame,point,predicted,radius) is not { } to) continue;
-            pairs[n++]=new(from,(to-Mid)*Unit);
+            var from = (point - Mid) * Unit;
+            var predicted = warp.Apply(from) / Unit + Mid;
+            if (Track(basis.Pixels, frame, point, predicted, radius) is not { } to) continue;
+            pairs[n++] = new(from, (to - Mid) * Unit);
         }
         // Fit the horizon from parallax across the field once the baseline
         // is long enough. A hidden star or a stale orbit fit need not lock
         // the whole journey to the starting pitch.
-        var result=Fit(pairs[..n],basis.Target,k,forecast,keys);
-        if (n>=16 && Vector2.Distance(forecast,basis.Target)>25 && (age%3==0 || !result.Reliable))
+        var result = Fit(pairs[..n], basis.Target, k, forecast, keys);
+        // A far point may move just 10 px while nearby features move 60.
+        // Trigger the pitch solve from feature motion, not tap displacement.
+        int moving = 0;
+        for (int i = 0; i < n; i++)
+            if (Vector2.DistanceSquared(pairs[i].From, pairs[i].To) > 100) moving++;
+        if (moving >= 12 && (age % 3 == 0 || !result.Reliable))
         {
-            static float Score(SpatialSample s) => s.Reliable ? s.Features.Length/(1+s.Scatter*.13f) : 0;
-            float best=Score(result)*1.08f, gradient=k;
-            for (int i=1;i<=11;i++)
+            static float Score(SpatialSample s) => s.Reliable ? s.Features.Length / (1 + s.Scatter * .13f) : 0;
+            float best = Score(result) * 1.08f, gradient = k;
+            for (int i = 1; i <= 11; i++)
             {
-                float candidate=i*.0001f;
-                var test=Fit(pairs[..n],basis.Target,candidate,forecast,keys);
-                if (Score(test)<=best || test.Features.Length<12) continue;
-                best=Score(test);
-                gradient=candidate;
-                result=test;
+                float candidate = i * .0001f;
+                var test = Fit(pairs[..n], basis.Target, candidate, forecast, keys);
+                if (Score(test) <= best || test.Features.Length < 12) continue;
+                best = Score(test);
+                gradient = candidate;
+                result = test;
             }
-            if (basis==key) k=gradient;
+            if (basis == key) k = gradient;
         }
         return result;
     }
 
     public SpatialSample Observe(byte[] frame)
     {
-        if (frame.Length!=Width*Height) throw new ArgumentException("Unexpected tracking frame");
+        if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         age++;
-        var forecast=estimate+velocity;
-        var result=Match(key,frame,forecast,6);
-        if (!result.Reliable) result=Match(key,frame,estimate,10);
+        var forecast = estimate + velocity;
+        var result = Match(key, frame, forecast, 6);
+        if (!result.Reliable) result = Match(key, frame, estimate, 10);
+        if (!result.Reliable && key != origin) result = Match(origin, frame, forecast, 8);
         if (!result.Reliable) return result;
         // Re-register the original reference directly whenever it still
         // overlaps, instead of integrating frame-to-frame flow indefinitely.
-        if (key!=origin && age%9==0 && velocity.LengthSquared()>1)
+        if (key != origin && age % 10 == 0 && velocity.LengthSquared() > 1)
         {
-            var direct=Match(origin,frame,result.Target,6);
-            if (direct.Reliable && Vector2.Distance(direct.Target,result.Target)<15)
+            var direct = Match(origin, frame, result.Target, 6);
+            if (direct.Reliable && direct.Features.Length >= 12 && Vector2.Distance(direct.Target, result.Target) < 15)
             {
-                result=direct;
-                key=new Key(frame,result.Target);
-                scale=1;
-                keys++;
+                // Correct the coordinate in the current key. Replacing the
+                // whole key here repeatedly erased the parallax baseline
+                // just as the real stick slowed down on approach.
+                var plane = new PlaneWarp(k, default);
+                var correction = (plane.Flatten(direct.Target) - plane.Flatten(result.Target)) * .45f;
+                key.Target = new PlaneWarp(k, correction / result.Scale).Apply(key.Target);
+                result = result with { Target = new PlaneWarp(k, correction).Apply(result.Target) };
             }
         }
-        velocity=Vector2.Lerp(velocity,result.Target-estimate,.65f);
-        estimate=result.Target;
-        scale=key.Target==estimate ? 1 : result.Scale;
-        if (Vector2.Distance(estimate,key.Target)>85 || result.Features.Length<7)
+        velocity = Vector2.Lerp(velocity, result.Target - estimate, .65f);
+        estimate = result.Target;
+        scale = result.Scale;
+        if (Vector2.Distance(estimate, key.Target) > 85 || result.Features.Length < 7)
         {
-            var next=new Key(frame,estimate);
-            if (next.Points.Length>=8) { key=next; scale=1; keys++; }
+            var next = new Key(frame, estimate);
+            if (next.Points.Length >= 8) { key = next; scale = 1; keys++; }
         }
         return result;
     }

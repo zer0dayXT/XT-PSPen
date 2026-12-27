@@ -40,6 +40,7 @@ public partial class PenService
 
     void CancelMapMove()
     {
+        ReleaseLive();
         cameraMove = null;
         waitingForFrame = null;
         if (stickBusy) output.Cancel();
@@ -89,6 +90,12 @@ public partial class PenService
         Android.Util.Log.Info("PSPen", $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
+        if (live!=null)
+        {
+            ReleaseLive();
+            StartJourney((point-size/2)*Density,at);
+            return;
+        }
         bool interrupting = pan != null;
         cameraMove = null;
         waitingForFrame = null;
@@ -215,7 +222,7 @@ public partial class PenService
         }
         else if (cursorFrames < 2 || ++missedFrames >= 3) cursorFrames = 0;
         UpdateTapMode();
-        if (pan is not { } current || !tracking) return;
+        if (live!=null || pan is not { } current || !tracking) return;
         if (waitingForFrame == current)
         {
             if (at >= journeyStarted + 200 && (manualMap || cursor)) BeginPan(current);

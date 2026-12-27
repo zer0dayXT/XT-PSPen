@@ -176,6 +176,9 @@ public partial class PenService : AccessibilityService
     {
         mapping = false;
         StopScans();
+        var video=live;
+        live=null;
+        video?.End();
         StopZoom();
         AirCommand.Mapping(false);
         Remove(ref pointer);
@@ -302,7 +305,7 @@ public partial class PenService : AccessibilityService
         zoomLabel = null;
         tapButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? "Ⅱ  Pause" : "▶  PSPen", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  PSPen", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -325,6 +328,8 @@ public partial class PenService : AccessibilityService
             row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
+            if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove && active.MapSpeed==40)
+                row.AddView(Tool("Live", RequestLive));
             if (active.UsingMap && active.TapToMove && active.MapSpeed == 40)
                 row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
                 {
@@ -367,12 +372,14 @@ public partial class PenService : AccessibilityService
 #if PSPEN_PAN_TEST
                 // Device tests enter at the recognized tap callback, bypassing
                 // the physical pen. Each test starts with no pending Cross.
-                foreach (int side in new[] { 1, -1 })
-                    row.AddView(Tool(side > 0 ? "Test ↗" : "Test ↙", () =>
+                foreach (var (label,offset) in new (string, Vector2)[] {
+                    ("↗",new(260,-220)),("↙",new(-260,220)),("→",new(175,0)),
+                    ("←",new(-175,0)),("↑",new(0,-95)),("↓",new(0,95)) })
+                    row.AddView(Tool("Test "+label, () =>
                     {
                         if (!tapActive || BlockedCapture || pan != null || !RemoteFocused()) return;
                         var size = new Vector2(game.Width(), game.Height()) / Density;
-                        var tip = size / 2 + new Vector2(260, -220) * side / Density;
+                        var tip = size / 2 + offset / Density;
                         taps.Cancel();
                         OnMapTap(tip, size, SystemClock.UptimeMillis());
                     }));
@@ -499,6 +506,7 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
+            if (live!=null) return $"Zoom ≈{shown}%{request}  ·  Live 8–16%";
             if (TapExperiment && !BlockedCapture)
                 return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
             return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
@@ -618,6 +626,7 @@ public partial class PenService : AccessibilityService
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }
+            if (live!=null) Interlocked.Exchange(ref live.PenDown,e.EventTime);
             if (bar is HorizontalScrollView strip && strip.GetChildAt(0) is LinearLayout row)
             {
                 int[] location = new int[2];
