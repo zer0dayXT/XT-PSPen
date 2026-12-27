@@ -38,7 +38,7 @@ public sealed class SpatialTracker
     Key key;
     int keys = 1, age;
     Vector2 estimate, velocity;
-    float scale = 1;
+    float scale = 1, verticalDrift;
     public int Count => key.Points.Length;
     public float Gradient => k;
     public Vector2 Original { get; }
@@ -241,6 +241,39 @@ public sealed class SpatialTracker
         { PlaneTravel = warp.Delta.Length(), Gradient = gradient };
     }
 
+    // At 600 px above center, rounding k to .0001 can lose a full
+    // orbit-line spacing. Refine the coarse consensus with the derivative
+    // of Flatten(p) with respect to k, which is -flat * flat.Y. A common
+    // translation is unknown, so center both the gradient and the shift.
+    public static float RefineGradient(ReadOnlySpan<FlowPair> pairs, float gradient, Vector2 translation)
+    {
+        var plane = new PlaneWarp(gradient, default);
+        Vector2 sumSlope = default, sumDelta = default;
+        float weight = 0, variance = 0, covariance = 0;
+        foreach (var pair in pairs)
+        {
+            var a = plane.Flatten(pair.From);
+            var b = plane.Flatten(pair.To);
+            var delta = b - a - translation;
+            if (delta.LengthSquared() > 49) continue;
+            var slope = a * a.Y - b * b.Y;
+            // Far-away matches carry larger inverse-projection errors.
+            float w = Math.Clamp(1 + gradient * pair.From.Y, .35f, 1.4f);
+            w = w * w / Math.Max(1, delta.Length() * .4f);
+            sumSlope += w * slope;
+            sumDelta += w * delta;
+            weight += w;
+            variance += w * slope.LengthSquared();
+            covariance += w * Vector2.Dot(slope, delta);
+        }
+        if (weight < 8) return gradient;
+        variance -= sumSlope.LengthSquared() / weight;
+        if (variance < weight * 12000 * 12000) return gradient;
+        covariance -= Vector2.Dot(sumSlope, sumDelta) / weight;
+        float correction = Math.Clamp(-covariance / variance, -.000045f, .000045f);
+        return Math.Clamp(gradient + .6f * correction, .00005f, .0011f);
+    }
+
     SpatialSample Match(Key basis, byte[] frame, Vector2 forecast, int radius)
     {
         Span<FlowPair> pairs = stackalloc FlowPair[basis.Points.Length];
@@ -275,6 +308,22 @@ public sealed class SpatialTracker
                 best = Score(test);
                 gradient = candidate;
                 result = test;
+            }
+            if (highTarget && basis == key && result.Reliable && result.Features.Length >= 16 &&
+                result.PlaneTravel >= 38 && result.Scale == 1)
+            {
+                var plane = new PlaneWarp(gradient, default);
+                var translation = plane.Flatten(result.Target) - plane.Flatten(basis.Target);
+                float refined = RefineGradient(pairs[..n], gradient, translation);
+                if (Math.Abs(refined - gradient) > .0000005f)
+                {
+                    var fine = Fit(pairs[..n], basis.Target, refined, forecast, keys);
+                    if (fine.Reliable && Score(fine) >= .96f * Score(result))
+                    {
+                        gradient = refined;
+                        result = fine;
+                    }
+                }
             }
             if (basis == key) k = gradient;
         }
@@ -320,6 +369,19 @@ public sealed class SpatialTracker
                 result = result with { Target = new PlaneWarp(k, correction).Apply(result.Target) };
             }
         }
+        // Two orbit lines in the steep Sol sweep showed 1.8% excess
+        // vertical travel in plane space after refining the gradient.
+        // Integrate only observed motion. Keep the unadjusted coordinates
+        // for feature registration and taper outside the measured view.
+        if (highTarget && Original.Y < -450 && k > .00095f)
+        {
+            var plane = new PlaneWarp(k, default);
+            float travel = plane.Flatten(result.Target).Y - plane.Flatten(estimate).Y;
+            float weight = Math.Min(1, (k - .00095f) / .00008f)
+                * Math.Min(1, (-450 - Original.Y) / 120)
+                * Math.Max(0, 1 - Math.Abs(Original.X / Original.Y));
+            verticalDrift += .018f * weight * travel;
+        }
         velocity = Vector2.Lerp(velocity, result.Target - estimate, .65f);
         estimate = result.Target;
         scale = result.Scale;
@@ -329,6 +391,9 @@ public sealed class SpatialTracker
             var next = new Key(frame, estimate);
             if (next.Points.Length >= 8) { key = next; scale = 1; keys++; }
         }
-        return result;
+        return verticalDrift == 0 ? result : result with
+        {
+            Target = new PlaneWarp(k, new(0, -verticalDrift)).Apply(estimate)
+        };
     }
 }

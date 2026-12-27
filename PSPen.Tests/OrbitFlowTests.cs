@@ -5,6 +5,40 @@ namespace PSPen.Tests;
 
 public class OrbitFlowTests
 {
+    [Theory]
+    [InlineData(.001036f, .001f, 0, 70)]
+    [InlineData(.000465f, .0005f, 36, 55)]
+    public void RefinesPerspectiveBetweenGridSteps(float actual, float seed, float dx, float dy)
+    {
+        var warp = new PlaneWarp(actual, new(dx, dy));
+        var pairs = new List<FlowPair>();
+        for (int x = -840; x <= 840; x += 140)
+            for (int y = -360; y <= 360; y += 90)
+            {
+                var p = new Vector2(x, y);
+                pairs.Add(new(p, warp.Apply(p)));
+                pairs.Add(new(p, p));
+                pairs.Add(new(p, p + new Vector2(100, -35)));
+            }
+        float gradient = seed;
+        var matches = pairs.ToArray();
+        for (int step = 0; step < 5; step++)
+            gradient = SpatialTracker.RefineGradient(matches, gradient, warp.Delta);
+        Assert.InRange(Math.Abs(gradient - actual), 0, .000002f);
+    }
+
+    [Fact]
+    public void SinglePointOrStationarySkyCannotDeterminePerspective()
+    {
+        const float k = .001f;
+        Vector2 pan = new(0, 68);
+        var point = new FlowPair(Vector2.Zero, pan);
+        var repeated = Enumerable.Repeat(point, 100).ToArray();
+        Assert.Equal(k, SpatialTracker.RefineGradient(repeated, k, pan));
+        Assert.Equal(k, SpatialTracker.RefineGradient([point], k, pan));
+        Assert.Equal(k, SpatialTracker.RefineGradient(new FlowPair[100], k, pan));
+    }
+
     // A stationary star field with an anti-aliased orbit translating beneath it.
     static byte[] Frame(float shift, bool draw = true)
     {
