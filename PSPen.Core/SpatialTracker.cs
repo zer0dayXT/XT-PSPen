@@ -21,6 +21,9 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     float Scatter, float Scale, int Keys)
 {
     public bool Reliable => Confidence >= .48f && float.IsFinite(Target.LengthSquared());
+    public float PlaneTravel { get; init; }
+    public float Gradient { get; init; }
+    public bool Orbit { get; init; }
 }
 
 public sealed class SpatialTracker
@@ -30,6 +33,8 @@ public sealed class SpatialTracker
     static readonly Vector2 Mid = new(480, 300);
     float k;
     readonly Key origin;
+    OrbitFlow? orbit;
+    readonly bool highTarget;
     Key key;
     int keys = 1, age;
     Vector2 estimate, velocity;
@@ -40,14 +45,18 @@ public sealed class SpatialTracker
     public SpatialTracker(byte[] frame, Vector2 tap, float pitch)
     {
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
-        k = SystemProjection.Gradient(Math.Clamp(pitch, .32f, .94f));
+        highTarget = tap.Y < -300;
+        pitch = Math.Clamp(pitch, .32f, .94f);
+        k = SystemProjection.Gradient(pitch);
+        if (highTarget && pitch < .55f)
+            k = Math.Clamp(.00038f * MathF.Sqrt(1 - pitch * pitch) / pitch, .0005f, .00105f);
         estimate = Original = tap;
         origin = key = new(frame, tap);
     }
 
     // Exclude the toolbar, both HUD columns, bottom controls, stick regions,
     // the reticle and fixed overlays. A sparse mask is enough for each patch.
-    static bool Field(int x, int y) => x is >= 75 and < 750 && y is >= 82 and < 490 &&
+    internal static bool Field(int x, int y) => x is >= 75 and < 750 && y is >= 82 and < 490 &&
         !(x < 315 && y > 439) && !(x > 615 && y > 437) &&
         (Math.Abs(x - 480) > 24 || Math.Abs(y - 300) > 24);
 
@@ -228,7 +237,8 @@ public sealed class SpatialTracker
         var warp = new PlaneWarp(gradient, delta - zoom * center, 1 + zoom);
         var point = warp.Apply(target);
         if (Vector2.Distance(point, expected) > 75) confidence = 0;
-        return new(point, support.ToArray(), confidence, rms, warp.Scale, keys);
+        return new SpatialSample(point, support.ToArray(), confidence, rms, warp.Scale, keys)
+        { PlaneTravel = warp.Delta.Length(), Gradient = gradient };
     }
 
     SpatialSample Match(Key basis, byte[] frame, Vector2 forecast, int radius)
@@ -276,9 +286,23 @@ public sealed class SpatialTracker
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         age++;
         var forecast = estimate + velocity;
+        if (orbit is { Active: true })
+        {
+            // A static sky match is not a valid replacement for a lost orbit.
+            var nextArc = orbit.Measure(frame, keys);
+            if (nextArc == null) return new SpatialSample(estimate, [], 0, 99, 1, keys) { Orbit = true };
+            estimate = nextArc.Target;
+            k = nextArc.Gradient;
+            return nextArc;
+        }
         var result = Match(key, frame, forecast, 6);
         if (!result.Reliable) result = Match(key, frame, estimate, 10);
         if (!result.Reliable && key != origin) result = Match(origin, frame, forecast, 8);
+        if (highTarget && key == origin && age >= 3 && result.PlaneTravel < 5 && Vector2.Distance(estimate, Original) < 5)
+        {
+            orbit ??= new OrbitFlow(origin.Pixels, Original, k);
+            if (orbit.Measure(frame, keys) is { } arc) { estimate = arc.Target; k = arc.Gradient; return arc; }
+        }
         if (!result.Reliable) return result;
         // Re-register the original reference directly whenever it still
         // overlaps, instead of integrating frame-to-frame flow indefinitely.
@@ -299,7 +323,8 @@ public sealed class SpatialTracker
         velocity = Vector2.Lerp(velocity, result.Target - estimate, .65f);
         estimate = result.Target;
         scale = result.Scale;
-        if (Vector2.Distance(estimate, key.Target) > 85 || result.Features.Length < 7)
+        if (Vector2.Distance(estimate, key.Target) > 85 || result.Features.Length < 7 ||
+            highTarget && (result.PlaneTravel > 78 || result.PlaneTravel > 32 && result.Features.Length < 18))
         {
             var next = new Key(frame, estimate);
             if (next.Points.Length >= 8) { key = next; scale = 1; keys++; }

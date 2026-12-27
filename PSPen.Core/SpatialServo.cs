@@ -15,7 +15,10 @@ public sealed class SpatialServo(float pitch)
     // Median equivalent travel after the rendered stick returned to neutral
     // across ten paired stick / planet traces. Add actual frame age below.
     float coastMs = 77;
-    long last = -1, start, change, velocityAt, progressAt, brakeAt;
+    long last = -1, lastFrame = -1, start, change, velocityAt, progressAt, brakeAt;
+    bool highTarget;
+    float projectedPitch = Math.Clamp(pitch, .34f, .93f);
+    public float ProjectedPitch => projectedPitch;
     int attempts, stable, interruptions;
     float previousError = float.PositiveInfinity;
     Vector2 velocity, anchor, previous, progress, stick, brakePoint, brakeVelocity;
@@ -33,7 +36,10 @@ public sealed class SpatialServo(float pitch)
         }
 
         if (phase is DrivePhase.Lost or DrivePhase.Aligned) return new(phase, default, p, default, reason);
-        if (age < 0 || age > 100 || last >= 0 && (at <= last || at - last > GapLimit)) return Halt("Video gap");
+        // The frame clock advances even if no reliable features survived.
+        // Hold neutral during recovery and still reject any real stream gap.
+        if (age < 0 || age > 100 || lastFrame >= 0 && (at <= lastFrame || at - lastFrame > GapLimit)) return Halt("Video gap");
+        lastFrame = at;
         if (!sample.Reliable || sample.Features.Length < 7)
         {
             if (phase == DrivePhase.Steer && interruptions < 2)
@@ -43,17 +49,26 @@ public sealed class SpatialServo(float pitch)
                 stick = default;
                 phase = DrivePhase.Recover;
             }
-            if (phase != DrivePhase.Recover) return Halt("Weak map features");
+            if (phase != DrivePhase.Recover || at - last > 350) return Halt("Weak map features");
             stable = 0;
             return new(phase, default, previous, default, "Waiting for map");
         }
         if (last < 0)
         {
+            highTarget = p.Y < -300;
             start = velocityAt = last = at;
             previous = anchor = p;
             return new(phase, default, p, default, "");
         }
-        if (at - start > 15000 || Vector2.Distance(previous, p) > 5 + 1.6f * (at - last)) return Halt("Uncertain motion");
+        if (at - start > 15000 || Vector2.Distance(previous, p) > 5 + 1.6f * Math.Min(at - last, 60)) return Halt("Uncertain motion");
+        if (highTarget && sample is { Confidence: >= .7f, Gradient: > 0, PlaneTravel: > 25 } && sample.Features.Length >= 14)
+        {
+            // Invert the projected horizon slope using the two Sol views
+            // measured at ratios .35 and .62. Smooth to avoid stick chatter.
+            float ratio = sample.Gradient / .00038f;
+            float measured = Math.Clamp(1 / MathF.Sqrt(1 + ratio * ratio), .34f, .93f);
+            projectedPitch += .18f * (measured - projectedPitch);
+        }
         stable = Vector2.Distance(previous, p) < 2.2f ? stable + 1 : 0;
         previous = p;
         last = at;
@@ -109,9 +124,13 @@ public sealed class SpatialServo(float pitch)
         // Per-axis response is near quadratic. Aim in the map plane, reducing
         // authority near the center and on subsequent precision passes.
         var aim = Vector2.Lerp(p, stop, .65f);
-        aim.Y /= Math.Clamp(pitch, .34f, .93f);
+        aim.Y /= projectedPitch;
         static float Axis(float v) => MathF.CopySign(MathF.Sqrt(Math.Abs(v)), v);
         float power = stop.Length() switch { < 35 => .08f, < 70 => .10f, < 115 => .12f, < 180 => .14f, _ => .16f };
+        // At high magnification or on a lone orbit a fast frame step can
+        // move the line outside the correspondence search before braking.
+        if (highTarget && (sample.Orbit || projectedPitch > .85f || velocity.Length() > 850))
+            power = Math.Min(power, .14f);
         if (attempts > 1) power = Math.Min(power, .10f);
         var desired = power * Vector2.Normalize(new Vector2(Axis(aim.X), Axis(aim.Y)));
         if (at - change >= 65 && Vector2.Distance(stick, desired) > .007f)

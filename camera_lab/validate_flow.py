@@ -10,7 +10,7 @@ def validate(plan,pitch=.36,tag="wide"):
             dx=round(end[0]-mark[0],1),dy=round(end[1]-mark[1],1),
             tracked_dx=round(values[-1,1]+PTR[0]-mark[0],1),tracked_dy=round(values[-1,2]+PTR[1]-mark[1],1),
             miss=round(error,1),frames=len(values),lost=sum(values[:,3]<.48),median_ms=round(np.median(values[:,7]),2),
-            fps=round((len(values)-1)/(frames[-1][0]-frames[0][0]),1),gradient=values[-1,-1])
+            fps=round((len(values)-1)/(frames[-1][0]-frames[0][0]),1),gradient=values[-1,9])
         print(row,flush=True)
         record("validation.csv",**row)
         if np.linalg.norm(end-mark)>440: break

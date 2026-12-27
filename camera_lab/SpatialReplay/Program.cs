@@ -17,5 +17,5 @@ while (input.ReadByte() == 1)
     tracker ??= new(gray, tap, pitch);
     var s = tracker.Observe(gray);
     var ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-    Console.WriteLine($"{s.Target.X:F2},{s.Target.Y:F2},{s.Confidence:F3},{s.Features.Length},{s.Scatter:F2},{s.Keys},{ms:F2},{tracker.Count},{tracker.Gradient:F6}");
+    Console.WriteLine($"{s.Target.X:F2},{s.Target.Y:F2},{s.Confidence:F3},{s.Features.Length},{s.Scatter:F2},{s.Keys},{ms:F2},{tracker.Count},{s.Gradient:F6},{(s.Orbit ? 1 : 0)},{s.PlaneTravel:F1}");
 }
