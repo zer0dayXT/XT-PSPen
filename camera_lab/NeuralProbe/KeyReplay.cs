@@ -1,5 +1,6 @@
 using Android.Net;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Numerics;
 using System.Text;
 using PSPen.Core;
@@ -45,7 +46,12 @@ internal static class KeyReplay
         using var writer = new StreamWriter(socket.OutputStream!, new UTF8Encoding(false)) { AutoFlush = true };
         try
         {
-            if (reader.ReadInt32() != 0x37505350) throw new InvalidDataException("Replay signature");
+            bool compressed = reader.ReadInt32() switch
+            {
+                0x37505350 => false,
+                0x38505350 => true,
+                _ => throw new InvalidDataException("Replay signature")
+            };
             int count = reader.ReadInt32();
             var tap = new Vector2(reader.ReadSingle(),reader.ReadSingle());
             float pitch = reader.ReadSingle();
@@ -61,7 +67,19 @@ internal static class KeyReplay
             var matcher = net == null ? null : new KeyMatcher(net,tap,pitch);
             for (int i=0;i<count;i++)
             {
-                if (i==0 || !repeat) reader.BaseStream.ReadExactly(rgba);
+                if (i==0 || !repeat)
+                {
+                    if (compressed)
+                    {
+                        int size = reader.ReadInt32();
+                        if (size<=0 || size>rgba.Length+4096) throw new InvalidDataException("Compressed frame size");
+                        using var data = new MemoryStream(reader.ReadBytes(size),false);
+                        using var unpack = new ZLibStream(data,CompressionMode.Decompress);
+                        unpack.ReadExactly(rgba);
+                        if (unpack.ReadByte()!=-1) throw new InvalidDataException("Frame overflow");
+                    }
+                    else reader.BaseStream.ReadExactly(rgba);
+                }
                 double hw = 0, wall = 0;
                 float[][]? samples = null;
                 long start = Stopwatch.GetTimestamp();

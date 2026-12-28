@@ -1,6 +1,7 @@
 """Paired tablet-only feature benchmark. Frames never leave RAM."""
 import socket
 import struct
+import zlib
 import subprocess as sp
 from pathlib import Path
 import numpy as np
@@ -9,7 +10,7 @@ from ai_replay import ADB, CHANNEL, PACKAGE, check, prepare
 WEIGHTS = Path("artifacts/keysbench")
 
 
-def run(model, driver, frames, tap=(0,-380), pitch=.766, repeat=0, verify=False):
+def run(model, driver, frames, tap=(0,-380), pitch=.766, repeat=0, verify=False, compressed=False):
     data = b"" if model == "sharp" else (WEIGHTS / (model+".bin")).read_bytes()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1",0))
@@ -22,7 +23,8 @@ def run(model, driver, frames, tap=(0,-380), pitch=.766, repeat=0, verify=False)
             count = repeat or len(frames)
             with listener.accept()[0] as conn:
                 conn.settimeout(22)
-                conn.sendall(struct.pack('<Iifff??',0x37505350,count,*tap,pitch,bool(repeat),verify)+data)
+                signature = 0x38505350 if compressed else 0x37505350
+                conn.sendall(struct.pack('<Iifff??',signature,count,*tap,pitch,bool(repeat),verify)+data)
                 rows, outputs = [], []
                 with conn.makefile("r") as fp:
                     status = fp.readline().strip()
@@ -32,7 +34,11 @@ def run(model, driver, frames, tap=(0,-380), pitch=.766, repeat=0, verify=False)
                         if not repeat or i==0:
                             f = frames[i]
                             assert f.shape == (600,960,4) and f.dtype == np.uint8
-                            conn.sendall(f.tobytes())
+                            if compressed:
+                                packed = zlib.compress(f.tobytes(),1)
+                                conn.sendall(struct.pack('<I',len(packed))+packed)
+                            else:
+                                conn.sendall(f.tobytes())
                         line = fp.readline()
                         if not line.startswith("frame,"):
                             raise RuntimeError(line or "Probe lost")

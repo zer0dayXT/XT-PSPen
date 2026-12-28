@@ -7,13 +7,13 @@ from key_replay import run
 from preflight import PTR, record
 
 
-def compare(case, frames, tap, pitch, expected, index):
+def compare(case, frames, tap, pitch, expected, index, compressed=False):
     # Rotate ordering so the same method does not always get a cold or warm device.
     methods = ["sharp","xfeat","alike"]
     offset = index % len(methods)
     for model in methods[offset:]+methods[:offset]:
         driver = "reference" if model=="sharp" else "mdla"
-        rows,_ = run(model, driver, frames, tap, pitch)
+        rows,_ = run(model, driver, frames, tap, pitch, compressed=compressed)
         valid = (rows[:,6]>=.48) & (rows[:,7]>=7) & np.isfinite(rows[:,4:6]).all(axis=1)
         error = np.linalg.norm(rows[-1,4:6]-expected)
         median,p95 = np.percentile(rows[1:,1],[50,95])
