@@ -27,6 +27,8 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public float MeasuredPitch { get; init; }
     public bool Parallax { get; init; }
     public bool BackgroundOnly { get; init; }
+    public bool WaitingForMap { get; init; }
+    public bool ArcConfirmed { get; init; }
 }
 
 public sealed class SpatialTracker
@@ -37,6 +39,10 @@ public sealed class SpatialTracker
     float k;
     readonly Key origin;
     OrbitFlow? orbit;
+    bool usingOrbit, waitingForMap;
+    int lastArc = -100;
+    // Include high taps whose first frames still have the fallback pitch.
+    bool Foreshortened => k >= .00060f || highTarget && k >= .00025f;
     readonly bool highTarget;
     readonly bool structured;
     public float? OrbitPitch { get; }
@@ -295,7 +301,16 @@ public sealed class SpatialTracker
         {
             var from = (point - Mid) * Unit;
             var predicted = warp.Apply(from) / Unit + Mid;
-            if (Track(basis.Pixels, frame, point, predicted, radius) is not { } to) continue;
+            // After a lost frame the foreground may have coasted several
+            // times farther than the upper field. Widen only recovery
+            // searches and keep the original subpixel fit and vote gates.
+            int reach = radius;
+            if (waitingForMap && radius == 6)
+            {
+                float d = 1 + k * from.Y;
+                reach = Math.Clamp((int)MathF.Ceiling(9 * d * d), 7, 23);
+            }
+            if (Track(basis.Pixels, frame, point, predicted, reach) is not { } to) continue;
             pairs[n++] = new(from, (to - Mid) * Unit);
         }
         // Fit the horizon from parallax across the field once the baseline
@@ -402,7 +417,7 @@ public sealed class SpatialTracker
     {
         age++;
         var forecast = estimate + velocity;
-        if (orbit is { Active: true })
+        if (usingOrbit && orbit != null)
         {
             // A static sky match is not a valid replacement for a lost orbit.
             var nextArc = orbit.Measure(frame, keys);
@@ -414,10 +429,48 @@ public sealed class SpatialTracker
         var result = Match(key, frame, forecast, 6);
         if (!result.Reliable && !result.BackgroundOnly) result = Match(key, frame, estimate, 10);
         if (!result.Reliable && !result.BackgroundOnly && key != origin) result = Match(origin, frame, forecast, 8);
-        if (key == origin && age >= 3 && result.PlaneTravel < 5 && Vector2.Distance(estimate, Original) < 5)
+        bool initial = key == origin && age >= 3 && result.PlaneTravel < 5 &&
+            Vector2.Distance(estimate, Original) < 5;
+        bool weak = !result.Reliable || result.Features.Length < 7;
+        if (Foreshortened && !weak && result.PlaneTravel >= 7 && result.Confidence >= .72f)
         {
-            orbit ??= new OrbitFlow(origin.Pixels, Original, k);
-            if (orbit.Measure(frame, keys) is { } arc) { estimate = arc.Target; k = arc.Gradient; return arc; }
+            orbit ??= new OrbitFlow(key.Pixels, key.Target, k);
+            if (orbit.Confirm(frame, result.Target, k))
+            {
+                lastArc = age;
+                result = result with { ArcConfirmed = true };
+            }
+        }
+        if (initial || Foreshortened && (weak || waitingForMap || result.PlaneTravel < 3))
+        {
+            // Never hand off to a stale parallel track. A fresh key can
+            // acquire motion directly, just as the first frame can.
+            bool nearKey = Vector2.Distance(estimate, key.Target) < 5;
+            if (initial || age - lastArc <= 5 || nearKey && age >= 3)
+            {
+                orbit ??= new OrbitFlow(key.Pixels, key.Target, k);
+                if (orbit.Measure(frame, keys) is { } arc &&
+                    (initial || Vector2.Distance(arc.Target, forecast) < 32))
+                {
+                    usingOrbit = true;
+                    waitingForMap = false;
+                    estimate = arc.Target;
+                    k = arc.Gradient;
+                    return arc;
+                }
+            }
+        }
+        // A changed map with stationary matches is ambiguous for the first
+        // few frames of a steep pan. Preserve the last trusted key and tap.
+        // The servo releases immediately. A static re-match of the sky
+        // cannot clear this latch, even if it has hundreds of matches.
+        if (Foreshortened && result.BackgroundOnly) waitingForMap = true;
+        if (waitingForMap)
+        {
+            if (weak || result.PlaneTravel < 4 || result.Confidence < .72f ||
+                result.Features.Length < 10 || Vector2.Distance(result.Target, forecast) > 65)
+                return result with { Target = estimate, Confidence = 0, BackgroundOnly = false, WaitingForMap = true };
+            waitingForMap = false;
         }
         if (!result.Reliable) return result;
         // Re-register the original reference directly whenever it still
@@ -456,7 +509,14 @@ public sealed class SpatialTracker
             highTarget && (result.PlaneTravel > 78 || result.PlaneTravel > 32 && result.Features.Length < 18))
         {
             var next = new Key(frame, estimate);
-            if (next.Points.Length >= 8) { key = next; scale = 1; keys++; }
+            if (next.Points.Length >= 8)
+            {
+                key = next;
+                scale = 1;
+                keys++;
+                orbit = null;
+                lastArc = -100;
+            }
         }
         return verticalDrift == 0 ? result : result with
         {

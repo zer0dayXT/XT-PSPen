@@ -23,6 +23,31 @@ internal sealed class OrbitFlow
     Vector2 Side => new(-direction.Y,direction.X);
     public bool Active { get; private set; }
 
+    // While points are healthy, look for a distinct ridge peak around the
+    // motion they imply. Keep an independently checked position so the arc
+    // search need not start at zero several hundred pixels into a pan.
+    public bool Confirm(byte[] image, Vector2 point, float gradient)
+    {
+        if (anchors.Count < 18) return false;
+        var plane = new PlaneWarp(gradient, default);
+        var offset = plane.Flatten(point) - plane.Flatten(basis);
+        float along = Vector2.Dot(direction, offset), side = Vector2.Dot(Side, offset);
+        if (along < 7 || Math.Abs(side) > 30) return false;
+        float At(float distance) => Score(image, distance, gradient, sideStep: side - lateral);
+        float center = At(along), left = At(along - 3), right = At(along + 3);
+        float best = Math.Max(center, Math.Max(left, right));
+        if (best < Math.Max(12, anchors.Count * .30f) ||
+            Score(image, 0, gradient, sideStep: -lateral) > best * .60f ||
+            Math.Max(At(along - 16), At(along + 16)) > best * .78f) return false;
+        float measured = along + (best == center ? 0 : best == left ? -3 : 3);
+        speed = Active ? Math.Clamp(.5f * (speed + measured - travel), -12, 24) : 0;
+        travel = measured;
+        lateral = side;
+        k = gradient;
+        Active = true;
+        return true;
+    }
+
     public OrbitFlow(byte[] frame, Vector2 target, float gradient)
     {
         basis = target;

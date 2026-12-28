@@ -20,10 +20,25 @@ public sealed class SpatialServo(float pitch)
     float projectedPitch = Math.Clamp(pitch, .34f, .93f);
     public float ProjectedPitch => projectedPitch;
     int attempts, stable, interruptions;
-    float previousError = float.PositiveInfinity;
+    Vector2 attemptStart;
     Vector2 velocity, anchor, previous, progress, stick, brakePoint, brakeVelocity;
     DrivePhase phase;
     string reason = "";
+
+    static bool CompressedProgress(Vector2 from, SpatialSample sample)
+    {
+        // Near the far rim a 25 px plane translation can project to just
+        // 2 px. Reproject both endpoints with the same gradient so changing
+        // the pitch estimate alone can never register as progress.
+        var to = sample.Target;
+        float k = sample.Gradient;
+        if (from.Y >= -300 || k < .00060f || sample.Confidence < .72f ||
+            sample.Features.Length < 14 || sample.PlaneTravel < 8 ||
+            1 + k * Math.Min(from.Y, to.Y) < .15f || from.Length() - to.Length() < 1)
+            return false;
+        var plane = new PlaneWarp(k, default);
+        return plane.Flatten(from).Length() - plane.Flatten(to).Length() >= 6;
+    }
 
     public Guidance Update(SpatialSample sample, long at, int age)
     {
@@ -41,16 +56,18 @@ public sealed class SpatialServo(float pitch)
         if (age < 0 || age > 100 || lastFrame >= 0 && (at <= lastFrame || at - lastFrame > GapLimit)) return Halt("Video gap");
         lastFrame = at;
         if (sample.BackgroundOnly) return Halt("Only background visible");
-        if (!sample.Reliable || sample.Features.Length < 7)
+        if (sample.WaitingForMap || !sample.Reliable || sample.Features.Length < 7)
         {
-            if (phase == DrivePhase.Steer && interruptions < 2)
+            if ((phase == DrivePhase.Steer || phase == DrivePhase.Settle && sample.WaitingForMap) &&
+                interruptions < 2)
             {
                 interruptions++;
                 brakeAt = at;
                 stick = default;
                 phase = DrivePhase.Recover;
             }
-            if (phase != DrivePhase.Recover || at - last > 350) return Halt("Weak map features");
+            if (phase != DrivePhase.Recover || at - last > 350 || at - brakeAt > 850)
+                return Halt(sample.WaitingForMap ? "Map reference lost" : "Weak map features");
             stable = 0;
             return new(phase, default, previous, default, "Waiting for map");
         }
@@ -91,13 +108,14 @@ public sealed class SpatialServo(float pitch)
                 recovering && (sample.Confidence < .72f || sample.Features.Length < 14))
                 return new(phase, default, stop, velocity, "");
             if (error <= Tolerance) return new(phase = DrivePhase.Aligned, default, p, default, "");
-            if (attempts >= 3 || error >= previousError - 3) return Halt("Correction limit");
+            if (attempts >= 3 || attempts > 0 && error >= attemptStart.Length() - 3 &&
+                !CompressedProgress(attemptStart, sample)) return Halt("Correction limit");
             if (braking && !recovering && brakeVelocity.Length() > 65)
             {
                 float observed = 1000 * Vector2.Dot(p - brakePoint, brakeVelocity) / brakeVelocity.LengthSquared();
                 coastMs = Math.Clamp(.55f * coastMs + .45f * observed, 45, 130);
             }
-            previousError = error;
+            attemptStart = p;
             progress = anchor = p;
             progressAt = velocityAt = at;
             velocity = default;
@@ -118,7 +136,8 @@ public sealed class SpatialServo(float pitch)
         }
         if (at - progressAt > 460)
         {
-            if (progress.Length() - error < 3) return Halt("No progress");
+            if (progress.Length() - error < 3 && !CompressedProgress(progress, sample))
+                return Halt("No progress");
             progressAt = at;
             progress = p;
         }
