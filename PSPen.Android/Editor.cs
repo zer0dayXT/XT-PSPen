@@ -85,7 +85,7 @@ public partial class MainActivity
         var profiles = Storage.LoadProfiles(this);
         var map = Storage.LoadMap(this);
         int suspects = map.SuspectTargets().Length;
-        var speed = profiles.Active.UseAssignments ? $"Map {profiles.Active.MapSpeed}%" : $"Stick {profiles.Active.Sensitivity}%";
+        var speed = profiles.Active.UseAssignments ? $"Live {profiles.Active.LiveSpeedPercent/100f:F1}×    /    Hover {profiles.Active.MapHoverSpeed}%" : $"Stick {profiles.Active.Sensitivity}%";
         selected.Text = profiles.Selected + "    /    " + map.Targets.Count + " saved targets    /    " + speed +
             (suspects > 0 ? $"\nOverlapping targets. Tap Repair {suspects} in PXPlay." : "");
         var hover = profiles.Active.PointToPan
@@ -98,10 +98,12 @@ public partial class MainActivity
               (profiles.Active.UsingMap ? "Offline camera map active. " :
                 profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
+        if (profiles.Active.UsingMap && profiles.Active.TapToMove)
+            snap = "Tap a map point to move. With Fleet ✓ or Fleet on, tap for Cross, hold for Square or double tap for Circle.\n";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + (profiles.Active.Dial.Enabled
-                ? "Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests 50%. Touchpad is on the toolbar.\n"
+                ? $"Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests {profiles.Active.ZoomPerCircle}%. Touchpad is on the toolbar.\n"
                 : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
               "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";

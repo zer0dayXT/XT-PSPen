@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 2",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 3",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -307,11 +307,11 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 2", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 3", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
-            static string SpeedLabel(Profile p) => p.UseAssignments ? $"Map {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
+            static string SpeedLabel(Profile p) => p.UseAssignments ? $"Standard {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
             var active = Storage.LoadProfiles(this).Active;
             if (active.UsingMap && map.Ready(active.Bindings[Gesture.Hover]) && Calibration.IsStick(active.Bindings[Gesture.Hover]))
             {
@@ -331,7 +331,7 @@ public partial class PenService : AccessibilityService
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
             if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove)
-                row.AddView(Tool("Live", RequestLive));
+                row.AddView(Tool($"Live {active.LiveSpeedPercent/100f:F1}×", RequestLive));
             if (active.UsingMap && active.TapToMove)
                 row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
                 {

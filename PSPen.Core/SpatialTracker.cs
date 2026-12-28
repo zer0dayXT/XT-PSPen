@@ -29,6 +29,8 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public bool BackgroundOnly { get; init; }
     public bool WaitingForMap { get; init; }
     public bool ArcConfirmed { get; init; }
+    public int FineMatches { get; init; }
+    internal Vector2 DetailOffset { get; init; }
 }
 
 public sealed class SpatialTracker
@@ -55,7 +57,7 @@ public sealed class SpatialTracker
     public int Count => key.Points.Length;
     public float Gradient => k;
     public Vector2 Original { get; }
-    public SpatialTracker(byte[] frame, Vector2 tap, float pitch, float? recentPitch = null)
+    public SpatialTracker(byte[] frame, Vector2 tap, float pitch, float? recentPitch = null, byte[]? fine = null)
     {
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         highTarget = tap.Y < -300;
@@ -66,7 +68,14 @@ public sealed class SpatialTracker
         rememberedPitch = recentPitch is >= .32f and <= .56f ? recentPitch : null;
         k = LiveGeometry.Gradient(OrbitPitch ?? rememberedPitch ?? pitch);
         estimate = Original = tap;
-        origin = key = new(frame, tap);
+        ValidateFine(fine);
+        origin = key = new(frame, tap, fine);
+    }
+
+    static void ValidateFine(byte[]? fine)
+    {
+        if (fine != null && fine.Length != DetailFrame.Width * DetailFrame.Height)
+            throw new ArgumentException("Expected 1920 × 1200 detail plane");
     }
 
     // Exclude the toolbar, both HUD columns, bottom controls, stick regions,
@@ -110,7 +119,8 @@ public sealed class SpatialTracker
         public readonly byte[] Pixels;
         public Vector2 Target;
         public readonly Vector2[] Points;
-        public Key(byte[] frame, Vector2 target)
+        public readonly FineFlow? Fine;
+        public Key(byte[] frame, Vector2 target, byte[]? fine)
         {
             Pixels = (byte[])frame.Clone();
             Target = target;
@@ -143,6 +153,7 @@ public sealed class SpatialTracker
                     if (best > 140) points.Add(point);
                 }
             Points = points.ToArray();
+            if (fine != null) Fine = new FineFlow(fine, Points);
         }
     }
 
@@ -168,7 +179,11 @@ public sealed class SpatialTracker
         int x = (int)MathF.Round(expected.X), y = (int)MathF.Round(expected.Y);
         if (!Field(x, y)) return null;
         int src = (int)start.Y * Width + (int)start.X;
-        int best = 49 * 14, bx = -1, by = -1;
+        // Start at the forecast. This usually gives a much tighter early
+        // exit bound than starting in the top left of the search window.
+        // Include equal costs so the Geometry 2 scan order still breaks ties.
+        int best = Math.Min(49 * 14, Cost(a, b, src, y * Width + x, 49 * 14) + 1);
+        int bx = -1, by = -1;
         for (int j = y - radius; j <= y + radius; j++)
             for (int i = x - radius; i <= x + radius; i++)
             {
@@ -291,14 +306,17 @@ public sealed class SpatialTracker
         return Math.Clamp(gradient + .6f * correction, .00005f, .0011f);
     }
 
-    SpatialSample Match(Key basis, byte[] frame, Vector2 forecast, int radius)
+    SpatialSample Match(Key basis, byte[] frame, Vector2 forecast, int radius, byte[]? fine = null)
     {
         Span<FlowPair> pairs = stackalloc FlowPair[basis.Points.Length];
+        Span<int> indices = stackalloc int[basis.Points.Length];
+        bool wideMatch = false;
         int n = 0;
         var flat = new PlaneWarp(k, default);
         var warp = new PlaneWarp(k, flat.Flatten(forecast) - scale * flat.Flatten(basis.Target), scale);
-        foreach (var point in basis.Points)
+        for (int id = 0; id < basis.Points.Length; id++)
         {
+            var point = basis.Points[id];
             var from = (point - Mid) * Unit;
             var predicted = warp.Apply(from) / Unit + Mid;
             // After a lost frame the foreground may have coasted several
@@ -311,6 +329,7 @@ public sealed class SpatialTracker
                 reach = Math.Clamp((int)MathF.Ceiling(9 * d * d), 7, 23);
             }
             if (Track(basis.Pixels, frame, point, predicted, reach) is not { } to) continue;
+            indices[n] = id;
             pairs[n++] = new(from, (to - Mid) * Unit);
         }
         // Fit the horizon from parallax across the field once the baseline
@@ -343,6 +362,7 @@ public sealed class SpatialTracker
                 if (motion.Reliable && motion.Features.Length>=7 && motion.PlaneTravel>=4)
                 {
                     wide[..m].CopyTo(pairs);
+                    wideMatch = true;
                     n=m;
                     result=motion;
                 }
@@ -383,11 +403,11 @@ public sealed class SpatialTracker
                 float refined = RefineGradient(pairs[..n], gradient, translation);
                 if (Math.Abs(refined - gradient) > .0000005f)
                 {
-                    var fine = Fit(pairs[..n], basis.Target, refined, forecast, keys);
-                    if (fine.Reliable && Score(fine) >= .96f * Score(result))
+                    var fit = Fit(pairs[..n], basis.Target, refined, forecast, keys);
+                    if (fit.Reliable && Score(fit) >= .96f * Score(result))
                     {
                         gradient = refined;
-                        result = fine;
+                        result = fit;
                     }
                 }
             }
@@ -402,18 +422,27 @@ public sealed class SpatialTracker
                 k = gradient;
             }
         }
-        return result;
+        return !wideMatch && fine != null && basis.Fine != null
+            ? basis.Fine.Refine(fine, pairs[..n], indices[..n], basis.Target, result) : result;
     }
 
-    public SpatialSample Observe(byte[] frame)
+    public SpatialSample Observe(byte[] frame, byte[]? fine = null)
     {
+        ValidateFine(fine);
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         if (!structured) return new SpatialSample(estimate,[],0,99,1,keys) { BackgroundOnly=true };
-        var sample=ObserveMap(frame);
-        return sample with { MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? 0 };
+        var sample=ObserveMap(frame, fine);
+        // Apply fine localization to the servo and overlay, keeping the
+        // coarse search forecast independent of subpixel feedback. Otherwise
+        // a fraction of a pixel can change integer matches on the next key.
+        return sample with
+        {
+            Target = sample.Target + sample.DetailOffset,
+            MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? 0
+        };
     }
 
-    SpatialSample ObserveMap(byte[] frame)
+    SpatialSample ObserveMap(byte[] frame, byte[]? fine)
     {
         age++;
         var forecast = estimate + velocity;
@@ -426,8 +455,8 @@ public sealed class SpatialTracker
             k = nextArc.Gradient;
             return nextArc;
         }
-        var result = Match(key, frame, forecast, 6);
-        if (!result.Reliable && !result.BackgroundOnly) result = Match(key, frame, estimate, 10);
+        var result = Match(key, frame, forecast, 6, fine);
+        if (!result.Reliable && !result.BackgroundOnly) result = Match(key, frame, estimate, 10, fine);
         if (!result.Reliable && !result.BackgroundOnly && key != origin) result = Match(origin, frame, forecast, 8);
         bool initial = key == origin && age >= 3 && result.PlaneTravel < 5 &&
             Vector2.Distance(estimate, Original) < 5;
@@ -508,7 +537,7 @@ public sealed class SpatialTracker
         if (Vector2.Distance(estimate, key.Target) > 85 || result.Features.Length < 7 ||
             highTarget && (result.PlaneTravel > 78 || result.PlaneTravel > 32 && result.Features.Length < 18))
         {
-            var next = new Key(frame, estimate);
+            var next = new Key(frame, estimate, fine);
             if (next.Points.Length >= 8)
             {
                 key = next;

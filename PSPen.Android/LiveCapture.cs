@@ -36,16 +36,18 @@ public sealed class CaptureConsent : Activity
 [Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeMediaProjection)]
 public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
 {
-    const int W = SpatialTracker.Width, H = SpatialTracker.Height;
+    const int W = DetailFrame.Width, H = DetailFrame.Height;
     MediaProjection? projection;
     VirtualDisplay? display;
     ImageReader? reader;
     HandlerThread? thread;
     readonly Handler main = new(Looper.MainLooper!);
-    readonly byte[][] history = Enumerable.Range(0, 5).Select(_ => new byte[W * H]).ToArray();
+    readonly DetailFrame[] history = Enumerable.Range(0, 5).Select(_ => new DetailFrame()).ToArray();
     readonly long[] stamps = new long[5];
     byte[] pixels = [];
     int slot, frames, fps;
+    int observations, late;
+    long ageTotal;
     long window;
     volatile bool running, closing;
     internal volatile LiveJourney? Journey;
@@ -54,7 +56,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     internal sealed record Probe(float Ratio, long At);
     internal Probe? LatestProbe;
     internal long PenDown;
-    readonly byte[] pressed = new byte[W * H];
+    readonly DetailFrame pressed = new();
     long pinned;
     bool fleet;
     int fleetFrames;
@@ -96,7 +98,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 2 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry 3 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -135,10 +137,11 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
         else End("Return to the PXPlay stream before starting Live.");
     }
 
-    public void OnImageAvailable(ImageReader? source)
+    public unsafe void OnImageAvailable(ImageReader? source)
     {
         if (closing) return;
         Android.Media.Image? image = null;
+        bool released = false;
         try
         {
             image = source!.AcquireLatestImage();
@@ -151,24 +154,40 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             using var buffer = plane.Buffer!;
             if (plane.PixelStride != 4 || image.Width != W || image.Height != H) throw new InvalidOperationException("Unexpected pixel layout");
             int size = plane.RowStride * (H - 1) + W * 4;
-            if (pixels.Length != size) pixels = new byte[size];
-            buffer.Get(pixels, 0, size);
-            CheckFleet(pixels, plane.RowStride);
+            int stride = plane.RowStride;
+            if (stride < W * 4 || buffer.Remaining() < size) throw new InvalidOperationException("Incomplete image plane");
+            var address = buffer.GetDirectBufferAddress();
+            ReadOnlySpan<byte> rgba;
+            if (address != IntPtr.Zero)
+                rgba = new ReadOnlySpan<byte>((void*)(address + buffer.Position()), size);
+            else
+            {
+                if (pixels.Length != size) pixels = new byte[size];
+                buffer.Get(pixels, 0, size);
+                rgba = pixels;
+            }
+            CheckFleet(rgba, stride);
             slot = (slot + 1) % history.Length;
-            SpatialTracker.Gray(pixels, plane.RowStride, history[slot]);
+            var current = history[slot];
+            current.Read(rgba, stride);
+            // Return the producer buffer before correspondence search.
+            image.Close();
+            released = true;
             stamps[slot] = at;
             frames++;
             if (now - window >= 1000)
             {
                 fps = (int)Math.Round(1000d * frames / (now - window));
-                Android.Util.Log.Info("PSPen", $"Live video {fps} fps, age {age} ms, tracking={Journey != null}");
+                Android.Util.Log.Info("PSPen", $"Live video {fps} fps, age {age} ms, tracking={Journey != null} capture={W}x{H} tracked={observations} meanReadyMs={(observations == 0 ? 0 : (double)ageTotal/observations):F1} over16ms={late}");
+                observations = late = 0;
+                ageTotal = 0;
                 frames = 0; window = now;
             }
             long down = Interlocked.Read(ref PenDown);
             if (down > 0 && down != pinned && Math.Abs(at - down) < 85)
             {
                 int nearest = Array.IndexOf(stamps, stamps.MinBy(t => Math.Abs(t - down)));
-                history[nearest].CopyTo(pressed, 0);
+                history[nearest].CopyTo(pressed);
                 pinned = down;
             }
             if (!OnMap) pitch = null;
@@ -180,7 +199,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             }
             if (Journey is not { } target)
             {
-                pitch?.ObserveIdle(history[slot], at);
+                pitch?.ObserveIdle(current.Gray, at);
                 return;
             }
             if (target.Tracker == null)
@@ -196,15 +215,19 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                     return;
                 }
                 var recent = target.DefaultPitch ? pitch?.Recent(at) : null;
-                target.Tracker = new SpatialTracker(pinned == target.TapTime ? pressed : history[best],
-                    target.Tap, target.Pitch, recent);
+                var origin = pinned == target.TapTime ? pressed : history[best];
+                target.Tracker = new SpatialTracker(origin.Gray, target.Tap, target.Pitch, recent, origin.Fine);
                 if (target.Tracker.OrbitPitch is { } measured) pitch?.Observe(measured, at);
                 string seed = target.Tracker.OrbitPitch != null ? "rings" :
                     recent is <= .56f ? "history" : target.DefaultPitch ? "default" : "probe";
-                Android.Util.Log.Info("PSPen", $"Geometry 2 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed}");
+                Android.Util.Log.Info("PSPen", $"Geometry 3 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero}");
             }
-            var sample = target.Tracker.Observe(history[slot]);
+            var sample = target.Tracker.Observe(current.Gray, current.Fine);
             pitch?.ObserveMotion(sample, at);
+            long ready = SystemClock.UptimeMillis() - at;
+            observations++;
+            ageTotal += ready;
+            if (ready > 16) late++;
             int rate = fps;
             main.Post(() => PenService.Current?.UpdateLive(target, sample, at, rate));
         }
@@ -217,7 +240,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
         finally
         {
             // Disposing the managed peer alone does not return the buffer.
-            image?.Close();
+            if (!released) image?.Close();
             image?.Dispose();
         }
     }
@@ -248,7 +271,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
         var source = reader;
         if (thread?.Looper is { } looper)
         {
-            new Handler(looper).Post(() => { source?.Close(); foreach (var f in history) Array.Clear(f); Array.Clear(pixels); Array.Clear(pressed); });
+            new Handler(looper).Post(() => { source?.Close(); foreach (var f in history) f.Clear(); Array.Clear(pixels); pressed.Clear(); });
             thread.QuitSafely();
         }
         else source?.Close();
