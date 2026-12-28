@@ -27,6 +27,11 @@ public sealed class Runner : BroadcastReceiver
     void Run()
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (mode.StartsWith("frames-", StringComparison.Ordinal))
+        {
+            Replay.Run(mode[7..]);
+            return;
+        }
         foreach (var device in Accelerator.Devices())
         {
             Note($"{device.Name} type={device.Type} level={device.Level}");

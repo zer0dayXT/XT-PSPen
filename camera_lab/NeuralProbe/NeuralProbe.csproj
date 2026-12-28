@@ -15,6 +15,8 @@
     <TrimMode>partial</TrimMode>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../PSPen.Core/PSPen.Core.csproj" />
+    <!-- Compile the exact production sources, including the internal orbit matcher.
+         Keep the probe and all inference hooks out of the signed controller. -->
+    <Compile Include="../../PSPen.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

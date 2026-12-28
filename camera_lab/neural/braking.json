@@ -1,0 +1,83 @@
+{
+  "prior_seconds": 0.077,
+  "features": [
+    "deflection",
+    "abs_sin",
+    "abs_cos",
+    "speed_px_s",
+    "accel_px_s2",
+    "progress_px",
+    "active_ms"
+  ],
+  "coefficients": [
+    3.76050969,
+    2.042417663,
+    0.678917731,
+    -0.010910033,
+    0.000263533,
+    -0.05085936,
+    0.003122872
+  ],
+  "trials": [
+    {
+      "id": 11,
+      "coast": 8.836,
+      "prior": 8.514,
+      "held_out": 7.623
+    },
+    {
+      "id": 12,
+      "coast": 7.666,
+      "prior": 7.547,
+      "held_out": 6.81
+    },
+    {
+      "id": 13,
+      "coast": 8.4,
+      "prior": 7.871,
+      "held_out": 9.218
+    },
+    {
+      "id": 14,
+      "coast": 8.288,
+      "prior": 8.296,
+      "held_out": 9.911
+    },
+    {
+      "id": 15,
+      "coast": 19.361,
+      "prior": 14.155,
+      "held_out": 11.2
+    },
+    {
+      "id": 16,
+      "coast": 18.278,
+      "prior": 14.548,
+      "held_out": 11.47
+    },
+    {
+      "id": 17,
+      "coast": 15.394,
+      "prior": 16.733,
+      "held_out": 14.958
+    },
+    {
+      "id": 18,
+      "coast": 14.051,
+      "prior": 13.855,
+      "held_out": 11.711
+    },
+    {
+      "id": 19,
+      "coast": 26.161,
+      "prior": 48.099,
+      "held_out": 50.551
+    },
+    {
+      "id": 20,
+      "coast": 31.336,
+      "prior": 49.389,
+      "held_out": 51.682
+    }
+  ]
+}
