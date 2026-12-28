@@ -8,6 +8,101 @@ public class GeometryControlsTests
     static readonly Vector2 Screen = new(1000, 600), Tip = new(780, 300);
 
     [Fact]
+    public void ShipOrderUsesOriginalDownAfterDoubleTapWindowThenCrossOnlyOnArrival()
+    {
+        var taps = new MapTaps();
+        List<Signal> output = [];
+        var pen = new AssignmentGestures(Profile.Assignments(), output.Add)
+        {
+            MapTap = (_, _, _) => Assert.Fail(),
+            FleetTap = (point, size, at) =>
+            {
+                Assert.Equal(Tip, point);
+                Assert.Equal(Screen, size);
+                Assert.Equal(1000, at);
+                Assert.Equal(TapAction.Move, taps.Order());
+            }
+        };
+        pen.SetFleet(true);
+        pen.Begin(Tip, 1000, false, Screen);
+        pen.Finish(Tip + new Vector2(3, -1), 1050, false);
+        pen.Hover(Tip / 2, 1120, false, Screen);
+        pen.Advance(1289);
+        Assert.False(taps.Moving);
+        pen.Advance(1290);
+        Assert.True(taps.FleetOrder && taps.PendingCross && taps.Moving);
+        Assert.Empty(output);
+        Assert.True(taps.Arrive(true, 5));
+        Assert.False(taps.Arrive(true, 5));
+        Assert.False(taps.FleetOrder);
+    }
+
+    [Fact]
+    public void ShipDoubleTapHoldAndDeselectDoNotLaunchMovement()
+    {
+        List<Signal> output = [];
+        var pen = new AssignmentGestures(Profile.Assignments(), output.Add)
+        {
+            FleetTap = (_, _, _) => Assert.Fail()
+        };
+        pen.SetFleet(true);
+        pen.Begin(Tip, 100, false, Screen);
+        pen.Finish(Tip, 140, false);
+        pen.Begin(Tip, 330, false, Screen);
+        pen.MapTap = null;
+        pen.Advance(390);
+        pen.Finish(Tip, 420, false);
+        pen.Begin(Tip, 750, false, Screen);
+        pen.Advance(1210);
+        pen.Finish(Tip, 1300, false);
+        pen.Begin(Tip, 1600, false, Screen);
+        pen.Finish(Tip, 1610, false);
+        pen.SetFleet(false);
+        pen.Advance(2000);
+        Assert.Equal(new[] { Control.Circle, Control.Square }, output.Select(s => s.Control));
+    }
+
+    [Fact]
+    public void ShipRetargetReplacesUnissuedOrderAndRejectsUnverifiedLandings()
+    {
+        var taps = new MapTaps();
+        int orders = 0;
+        var pen = new AssignmentGestures(Profile.Assignments(), _ => Assert.Fail())
+        {
+            FleetTap = (p, _, _) => { Assert.Equal(Tip / 2, p); orders++; taps.Order(); }
+        };
+        pen.SetFleet(true);
+        pen.Begin(Tip, 100, false, Screen);
+        pen.Finish(Tip, 140, false);
+        pen.Begin(Tip / 2, 300, false, Screen);
+        pen.Finish(Tip / 2, 350, false);
+        pen.Advance(591);
+        Assert.Equal(1, orders);
+        taps.Cancel();
+        Assert.False(taps.Arrive(true, 0));
+        taps.Order();
+        Assert.False(taps.Arrive(true, null));
+        taps.Order();
+        Assert.False(taps.Arrive(false, 0));
+        taps.Order();
+        Assert.False(taps.Arrive(true, 12));
+        taps.Order();
+        Assert.False(taps.Arrive(true, float.NaN));
+        Assert.False(taps.Moving || taps.PendingCross || taps.FleetOrder);
+    }
+
+    [Fact]
+    public void CommandPanelIsExcludedFromMotionFit()
+    {
+        var gray = new byte[SpatialTracker.Width * SpatialTracker.Height];
+        Array.Fill(gray, (byte)71);
+        FleetPanel.Mask(gray);
+        Assert.Equal(0, gray[288 * SpatialTracker.Width + 258]);
+        Assert.Equal(71, gray[300 * SpatialTracker.Width + 480]);
+        Assert.Equal(71, gray[110 * SpatialTracker.Width + 250]);
+    }
+
+    [Fact]
     public void FleetWaitsBeforeCrossAndDistinguishesHoldFromDoubleTap()
     {
         List<Signal> output = [];

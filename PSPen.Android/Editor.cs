@@ -99,7 +99,7 @@ public partial class MainActivity
                 profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
-            snap = "Tap a map point to move. With Fleet ✓ or Fleet on, tap for Cross, hold for Square or double tap for Circle.\n";
+            snap = "Fleet ✓ or Fleet on · Tap a destination to center it and send Cross on arrival. Hold for Square or double tap for Circle.\n";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + (profiles.Active.Dial.Enabled
@@ -108,7 +108,7 @@ public partial class MainActivity
               "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
-            instructions.Text = $"Map auto or Map lock   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus and hover controls.\n" + instructions.Text;
+            instructions.Text = $"Map auto or Map lock   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus.\n" + instructions.Text;
         preview?.Cancel();
         preview = new PenReader(profiles.Active, signal =>
         {

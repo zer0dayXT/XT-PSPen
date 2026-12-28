@@ -170,6 +170,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             slot = (slot + 1) % history.Length;
             var current = history[slot];
             current.Read(rgba, stride);
+            if (fleet) FleetPanel.Mask(current.Gray);
             // Return the producer buffer before correspondence search.
             image.Close();
             released = true;

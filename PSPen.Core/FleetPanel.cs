@@ -5,6 +5,14 @@ namespace PSPen.Core;
 // footer glyphs, tab bar and bottom border. Ignore outliner fleet badges.
 public static class FleetPanel
 {
+    // The left command panel remains stationary over the moving map.
+    // Exclude the portrait, labels and borders from feature and orbit fits.
+    public static void Mask(Span<byte> gray)
+    {
+        for (int y = 247; y < 523; y++)
+            gray.Slice(y * SpatialTracker.Width, 358).Clear();
+    }
+
     enum Ink { Cross, Back, Square, Text, Border }
     static int Count(ReadOnlySpan<int> image, int stride, int step, bool rgba,
         int x, int y, int w, int h, Ink ink)

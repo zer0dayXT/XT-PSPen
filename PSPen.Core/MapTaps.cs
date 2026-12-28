@@ -10,9 +10,20 @@ public sealed class MapTaps
     long at;
     public bool Moving { get; private set; }
     public bool PendingCross { get; private set; }
+    public bool FleetOrder { get; private set; }
+
+    // The pen has already waited out the double tap interval. A ship
+    // order is one new visual journey, even at the last map tap's location.
+    public TapAction Order()
+    {
+        first = null;
+        FleetOrder = Moving = PendingCross = true;
+        return TapAction.Move;
+    }
 
     public TapAction Tap(Profile profile, Vector2 pointDp, long now)
     {
+        FleetOrder = false;
         int radius = Math.Clamp(profile.SelectRadiusDp, 4, 80);
         if (first is { } anchor && now >= at && now - at <= Math.Clamp(profile.SelectWindowMs, 100, 5000) &&
             Vector2.DistanceSquared(pointDp, anchor) <= radius * radius)
@@ -30,18 +41,18 @@ public sealed class MapTaps
         return TapAction.Move;
     }
 
-    public bool Arrive()
+    public bool Arrive(bool fleetSelected = false, float? errorPx = null)
     {
-        bool press = PendingCross;
+        bool press = PendingCross && (!FleetOrder || fleetSelected && errorPx is >= 0 and <= 11);
         if (press) first = null;
-        Moving = PendingCross = false;
+        FleetOrder = Moving = PendingCross = false;
         return press;
     }
 
     public void Cancel()
     {
         first = null;
-        Moving = PendingCross = false;
+        FleetOrder = Moving = PendingCross = false;
     }
 }
 

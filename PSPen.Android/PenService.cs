@@ -599,6 +599,9 @@ public partial class PenService : AccessibilityService
             else if (signal.Control == Control.HoldTriangle)
                 controller?.Press(signal.Control, speedMs: profile.TriangleHoldMs,
                     elapsed: ms => Android.Util.Log.Info("PSPen", $"Triangle speed hold sent {ms} ms"));
+            else if (fleetCommands && signal.Control is Control.Cross or Control.Square or Control.Circle)
+                controller?.Press(signal.Control, elapsed: ms => Android.Util.Log.Info("PSPen",
+                    $"Fleet {signal.Gesture} → {signal.Control} sent {ms} ms"));
             else controller?.Press(signal.Control);
         }
     }
@@ -634,6 +637,9 @@ public partial class PenService : AccessibilityService
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }
+            // Cancel before the new gesture's double-tap delay. The old
+            // destination must never fire while a replacement is pending.
+            if (taps.FleetOrder) CancelMapMove();
             if (live!=null) Interlocked.Exchange(ref live.PenDown,e.EventTime);
             if (bar is HorizontalScrollView strip && strip.GetChildAt(0) is LinearLayout row)
             {

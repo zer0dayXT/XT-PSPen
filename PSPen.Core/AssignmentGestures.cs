@@ -30,6 +30,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     long pressedAt;
     bool airButton;
     public Action<Vector2, Vector2, long>? MapTap { get; set; }
+    // Keep the original down point and time while the first tap waits for
+    // a possible Circle. Never infer a destination from the later hover.
+    public Action<Vector2, Vector2, long>? FleetTap { get; set; }
+    (Vector2 Point, Vector2 Size, long At)? destination;
     public Func<bool>? AllowMapHover { get; set; }
     public bool Fleet { get; private set; }
     public void SetFleet(bool enabled)
@@ -88,12 +92,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         emit(new(g, key));
     }
 
-    void Flush(long now)
+    void Flush(long now, bool expired = false)
     {
         if (taps == 0) return;
         var g = tapSide ? (taps == 1 ? Gesture.SideTap : Gesture.SideDoubleTap) :
             taps switch { 1 => Gesture.Tap, 2 => Gesture.DoubleTap, _ => Gesture.TripleTap };
         taps = 0;
+        var target = destination;
+        destination = null;
+        if (g == Gesture.Tap && target is { } t)
+        {
+            // Only the timer can start travel. An interrupting stroke,
+            // hold or new destination discards an unissued order.
+            if (expired && Fleet) FleetTap?.Invoke(t.Point, t.Size, t.At);
+            return;
+        }
         Fire(g, now);
     }
 
@@ -155,7 +168,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         if (!down)
         {
-            if (now >= tapDeadline) Flush(now);
+            if (now >= tapDeadline) Flush(now, expired: true);
             if (aimPending) UpdateAim(now);
             else if (aim == null) ReleaseIdleHover(now);
             return;
@@ -240,6 +253,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             if (side != tapSide) Flush(now);
             tapSide = side;
+            if (Fleet && !side && FleetTap != null && taps == 0)
+                destination = (path[0], tapSize, began);
             lastTap = p;
             tapDeadline = now + TapGap;
             if (++taps == (side || Fleet ? 2 : 3)) Flush(now);
@@ -501,6 +516,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         Leave(true);
         if (dragging) emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true, Cancel: true));
         down = dragging = contactButtonHeld = false;
+        destination = null;
         taps = 0;
     }
 }
