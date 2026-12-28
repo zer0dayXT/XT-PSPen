@@ -99,7 +99,7 @@ public partial class MainActivity
                 profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
-            snap = "Fleet ✓ or Fleet on · Tap a destination to center it and send Cross on arrival. Hold for Square or double tap for Circle.\n";
+            snap = "Fleet ✓ or Fleet on · Tap to aim. Tap the same spot or the center again for X. Hold for Square. A quick double tap anywhere exits with Circle.\n";
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + (profiles.Active.Dial.Enabled
@@ -226,6 +226,7 @@ public partial class MainActivity
             Slider("Second tap for Cross", 1, 50, p.SelectWindowMs / 100, v => p.SelectWindowMs = v * 100,
                 v => $"{v / 10f:F1} s");
             Slider("Distance from first tap", 4, 80, p.SelectRadiusDp, v => p.SelectRadiusDp = v, v => $"{v} dp");
+            Label(form, "With a fleet selected, the X window restarts on arrival. Two taps within 240 ms exit instead. A hold during travel queues Square for arrival.", 14, Subtle);
             var point = new CheckBox(this) { Text = "Pan toward pen while hovering", Checked = p.PointToPan };
             point.CheckedChange += (_, e) => p.PointToPan = e.IsChecked;
             form.AddView(point);

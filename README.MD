@@ -4,15 +4,26 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 3 · 0.49-geometry3
+### PSPen Geometry 3 · 0.50-geometry3
 
 Geometry 3 updates the Geometry app in place. The previous build is tagged `geometry-2`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
 2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
 3. Hover and move the pen after the delay to pan. A touch ends hover movement. Hover stays out of the way during a tap move. Use **Pan continuously** on the paused toolbar to keep panning while holding the pen still.
-4. With a civilian ship or military fleet command panel open, look for **Fleet ✓** and **Map auto**. Tap a destination once. PSPen waits 240 ms, moves the map to the original point and sends Cross (X) once the tracker reports arrival. A nearby double tap sends Circle instead. Hold for 460 ms for Square at the current reticle. Changing the destination or losing tracking cancels the old order. If the reticle is visible but undetected, tap **Auto · menus** for **Map lock**. Use **Map off** for direct menu buttons. If the HUD scale or language prevents detection, tap **Fleet auto** to force **Fleet on**, again for **Fleet off**, then again for automatic detection.
+4. With a civilian ship or military fleet command panel open, look for **Fleet ✓** and **Map auto**. Tap once to center a destination. The ship waits for a separate command. If the reticle is visible but undetected, tap **Auto · menus** for **Map lock**. Use **Map off** for direct menu buttons. If the HUD scale or language prevents detection, tap **Fleet auto** to force **Fleet on**, again for **Fleet off**, then again for automatic detection.
 5. **Ⅱ Live** stops mapping and sharing. Change settings in **Edit mappings**, save and resume.
+
+#### Ship and fleet controls
+
+| S Pen action on the map | Result |
+|---|---|
+| Tap once | Aim the camera only. A different destination replaces the first. |
+| Wait for **Tap for X**, then tap the original spot or the center | Press Cross (X) once. The confirmation window lasts two seconds by default after arrival. |
+| Hold for 460 ms | Press Square. During travel this queues Square until the camera arrives. |
+| Double tap anywhere on the map within 240 ms | Cancel travel and queued commands and send Circle to exit. |
+
+You can also queue X during travel by tapping the same spot or the center again after the double-tap delay and within the selection window. The toolbar shows the queued button. A new pen contact withdraws a queued command before the next gesture is recognized. If tracking fails, PSPen drops the command. Use **Edit mappings → Map taps → Second tap for Cross** and **Distance from first tap** to change the window and radius. Ordinary map taps without a ship selected keep their original timing.
 
 | Setting | Default | Effect |
 |---|---|---|

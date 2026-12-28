@@ -7,52 +7,74 @@ public enum TapAction { Move, Select, Queued }
 public sealed class MapTaps
 {
     Vector2? first;
-    long at;
+    long at, landedAt;
     public bool Moving { get; private set; }
-    public bool PendingCross { get; private set; }
-    public bool FleetOrder { get; private set; }
+    public Control Pending { get; private set; } = Control.Off;
+    public bool PendingCross => Pending == Control.Cross;
+    public bool FleetTarget { get; private set; }
 
-    // The pen has already waited out the double tap interval. A ship
-    // order is one new visual journey, even at the last map tap's location.
-    public TapAction Order()
+    // A pen-down can be the start of an exit or a replacement order.
+    // Withdraw the command immediately, but keep tracking the same point.
+    public void BeginFleetGesture()
     {
-        first = null;
-        FleetOrder = Moving = PendingCross = true;
-        return TapAction.Move;
+        if (FleetTarget) Pending = Control.Off;
     }
 
-    public TapAction Tap(Profile profile, Vector2 pointDp, long now)
+    public bool QueueFleetHold()
     {
-        FleetOrder = false;
+        if (!FleetTarget || !Moving) return false;
+        Pending = Control.Square;
+        return true;
+    }
+
+    public TapAction Tap(Profile profile, Vector2 pointDp, long now, Vector2? fleetCenterDp = null)
+    {
+        bool fleet = fleetCenterDp.HasValue;
         int radius = Math.Clamp(profile.SelectRadiusDp, 4, 80);
-        if (first is { } anchor && now >= at && now - at <= Math.Clamp(profile.SelectWindowMs, 100, 5000) &&
-            Vector2.DistanceSquared(pointDp, anchor) <= radius * radius)
+        // Fleet taps are timestamped on pen-down and resolved after the
+        // double-tap delay. Arrival can occur between these two events.
+        long since = fleet && !Moving ? landedAt : at;
+        if (fleet == FleetTarget && first is { } anchor && now >= at &&
+            now - since <= Math.Clamp(profile.SelectWindowMs, 100, 5000) &&
+            (Vector2.DistanceSquared(pointDp, anchor) <= radius * radius ||
+             fleetCenterDp is { } center && Vector2.DistanceSquared(pointDp, center) <= radius * radius))
         {
             // While the stick is held, repeated taps on the same target
             // must not tear down the contact or queue multiple presses.
-            if (!Moving) first = null;
-            PendingCross = Moving;
-            return Moving ? TapAction.Queued : TapAction.Select;
+            if (!Moving) { Cancel(); return TapAction.Select; }
+            Pending = Control.Cross;
+            return TapAction.Queued;
         }
         first = pointDp;
         at = now;
+        FleetTarget = fleet;
         Moving = true;
-        PendingCross = false;
+        Pending = Control.Off;
         return TapAction.Move;
     }
 
-    public bool Arrive(bool fleetSelected = false, float? errorPx = null)
+    public bool Arrive() => Complete(false, null, 0) == Control.Cross;
+
+    public Control Complete(bool fleetSelected, float? errorPx, long now)
     {
-        bool press = PendingCross && (!FleetOrder || fleetSelected && errorPx is >= 0 and <= 11);
-        if (press) first = null;
-        FleetOrder = Moving = PendingCross = false;
+        if (!Moving) return Control.Off;
+        if (FleetTarget && (!fleetSelected || errorPx is not (>= 0 and <= 11)))
+        {
+            Cancel();
+            return Control.Off;
+        }
+        var press = Pending;
+        Moving = false;
+        landedAt = now;
+        if (press != Control.Off) Cancel();
         return press;
     }
 
     public void Cancel()
     {
         first = null;
-        FleetOrder = Moving = PendingCross = false;
+        FleetTarget = Moving = false;
+        Pending = Control.Off;
     }
 }
 

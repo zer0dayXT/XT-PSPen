@@ -60,4 +60,4 @@ try {
 }
 ```
 
-The optional `--hud` check reads a single screenshot into memory with PXPlay focused. Use only with the player's approval. For gameplay wait for **Map auto** and **Fleet ✓**. In the PSPen log look for `Fleet order`, `Live tap`, `Map arrived`, then `Cross sent`. A cancelled order should never send Cross. A quick double tap should log only Circle, with no camera movement.
+The optional `--hud` check reads a single screenshot into memory with PXPlay focused. Use only with the player's approval. For gameplay wait for **Map auto** and **Fleet ✓**. From 0.50, look for `Fleet tap Move`, `Live tap` and `Map arrived` without automatic Cross. Only a separate confirmation at the original point or the center should send X. A cancelled order should never send Cross. A quick double tap should log only Circle.

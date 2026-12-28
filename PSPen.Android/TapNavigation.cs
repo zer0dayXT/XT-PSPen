@@ -14,7 +14,8 @@ public partial class PenService
     Button? tapButton;
     bool tapActive, manualMap, menusOnly, tracking, stickBusy;
     Button? fleetButton;
-    bool fleetVisible, fleetCommands;
+    bool fleetVisible, fleetCommands, fleetGestureInTransit;
+    long confirmUntil;
     int fleetMode;
 
     internal void FleetChanged(bool visible)
@@ -28,13 +29,25 @@ public partial class PenService
             reader?.SetFleet(next);
             Android.Util.Log.Info("PSPen", $"Fleet commands={next} detected={visible} mode={fleetMode}");
         }
+        ShowFleetState();
+    }
+
+    void ShowFleetState()
+    {
         if (fleetButton == null) return;
-        fleetButton.Text = fleetMode switch
+        var mode = fleetMode switch
         {
             1 => "Fleet on",
             2 => "Fleet off",
             _ => fleetCommands ? "Fleet ✓" : "Fleet auto"
         };
+        if (fleetCommands && taps.FleetTarget)
+        {
+            if (taps.Pending == Control.Square) mode += " · □ queued";
+            else if (taps.PendingCross) mode += " · X queued";
+            else if (!taps.Moving && SystemClock.UptimeMillis() <= confirmUntil) mode += " · Tap for X";
+        }
+        fleetButton.Text = mode;
         fleetButton.SetTextColor(fleetCommands ? Color.Rgb(103, 229, 193) : Color.White);
     }
 
@@ -73,7 +86,9 @@ public partial class PenService
 
     void CancelMapMove()
     {
-        if (taps.FleetOrder) Android.Util.Log.Info("PSPen", "Fleet order cancelled before Cross");
+        bool fleet = taps.FleetTarget;
+        if (fleet && taps.Pending != Control.Off)
+            Android.Util.Log.Info("PSPen", $"Fleet cancelled before {taps.Pending}");
         ReleaseLive();
         cameraMove = null;
         waitingForFrame = null;
@@ -82,6 +97,7 @@ public partial class PenService
         pan = null;
         reference = null;
         taps.Cancel();
+        if (fleet) ShowFleetState();
     }
 
     void SwitchTapMode()
@@ -124,9 +140,10 @@ public partial class PenService
     void OnFleetTap(Vector2 point, Vector2 size, long at)
     {
         if (!mapping || !fleetCommands || menusOnly || !RemoteFocused()) return;
+        if (fleetGestureInTransit && !taps.FleetTarget) return;
         if (!tapActive || BlockedCapture)
         {
-            Android.Util.Log.Info("PSPen", "Fleet order skipped · no visual map");
+            Android.Util.Log.Info("PSPen", "Fleet tap skipped · no visual map");
             Toast.MakeText(this, BlockedCapture ? "Share PXPlay to target a ship."
                 : "No reticle. If the map has focus, tap Auto · menus for Map lock.", ToastLength.Short)!.Show();
             return;
@@ -136,12 +153,13 @@ public partial class PenService
 
     void OnMapTap(Vector2 point, Vector2 size, long at) => Navigate(point, size, at, false);
 
-    void Navigate(Vector2 point, Vector2 size, long at, bool order)
+    void Navigate(Vector2 point, Vector2 size, long at, bool fleet)
     {
-        if (!mapping || order != fleetCommands || !tapActive || !RemoteFocused() || !Authorized || Frame != map.WindowFrame)
+        if (!mapping || fleet != fleetCommands || !tapActive || !RemoteFocused() || !Authorized || Frame != map.WindowFrame)
         { CancelMapMove(); return; }
-        var action = order ? taps.Order() : taps.Tap(profile, point, at);
-        Android.Util.Log.Info("PSPen", order ? "Fleet order · targeting before Cross" :
+        var action = taps.Tap(profile, point, at, fleet ? size / 2 : null);
+        if (fleet) ShowFleetState();
+        Android.Util.Log.Info("PSPen", fleet ? $"Fleet tap {action} · {taps.Pending}" :
             $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
@@ -202,13 +220,13 @@ public partial class PenService
         StartPan(current, move);
     }
 
-    void SelectMapTarget()
+    void SelectMapTarget(Control key = Control.Cross)
     {
-        if (!mapping || !tapActive || !Authorized || !RemoteFocused() || Frame != map.WindowFrame) return;
-        if (!map.Ready(Control.Cross)) { StopWithMessage("Calibrate Cross to select."); return; }
+        if (!mapping || !tapActive || blockedOutput || !Authorized || !RemoteFocused() || Frame != map.WindowFrame) return;
+        if (!map.Ready(key)) { StopWithMessage($"Calibrate {key} to select."); return; }
         string source = fleetCommands ? "Fleet order" : "Map tap";
-        Android.Util.Log.Info("PSPen", $"{source} → Cross");
-        controller!.Press(Control.Cross, elapsed: ms => Android.Util.Log.Info("PSPen", $"{source} Cross sent {ms} ms"));
+        Android.Util.Log.Info("PSPen", $"{source} → {key}");
+        controller!.Press(key, elapsed: ms => Android.Util.Log.Info("PSPen", $"{source} {key} sent {ms} ms"));
     }
 
     void StartPan(TapPan current, CameraMove? move)
@@ -252,9 +270,16 @@ public partial class PenService
         cameraMove = null;
         waitingForFrame = null;
         reference = null;
-        bool order = taps.FleetOrder;
-        if (taps.Arrive(fleetCommands, error)) SelectMapTarget();
-        else if (order) Android.Util.Log.Info("PSPen", "Fleet order withheld · unconfirmed landing");
+        long now = SystemClock.UptimeMillis();
+        var command = taps.Complete(fleetCommands, error, now);
+        if (taps.FleetTarget)
+        {
+            int window = Math.Clamp(profile.SelectWindowMs, 100, 5000);
+            confirmUntil = now + window;
+            ui.PostDelayed(ShowFleetState, window + 1);
+        }
+        if (fleetCommands) ShowFleetState();
+        if (command != Control.Off) SelectMapTarget(command);
     }
 
     void LostMap(bool stationary = false)

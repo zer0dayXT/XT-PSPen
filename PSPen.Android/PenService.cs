@@ -536,6 +536,18 @@ public partial class PenService : AccessibilityService
 
     void Dispatch(Signal signal)
     {
+        if (mapping && fleetCommands && signal.Gesture == Gesture.Hold && signal.Control == Control.Square)
+        {
+            // A failed pan must not turn a hold begun in transit into
+            // a command at an arbitrary point along the route.
+            if (fleetGestureInTransit && !taps.FleetTarget) return;
+            if (taps.QueueFleetHold())
+            {
+                Android.Util.Log.Info("PSPen", "Fleet hold · queued Square");
+                ShowFleetState();
+                return;
+            }
+        }
         if (tapActive) CancelMapMove();
         if (signal.Gesture == Gesture.ZoomTurn) { Turn(signal); return; }
         if (signal.End)
@@ -637,9 +649,12 @@ public partial class PenService : AccessibilityService
         if (e.ActionMasked == MotionEventActions.Down)
         {
             if (!RemoteFocused()) { Close(); return; }
-            // Cancel before the new gesture's double-tap delay. The old
-            // destination must never fire while a replacement is pending.
-            if (taps.FleetOrder) CancelMapMove();
+            fleetGestureInTransit = taps.FleetTarget && taps.Moving;
+            if (fleetGestureInTransit)
+            {
+                taps.BeginFleetGesture();
+                ShowFleetState();
+            }
             if (live!=null) Interlocked.Exchange(ref live.PenDown,e.EventTime);
             if (bar is HorizontalScrollView strip && strip.GetChildAt(0) is LinearLayout row)
             {

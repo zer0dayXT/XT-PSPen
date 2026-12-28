@@ -8,19 +8,20 @@ public class GeometryControlsTests
     static readonly Vector2 Screen = new(1000, 600), Tip = new(780, 300);
 
     [Fact]
-    public void ShipOrderUsesOriginalDownAfterDoubleTapWindowThenCrossOnlyOnArrival()
+    public void ShipFirstTapAimsOnlyThenWaitsForAnExplicitConfirmation()
     {
         var taps = new MapTaps();
+        var profile = Profile.Assignments();
         List<Signal> output = [];
-        var pen = new AssignmentGestures(Profile.Assignments(), output.Add)
+        List<TapAction> actions = [];
+        var pen = new AssignmentGestures(profile, output.Add)
         {
             MapTap = (_, _, _) => Assert.Fail(),
             FleetTap = (point, size, at) =>
             {
-                Assert.Equal(Tip, point);
                 Assert.Equal(Screen, size);
-                Assert.Equal(1000, at);
-                Assert.Equal(TapAction.Move, taps.Order());
+                if (actions.Count == 0) { Assert.Equal(Tip, point); Assert.Equal(1000, at); }
+                actions.Add(taps.Tap(profile, point, at, size / 2));
             }
         };
         pen.SetFleet(true);
@@ -30,11 +31,22 @@ public class GeometryControlsTests
         pen.Advance(1289);
         Assert.False(taps.Moving);
         pen.Advance(1290);
-        Assert.True(taps.FleetOrder && taps.PendingCross && taps.Moving);
+        Assert.True(taps.FleetTarget && taps.Moving);
+        Assert.False(taps.PendingCross);
         Assert.Empty(output);
-        Assert.True(taps.Arrive(true, 5));
-        Assert.False(taps.Arrive(true, 5));
-        Assert.False(taps.FleetOrder);
+        Assert.Equal(Control.Off, taps.Complete(true, 5, 4000));
+        Assert.Equal(TapAction.Move, Assert.Single(actions));
+
+        // Use the time of contact, even if the remaining wait for a
+        // double tap crosses the end of the confirmation window.
+        pen.Begin(Screen / 2, 6000, false, Screen);
+        pen.Finish(Screen / 2, 6040, false);
+        pen.Advance(6279);
+        Assert.Single(actions);
+        pen.Advance(6280);
+        Assert.Equal(new[] { TapAction.Move, TapAction.Select }, actions);
+        Assert.False(taps.FleetTarget);
+        Assert.Empty(output);
     }
 
     [Fact]
@@ -63,13 +75,18 @@ public class GeometryControlsTests
     }
 
     [Fact]
-    public void ShipRetargetReplacesUnissuedOrderAndRejectsUnverifiedLandings()
+    public void ShipRetargetReplacesUnissuedOrder()
     {
         var taps = new MapTaps();
         int orders = 0;
         var pen = new AssignmentGestures(Profile.Assignments(), _ => Assert.Fail())
         {
-            FleetTap = (p, _, _) => { Assert.Equal(Tip / 2, p); orders++; taps.Order(); }
+            FleetTap = (p, size, at) =>
+            {
+                Assert.Equal(Tip / 2, p);
+                orders++;
+                taps.Tap(Profile.Assignments(), p, at, size / 2);
+            }
         };
         pen.SetFleet(true);
         pen.Begin(Tip, 100, false, Screen);
@@ -78,17 +95,84 @@ public class GeometryControlsTests
         pen.Finish(Tip / 2, 350, false);
         pen.Advance(591);
         Assert.Equal(1, orders);
+        Assert.Equal(Control.Off, taps.Complete(true, 0, 1000));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 0f)]
+    [InlineData(true, 12f)]
+    [InlineData(true, float.NaN)]
+    public void ShipRejectsUnverifiedLandings(bool selected, float? error)
+    {
+        var p = Profile.Assignments();
+        var taps = new MapTaps();
+        taps.Tap(p, Tip, 0, Screen / 2);
+        Assert.Equal(TapAction.Queued, taps.Tap(p, Tip, 500, Screen / 2));
+        Assert.Equal(Control.Off, taps.Complete(selected, error, 1000));
+        Assert.False(taps.Moving || taps.PendingCross || taps.FleetTarget);
+        Assert.Equal(TapAction.Move, taps.Tap(p, Tip, 1200, Screen / 2));
+    }
+
+    [Fact]
+    public void ShipConfirmationQueuesOnceAndFarOrExpiredTapAimsAgain()
+    {
+        var p = Profile.Assignments();
+        p.SelectRadiusDp = 12;
+        p.SelectWindowMs = 900;
+        var taps = new MapTaps();
+        var center = Screen / 2;
+        Assert.Equal(TapAction.Move, taps.Tap(p, Tip, 0, center));
+        Assert.Equal(TapAction.Queued, taps.Tap(p, Tip + new Vector2(12, 0), 500, center));
+        Assert.True(taps.PendingCross);
+        Assert.Equal(Control.Cross, taps.Complete(true, 5, 1100));
+        Assert.Equal(Control.Off, taps.Complete(true, 5, 1150));
+        Assert.Equal(TapAction.Move, taps.Tap(p, Tip, 1300, center));
+        Assert.Equal(Control.Off, taps.Complete(true, 4, 1700));
+        Assert.Equal(TapAction.Move, taps.Tap(p, Tip + new Vector2(13, 0), 2200, center));
+        Assert.Equal(Control.Off, taps.Complete(true, 6, 2500));
+        Assert.Equal(TapAction.Move, taps.Tap(p, center, 3401, center));
+        Assert.Equal(Control.Off, taps.Complete(true, 0, 3500));
+        Assert.Equal(TapAction.Select, taps.Tap(p, center, 3900, center));
+    }
+
+    [Fact]
+    public void FleetHoldWaitsForArrivalAndCanBeCancelled()
+    {
+        var p = Profile.Assignments();
+        var taps = new MapTaps();
+        Assert.False(taps.QueueFleetHold());
+        taps.Tap(p, Tip, 0, Screen / 2);
+        Assert.True(taps.QueueFleetHold());
+        Assert.True(taps.Moving);
+        Assert.Equal(Control.Square, taps.Complete(true, 2, 1000));
+        Assert.False(taps.QueueFleetHold());
+        taps.Tap(p, Tip, 1500, Screen / 2);
+        Assert.True(taps.QueueFleetHold());
         taps.Cancel();
-        Assert.False(taps.Arrive(true, 0));
-        taps.Order();
-        Assert.False(taps.Arrive(true, null));
-        taps.Order();
-        Assert.False(taps.Arrive(false, 0));
-        taps.Order();
-        Assert.False(taps.Arrive(true, 12));
-        taps.Order();
-        Assert.False(taps.Arrive(true, float.NaN));
-        Assert.False(taps.Moving || taps.PendingCross || taps.FleetOrder);
+        Assert.Equal(Control.Off, taps.Complete(true, 0, 2000));
+    }
+
+    [Fact]
+    public void DoubleTapAnywhereWinsOverQueuedCrossEvenWhenCameraArrivesBetweenTaps()
+    {
+        var p = Profile.Assignments();
+        var taps = new MapTaps();
+        taps.Tap(p, Tip, 0, Screen / 2);
+        taps.Tap(p, Tip, 500, Screen / 2);
+        Assert.True(taps.PendingCross);
+        var output = new List<Signal>();
+        var pen = new AssignmentGestures(p, output.Add) { FleetTap = (_, _, _) => Assert.Fail() };
+        pen.SetFleet(true);
+        Vector2 other = new(97, 234);
+        taps.BeginFleetGesture();
+        pen.Begin(other, 900, false, Screen);
+        pen.Finish(other, 930, false);
+        Assert.Equal(Control.Off, taps.Complete(true, 1, 960));
+        pen.Begin(other, 1080, false, Screen);
+        pen.Finish(other, 1110, false);
+        pen.Advance(1550);
+        Assert.Equal(Control.Circle, Assert.Single(output).Control);
     }
 
     [Fact]
