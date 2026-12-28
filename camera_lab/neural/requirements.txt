@@ -1,0 +1,4 @@
+-r ../requirements.txt
+scikit-learn>=1.6
+threadpoolctl>=3.5
+perfetto==0.60.0

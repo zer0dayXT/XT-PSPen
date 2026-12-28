@@ -2,6 +2,8 @@
 
 PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
+The verified 0.45 release is tagged **Sharpshooter**. The [MediaTek NPU investigation](camera_lab/neural/README.md) runs in a separate lab package. The controller does not depend on the probe.
+
 ## Tap to move
 
 ### Test 6 · upward movement

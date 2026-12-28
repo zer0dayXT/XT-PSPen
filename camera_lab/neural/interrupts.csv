@@ -1,0 +1,12 @@
+duration_ms,mode,calls,hardware_ms,irq_count,apu_ipi
+4200,idle,0,,37150,0
+4200,sparse-mdla,12,16.66,38916,14
+4200,sparse-reference,12,nan,39484,0
+4200,sparse-mdla,36,25.196,44511,38
+4200,sparse-reference,36,nan,41142,0
+4200,sparse-mdla,72,40.659,49148,69
+4200,sparse-reference,72,nan,45284,0
+4200,sparse-neuron,36,25.804,44546,38
+4200,idle,0,,37198,0
+8500,sparse-mdla,72,39.604,90684,74
+8500,sparse-reference,72,nan,83566,0
