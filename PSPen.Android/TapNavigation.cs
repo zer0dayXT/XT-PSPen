@@ -73,6 +73,7 @@ public partial class PenService
             CancelMapMove();
             reader?.Cancel();
             tapActive = active;
+            if (live != null) live.OnMap = active;
             reader?.SetMapTap(active ? OnMapTap : null);
             Android.Util.Log.Info("PSPen", $"Tap navigation active={active} manual={manualMap}");
         }

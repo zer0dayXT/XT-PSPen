@@ -4,11 +4,12 @@ using PSPen.Core;
 
 namespace PSPen.Droid;
 
-internal sealed class LiveJourney(Vector2 tap, long time, float pitch)
+internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
+    internal readonly bool DefaultPitch = fallback;
     internal readonly SpatialServo Servo = new(pitch);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal long Last = SystemClock.UptimeMillis(), LastLog;
@@ -76,7 +77,8 @@ public partial class PenService
         var (pitch, source) = systemView is { Supported: true } view ? (view.Pitch, "orbit fit") :
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
-        var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at, pitch);
+        var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
+            pitch, source == "default");
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;

@@ -49,6 +49,10 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     long window;
     volatile bool running, closing;
     internal volatile LiveJourney? Journey;
+    internal volatile bool OnMap;
+    LivePitch? pitch;
+    internal sealed record Probe(float Ratio, long At);
+    internal Probe? LatestProbe;
     internal long PenDown;
     readonly byte[] pressed = new byte[W * H];
     long pinned;
@@ -153,7 +157,18 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 history[nearest].CopyTo(pressed, 0);
                 pinned = down;
             }
-            if (Journey is not { } target) return;
+            if (!OnMap) pitch = null;
+            else
+            {
+                pitch ??= new LivePitch();
+                if (Interlocked.Exchange(ref LatestProbe, null) is { } probe && at - probe.At is >= -100 and < 500)
+                    pitch.Observe(probe.Ratio, at);
+            }
+            if (Journey is not { } target)
+            {
+                pitch?.ObserveIdle(history[slot], at);
+                return;
+            }
             if (target.Tracker == null)
             {
                 // Pick the buffered frame closest to the pen event, including
@@ -166,10 +181,16 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                     main.Post(() => PenService.Current?.FailLive(target, "No recent tap frame"));
                     return;
                 }
-                target.Tracker = new SpatialTracker(pinned == target.TapTime ? pressed : history[best], target.Tap, target.Pitch);
-                Android.Util.Log.Info("PSPen", $"Geometry origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6}");
+                var recent = target.DefaultPitch ? pitch?.Recent(at) : null;
+                target.Tracker = new SpatialTracker(pinned == target.TapTime ? pressed : history[best],
+                    target.Tap, target.Pitch, recent);
+                if (target.Tracker.OrbitPitch is { } measured) pitch?.Observe(measured, at);
+                string seed = target.Tracker.OrbitPitch != null ? "rings" :
+                    recent is <= .56f ? "history" : target.DefaultPitch ? "default" : "probe";
+                Android.Util.Log.Info("PSPen", $"Geometry 2 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed}");
             }
             var sample = target.Tracker.Observe(history[slot]);
+            pitch?.ObserveMotion(sample, at);
             int rate = fps;
             main.Post(() => PenService.Current?.UpdateLive(target, sample, at, rate));
         }

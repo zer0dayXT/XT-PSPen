@@ -240,6 +240,8 @@ public partial class PenService
                     {
                         owner.recentProPitch = observed.Pitch;
                         owner.proPitchAt = at;
+                        if (owner.live is { OnMap: true } capture)
+                            Interlocked.Exchange(ref capture.LatestProbe, new LiveCapture.Probe(observed.Pitch, at));
                     }
                     owner.detailFrame = detail;
                     if (experiment) owner.TapFrame(at, measured, motion, cursor, move, landing);

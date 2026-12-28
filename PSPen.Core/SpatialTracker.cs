@@ -25,6 +25,7 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public float Gradient { get; init; }
     public bool Orbit { get; init; }
     public float MeasuredPitch { get; init; }
+    public bool Parallax { get; init; }
     public bool BackgroundOnly { get; init; }
 }
 
@@ -38,7 +39,8 @@ public sealed class SpatialTracker
     OrbitFlow? orbit;
     readonly bool highTarget;
     readonly bool structured;
-    readonly float? orbitPitch;
+    public float? OrbitPitch { get; }
+    readonly float? rememberedPitch;
     bool parallax;
     Key key;
     int keys = 1, age;
@@ -47,13 +49,16 @@ public sealed class SpatialTracker
     public int Count => key.Points.Length;
     public float Gradient => k;
     public Vector2 Original { get; }
-    public SpatialTracker(byte[] frame, Vector2 tap, float pitch)
+    public SpatialTracker(byte[] frame, Vector2 tap, float pitch, float? recentPitch = null)
     {
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         highTarget = tap.Y < -300;
         structured = LiveGeometry.HasStructure(frame);
-        orbitPitch = structured ? LiveGeometry.OrbitPitch(frame) : null;
-        k = LiveGeometry.Gradient(orbitPitch ?? pitch);
+        OrbitPitch = structured ? LiveGeometry.OrbitPitch(frame) : null;
+        // A fresh measurement outranks history. Keep Geometry 1's ordinary
+        // view when there's no reliable indication of foreshortening.
+        rememberedPitch = recentPitch is >= .32f and <= .56f ? recentPitch : null;
+        k = LiveGeometry.Gradient(OrbitPitch ?? rememberedPitch ?? pitch);
         estimate = Original = tap;
         origin = key = new(frame, tap);
     }
@@ -373,8 +378,12 @@ public sealed class SpatialTracker
             }
             if (basis == key && result.Reliable)
             {
-                if (result.PlaneTravel>25 && result.Features.Length>=14 &&
-                    Math.Abs(gradient-k)>.000002f) parallax=true;
+                if (result.PlaneTravel > 25 && result.Features.Length >= 14 &&
+                    Math.Abs(gradient - k) > .000002f)
+                {
+                    parallax = true;
+                    result = result with { Parallax = true };
+                }
                 k = gradient;
             }
         }
@@ -386,7 +395,7 @@ public sealed class SpatialTracker
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         if (!structured) return new SpatialSample(estimate,[],0,99,1,keys) { BackgroundOnly=true };
         var sample=ObserveMap(frame);
-        return sample with { MeasuredPitch=parallax ? LiveGeometry.Pitch(k) : orbitPitch ?? 0 };
+        return sample with { MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? 0 };
     }
 
     SpatialSample ObserveMap(byte[] frame)
