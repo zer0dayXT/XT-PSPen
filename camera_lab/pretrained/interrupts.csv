@@ -1,0 +1,9 @@
+duration_ms,mode,calls,hardware_ms,irq_count,apu_ipi
+5200,idle,0,,46467,0
+5200,sharp-reference,0,0.0,48169,0
+5200,xfeat-reference,8,nan,47915,0
+5200,xfeat-mdla,8,32.96,46380,10
+5200,xfeat-mdla,24,86.672,50251,26
+5200,alike-reference,8,nan,47386,0
+5200,alike-mdla,8,96.361,45963,10
+5200,alike-mdla,24,281.067,49260,26

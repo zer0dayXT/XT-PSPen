@@ -1,0 +1,8 @@
+model,driver,frames,total_ms,network_ms,hw_ms,points
+sharp,reference,24,2.484,0.0,0.0,164
+xfeat,reference,8,111.888,95.627,nan,500
+xfeat,mdla,8,20.062,4.536,3.075,500
+xfeat,mdla,24,26.286,4.512,3.226,500
+alike,reference,8,133.202,108.843,nan,500
+alike,mdla,8,30.884,16.867,10.797,500
+alike,mdla,24,35.693,16.765,10.994,500
