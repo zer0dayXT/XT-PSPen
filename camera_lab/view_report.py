@@ -12,6 +12,7 @@ def report(root):
     samples = read(root/"samples.csv")
     assert len({p["view"] for p in poses})==len(poses)
     assert {r["view"] for r in refs}=={p["view"] for p in poses}
+    assert all(float(p["quality"])>=.65 and float(p["contrast_ratio"])>=1.2 for p in poses)
     assert len({r["case"] for r in refs})==len(refs)
     assert len(trials)==3*len(refs)
     assert len(samples)==sum(int(t["frames"]) for t in trials)
@@ -48,7 +49,14 @@ def report(root):
         cases = {r["case"] for r in refs if label=="all" or r["view"]==label}
         if label!="all":
             assert all(t["pitch"]==p["pitch"] for t in trials if t["case"] in cases)
+            moves = {int(r["angle"]):np.array([float(r["end_"+k])-float(r["start_"+k]) for k in "xy"])
+                     for r in refs if r["view"]==label}
             print(label,"orbit ratio",p["pitch"],"scale",p["separation"],"planet radius",p["planet_r"])
+            if set(moves)==set(range(0,360,45)):
+                vertical = [moves[a][1] for a in [90,270]]
+                horizontal = [moves[a][0] for a in [0,180]]
+                print("mean absolute axial travel x/y",np.round([np.mean(np.abs(horizontal)),
+                                                                  np.mean(np.abs(vertical))],2))
         else:
             print(label)
         base = {r["case"]:float(r["error"]) for r in trials
@@ -69,6 +77,9 @@ def report(root):
                 print("valid",sum(int(s["valid"]) for s in frames),"/",len(frames),
                       "over 16.67 ms",sum(float(s["total_ms"])>1000/60 for s in steady),"/",len(steady),
                       "network",quantiles(steady,"network_ms"),"hw",quantiles(steady,"hardware_ms"))
+                print("lost",[t["case"] for t in selected if not t["error"]])
+                if vals:
+                    print("worst",max(errors,key=errors.get),max(vals))
 
 
 if __name__=="__main__":

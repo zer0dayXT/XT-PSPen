@@ -38,13 +38,21 @@ def pose(frame):
     # Use the solar disc for orbit scoring only. The game can overlay the rim.
     b,g,r = cv.split(frame.astype(np.int16))
     mask = ((r>228)&(g>175)&(r-b>60)).astype("uint8")
-    _,_,stats,_ = cv.connectedComponentsWithStats(mask)
+    _,labels,stats,_ = cv.connectedComponentsWithStats(mask)
     hits = [i for i,(x,y,w,h,n) in enumerate(stats) if 400<x<2280 and 280<y<1380
             and 34<w<320 and .63<h/w<1.42 and .43*w*h<n<.95*w*h]
     if len(hits)!=1:
         raise RuntimeError(f"Cannot identify Sol for orbit fit, candidates {len(hits)}")
+    # A fleet banner sometimes splits the bright disk into separate components.
+    # Retain fragments within its width and use the outer limb rather than
+    # shifting the center down to the middle of the unobscured bounding box.
     x,y,w,h,_ = stats[hits[0]]
-    center = np.array([x+(w-1)/2,y+(h-1)/2])
+    indices = [i for i,(l,t,d,e,n) in enumerate(stats) if n>=100 and
+               abs(l+d/2-x-w/2)<.47*w and abs(t+e/2-y-h/2)<.84*w]
+    center,r = cv.minEnclosingCircle(cv.findNonZero(np.isin(labels,indices).astype("uint8")))
+    center = np.array(center)
+    if not .48*w<r<.61*w:
+        raise RuntimeError("Solar limb obscured")
     ranked = flattening(frame,center)
     quality,p,_,_ = ranked[0]
     rival = max(v[0] for v in ranked if abs(v[1]-p)>.045)
@@ -54,7 +62,7 @@ def pose(frame):
         return (q-PTR)/[1,p]/(1+k*(q-PTR)[1])
     scale = np.linalg.norm(flat(blue)-flat(center))
     result = dict(pitch=p,quality=quality,contrast_ratio=round(quality/max(rival,.001),3),
-                  sun_x=center[0],sun_y=center[1],sun_r=(w+h)/4,
+                  sun_x=round(center[0],2),sun_y=round(center[1],2),sun_r=round(r,2),
                   planet_x=round(blue[0],2),planet_y=round(blue[1],2),planet_r=round(radius,2),
                   separation=round(scale,2))
     print("pose", " ".join(f"{key}={value}" for key,value in result.items()),flush=True)
