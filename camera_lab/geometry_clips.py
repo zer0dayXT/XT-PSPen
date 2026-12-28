@@ -1,8 +1,10 @@
 """RAM-only replay of the four supplied PS5 recordings on the C# Live tracker."""
 import argparse
+import csv
 import io
 from pathlib import Path
 import subprocess as sp
+import sys
 import av
 import cv2 as cv
 import numpy as np
@@ -76,13 +78,20 @@ def replay(exe,clip,tap,pitch):
 
 
 def main(exes):
+    results = csv.writer(sys.stdout, lineterminator="\n")
+    results.writerow(["clip", "start_s", "tracker", "frames", "usable_frames",
+                      "usable_end", "end_features", "end_gradient", "arc_frames", "end_error_px"])
+
     def compare(name,frames,target,pitch,expected=None):
         for exe in exes:
             a = replay(exe,frames,target,pitch)
-            ok = (a[:,2]>=.48)&(a[:,3]>=7)
-            diff = np.linalg.norm(a[-1,:2]-expected) if expected is not None else np.nan
-            print(name,Path(exe).parent.name,len(a),ok.sum(),int(ok[-1]),"points",int(a[-1,3]),
-                  "k",a[-1,8],"arc",int(a[:,9].sum()),"error",round(diff,2),flush=True)
+            ok = (a[:,2]>=.48)&(a[:,3]>=7)&np.isfinite(a[:,:2]).all(axis=1)
+            error = ""
+            if expected is not None and ok[-1]:
+                error = f"{np.linalg.norm(a[-1,:2]-expected):.2f}"
+            results.writerow([*name.split("/"), Path(exe).parent.name, len(a), ok.sum(),
+                              int(ok[-1]), int(a[-1,3]), a[-1,8], int(a[:,9].sum()), error])
+            sys.stdout.flush()
 
     for name,times in [("084422",[0.,7.,24.,90.]),("085227",[17.,33.,45.,56.,66.]),
                        ("085605",[0.,6.,11.,13.])]:
@@ -93,7 +102,9 @@ def main(exes):
     # Real unretimed motion, including rapid pans and label occlusions.
     # Mask one stationary box over the planet's entire short path.
     segments = [(0,8),(120,132),(132,144),(156,168),(180,188),(300,312),
-                (312,324),(332,336),(464,472),(708,716),(1000,1008),(1020,1028)]
+                (312,324),(332,336),(464,472),(708,716),(1000,1008),(1020,1028),
+                (112,120),(124,136),(144,152),(150,156),(288,300),(305,317),
+                (701,713),(712,724),(981,993),(992,1004),(1120,1132)]
     for raw in read("085437",[(a/59.94,b/59.94) for a,b in segments]):
         a,b = [uranus(f.to_ndarray(format="bgr24")) for f in [raw[0],raw[-1]]]
         if a is None or b is None:

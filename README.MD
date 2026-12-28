@@ -4,6 +4,14 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
+### PSPen Geometry · 0.46-geometry
+
+This branch installs **PSPen Geometry** alongside **Sharpshooter**. Each has its own settings and permissions. Pause the current mapper, then use only one PSPen service at a time under **Accessibility → Installed apps**. Open **PSPen Geometry**, authorize Shizuku, allow notifications and enable **PSPen Geometry** in Accessibility. To return to Sharpshooter, pause Geometry and switch the services back.
+
+In full-screen PXPlay outside DeX, use the PSPen controller layout. Check **Map 40%** and **PS5 Pro**, then tap **Live** and share **A single app → PXPlay**. Wait for **Map auto** with the reticle visible. **▶ Geometry** runs the standard mode referred to as **▶ PSPen** below.
+
+Live now estimates tilt from incomplete orbits when there is enough evidence, follows moving map features in preference to stationary stars, and projects braking motion onto the tilted plane. The orbit fallback can also handle horizontal and diagonal movement. A sky-only view may stop the move. Try a target over empty space with visible orbit lines nearby, then compare upper and lower targets at different zoom levels. Keep zoom and tilt fixed during each move. See the [video measurements and limits](camera_lab/geometry/README.md).
+
 ### Test 6 · upward movement
 
 Tap **Live** between **+** and **PS5 Pro** on the paused toolbar. Share PXPlay and wait for **Map auto**. Use **▶ PSPen** for the standard controls.
@@ -208,7 +216,7 @@ Use the .NET 11 SDK, Android workload, Android SDK 37 and JDK 21. The physical d
 dotnet test PSPen.Tests
 dotnet build PSPen.Android -c Release
 adb devices -l
-adb -s <tablet-serial> install --no-incremental -r PSPen.Android/bin/Release/net11.0-android/android-arm64/com.zer0dayxt.pspen-Signed.apk
+adb -s <tablet-serial> install --no-incremental -r PSPen.Android/bin/Release/net11.0-android/android-arm64/com.zer0dayxt.pspen.geometry-Signed.apk
 ```
 
 The build produces a locally signed ARM64 APK. Keep the same signing key for updates. APKs, signing keys and SDK paths are excluded from Git. The app uses C# and native Android views. PSPen.Core contains the gesture engine and controller model. PSPen.Shizuku generates C# bindings for the published Shizuku libraries.
