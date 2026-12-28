@@ -7,9 +7,9 @@
     <RootNamespace>PSPen.Droid</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationId>com.zer0dayxt.pspen</ApplicationId>
-    <ApplicationVersion>45</ApplicationVersion>
-    <ApplicationDisplayVersion>0.45-test6</ApplicationDisplayVersion>
+    <ApplicationId>com.zer0dayxt.pspen.geometry</ApplicationId>
+    <ApplicationVersion>46</ApplicationVersion>
+    <ApplicationDisplayVersion>0.46-geometry</ApplicationDisplayVersion>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <TrimMode>partial</TrimMode>

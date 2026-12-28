@@ -28,6 +28,7 @@ internal static class Storage
             p.Zoom = new();
             p.Dial = new();
             p.TapToMove = p.OfflineMap = true;
+            if (p.UseAssignments) { p.MapSpeed = 40; p.ProCamera = true; }
         }
         SaveProfiles(context, profiles);
         return profiles;

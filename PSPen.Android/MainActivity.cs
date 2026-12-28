@@ -8,7 +8,7 @@ using System.Numerics;
 
 namespace PSPen.Droid;
 
-[Activity(Name = "com.zer0dayxt.pspen.MainActivity", MainLauncher = true, Exported = true)]
+[Activity(Name = "com.zer0dayxt.pspen.geometry.MainActivity", MainLauncher = true, Exported = true)]
 public partial class MainActivity : Activity
 {
     static readonly Color Ink = Color.ParseColor("#0B1321"), Panel = Color.ParseColor("#152337"),
@@ -73,7 +73,7 @@ public partial class MainActivity : Activity
         scroll.AddView(body);
         SetContentView(scroll);
         Label(body, "S PEN    /    PXPLAY", 13, Mint, true);
-        Label(body, "PSPen", 36, White, true).SetPadding(0, 0, 0, D(22));
+        Label(body, "PSPen Geometry", 36, White, true).SetPadding(0, 0, 0, D(22));
         var columns = Stack(wide);
         var primary = Stack();
         var secondary = Stack();
@@ -82,6 +82,7 @@ public partial class MainActivity : Activity
         columns.AddView(secondary, wide ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2));
         var setup = Card(primary);
         Label(setup, "Connections", 22, White, true);
+        Label(setup, "Use one controller at a time. In Accessibility, turn off PSPen and enable PSPen Geometry. In PXPlay, tap Live and share PXPlay only.", 16, Mint);
         status = Label(setup, "", 16, Subtle);
         var row = Stack(Resources.Configuration.ScreenWidthDp >= 570);
         setup.AddView(row);
