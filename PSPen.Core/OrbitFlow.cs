@@ -11,7 +11,7 @@ internal sealed class OrbitFlow
     const int W = SpatialTracker.Width;
     static readonly Vector2 Unit = new(2960f / W, 1848f / SpatialTracker.Height);
     static readonly Vector2 Mid = new(480, 300);
-    readonly record struct Anchor(Vector2 Position, int Across);
+    readonly record struct Anchor(Vector2 Position, int Across, float Slope);
     readonly List<Anchor> anchors = new();
     readonly Vector2 direction;
     float k;
@@ -19,6 +19,8 @@ internal sealed class OrbitFlow
     int observations;
     readonly Vector2 basis;
     float travel, speed;
+    float lateral;
+    Vector2 Side => new(-direction.Y,direction.X);
     public bool Active { get; private set; }
 
     public OrbitFlow(byte[] frame, Vector2 target, float gradient)
@@ -48,7 +50,7 @@ internal sealed class OrbitFlow
                     float normal = pass == 0 ? direction.X - slope * direction.Y : direction.Y - slope * direction.X;
                     if (Math.Abs(normal) < .38f) continue;
                     var point = pass == 0 ? new Vector2(x + offset, y) : new Vector2(x, y + offset);
-                    anchors.Add(new((point - Mid) * Unit, across));
+                    anchors.Add(new((point - Mid) * Unit, across, slope));
                     i += 3;
                     if (anchors.Count > 350) { anchors.Clear(); return; }
                 }
@@ -80,9 +82,10 @@ internal sealed class OrbitFlow
 
     // Score the continuous line in the current image, with subpixel sampling
     // normal to the line. All anchors remain relative to one reference.
-    float Score(byte[] image, float distance, float gradient, List<Vector2>? points = null)
+    float Score(byte[] image, float distance, float gradient, List<Vector2>? points = null,
+        float sideStep = 0)
     {
-        var warp = new PlaneWarp(gradient, direction * distance);
+        var warp = new PlaneWarp(gradient, direction * distance + Side*(lateral+sideStep));
         float score = 0;
         foreach (var a in anchors)
         {
@@ -103,6 +106,45 @@ internal sealed class OrbitFlow
             points?.Add(current);
         }
         return score;
+    }
+
+    // Fit a small transverse correction only when independent arc normals
+    // constrain both axes. With a single straight line the normal equations
+    // are singular, so the original along-pan estimator stays in charge.
+    Vector2 Correction(byte[] image, float distance, float gradient)
+    {
+        var warp = new PlaneWarp(gradient,direction*distance+Side*lateral);
+        float xx=0,xy=0,yy=0,xt=0,yt=0;
+        int n=0;
+        foreach (var a in anchors)
+        {
+            var q=warp.Apply(a.Position);
+            var px=q/Unit+Mid;
+            int x=(int)MathF.Round(px.X),y=(int)MathF.Round(px.Y);
+            if (!SpatialTracker.Field(x,y)) continue;
+            int s=a.Across,z=y*W+x;
+            float frac=s==1 ? px.X-x : px.Y-y;
+            float residual=float.MaxValue;
+            for (int j=-2;j<=2;j++)
+            {
+                float d=j+Peak(image,z+j*s,s)-frac;
+                if (Math.Abs(d)<Math.Abs(residual)) residual=d;
+            }
+            if (Math.Abs(residual)>1.65f) continue;
+            Vector2 normal=s==1 ? new(1,-a.Slope) : new(-a.Slope,1);
+            float scale=1+gradient*q.Y;
+            // J^T n for the perspective projection evaluated at this arc.
+            Vector2 row=new(normal.X*scale,scale*(normal.X*gradient*q.X+normal.Y*scale));
+            float w=1/(normal.LengthSquared()*(1+residual*residual));
+            float t=residual*(s==1 ? Unit.X : Unit.Y);
+            xx+=w*row.X*row.X; xy+=w*row.X*row.Y; yy+=w*row.Y*row.Y;
+            xt+=w*row.X*t; yt+=w*row.Y*t;
+            n++;
+        }
+        float det=xx*yy-xy*xy;
+        if (n<24 || det<.045f*(xx+yy)*(xx+yy) || det<.001f) return default;
+        var delta=new Vector2(yy*xt-xy*yt,xx*yt-xy*xt)/det;
+        return delta.LengthSquared()<=36 ? delta : default;
     }
 
     public SpatialSample? Measure(byte[] frame, int keys)
@@ -158,15 +200,23 @@ internal sealed class OrbitFlow
         if (!Active && (best < 7 || Score(frame, 0, gradient) > peak * .48f)) return null;
         float left = Score(frame, best - 2, gradient), right = Score(frame, best + 2, gradient);
         best += Math.Clamp((right - left) / Math.Max(.001f, 2 * peak - left - right), -1, 1);
+        var correction=Correction(frame,best,gradient);
+        float side=Vector2.Dot(correction,Side);
+        float adjusted=best+Vector2.Dot(correction,direction);
+        if (correction!=default && Math.Abs(lateral+side)<36 &&
+            Score(frame,adjusted,gradient,sideStep:side)>Score(frame,best,gradient)*1.01f)
+            best=adjusted;
+        else side=0;
         var points = new List<Vector2>();
-        Score(frame, best, gradient, points);
+        Score(frame, best, gradient, points,side);
         if (points.Count < 14) return null;
         var min = points[0]; var max = min;
         foreach (var point in points) { min = Vector2.Min(min, point); max = Vector2.Max(max, point); }
         if (Vector2.Distance(min, max) < 230) return null;
         float confidence = Math.Min(.84f, peak / anchors.Count + .24f);
         k = gradient;
-        var warp = new PlaneWarp(k, direction * best);
+        lateral+=side;
+        var warp = new PlaneWarp(k, direction * best+Side*lateral);
         speed = Active ? Math.Clamp(.5f * speed + .5f * (best - prior), -24, 36) : 0;
         travel = best;
         Active = true;

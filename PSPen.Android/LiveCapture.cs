@@ -79,7 +79,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -167,6 +167,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                     return;
                 }
                 target.Tracker = new SpatialTracker(pinned == target.TapTime ? pressed : history[best], target.Tap, target.Pitch);
+                Android.Util.Log.Info("PSPen", $"Geometry origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6}");
             }
             var sample = target.Tracker.Observe(history[slot]);
             int rate = fps;

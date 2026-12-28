@@ -40,6 +40,7 @@ public sealed class SpatialServo(float pitch)
         // Hold neutral during recovery and still reject any real stream gap.
         if (age < 0 || age > 100 || lastFrame >= 0 && (at <= lastFrame || at - lastFrame > GapLimit)) return Halt("Video gap");
         lastFrame = at;
+        if (sample.BackgroundOnly) return Halt("Only background visible");
         if (!sample.Reliable || sample.Features.Length < 7)
         {
             if (phase == DrivePhase.Steer && interruptions < 2)
@@ -55,18 +56,18 @@ public sealed class SpatialServo(float pitch)
         }
         if (last < 0)
         {
+            if (sample.MeasuredPitch>0) projectedPitch=sample.MeasuredPitch;
             highTarget = p.Y < -300;
             start = velocityAt = last = at;
             previous = anchor = p;
             return new(phase, default, p, default, "");
         }
         if (at - start > 15000 || Vector2.Distance(previous, p) > 5 + 1.6f * Math.Min(at - last, 60)) return Halt("Uncertain motion");
-        if (highTarget && sample is { Confidence: >= .7f, Gradient: > 0, PlaneTravel: > 25 } && sample.Features.Length >= 14)
+        if ((highTarget || sample.MeasuredPitch>0) && sample is { Confidence: >= .7f, Gradient: > 0, PlaneTravel: > 25 } && sample.Features.Length >= 14)
         {
             // Invert the projected horizon slope using the two Sol views
             // measured at ratios .35 and .62. Smooth to avoid stick chatter.
-            float ratio = sample.Gradient / .00038f;
-            float measured = Math.Clamp(1 / MathF.Sqrt(1 + ratio * ratio), .34f, .93f);
+            float measured = sample.MeasuredPitch>0 ? sample.MeasuredPitch : LiveGeometry.Pitch(sample.Gradient);
             projectedPitch += .18f * (measured - projectedPitch);
         }
         stable = Vector2.Distance(previous, p) < 2.2f ? stable + 1 : 0;
@@ -80,7 +81,7 @@ public sealed class SpatialServo(float pitch)
             velocityAt = at;
         }
         float error = p.Length();
-        Vector2 stop = p + velocity * ((coastMs + age) * .001f);
+        Vector2 stop = LiveGeometry.Predict(p,velocity*((coastMs+age)*.001f),sample.Gradient);
         if (phase is DrivePhase.Acquire or DrivePhase.Recover or DrivePhase.Settle)
         {
             bool recovering = phase == DrivePhase.Recover;

@@ -24,6 +24,8 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public float PlaneTravel { get; init; }
     public float Gradient { get; init; }
     public bool Orbit { get; init; }
+    public float MeasuredPitch { get; init; }
+    public bool BackgroundOnly { get; init; }
 }
 
 public sealed class SpatialTracker
@@ -35,6 +37,9 @@ public sealed class SpatialTracker
     readonly Key origin;
     OrbitFlow? orbit;
     readonly bool highTarget;
+    readonly bool structured;
+    readonly float? orbitPitch;
+    bool parallax;
     Key key;
     int keys = 1, age;
     Vector2 estimate, velocity;
@@ -46,10 +51,9 @@ public sealed class SpatialTracker
     {
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         highTarget = tap.Y < -300;
-        pitch = Math.Clamp(pitch, .32f, .94f);
-        k = SystemProjection.Gradient(pitch);
-        if (highTarget && pitch < .55f)
-            k = Math.Clamp(.00038f * MathF.Sqrt(1 - pitch * pitch) / pitch, .0005f, .00105f);
+        structured = LiveGeometry.HasStructure(frame);
+        orbitPitch = structured ? LiveGeometry.OrbitPitch(frame) : null;
+        k = LiveGeometry.Gradient(orbitPitch ?? pitch);
         estimate = Original = tap;
         origin = key = new(frame, tap);
     }
@@ -198,7 +202,9 @@ public sealed class SpatialTracker
             foreach (var other in shifts)
                 if (fixedPoint == (other.LengthSquared() < 9) && Vector2.DistanceSquared(shifts[i], other) < 36) votes++;
             float score = votes / (1 + Vector2.Distance(prior, shifts[i]) * .035f);
-            if (fixedPoint) score *= prior.LengthSquared() > 36 ? .02f : .09f;
+            // A hundred stars can agree on zero during a real map pan.
+            // Keep static evidence for settling but cap its total vote.
+            if (fixedPoint) score = Math.Min(score*.09f,prior.LengthSquared()>36 ? .25f : 1.8f);
             else if (votes < 5) continue;
             if (score > best) { best = score; mode = shifts[i]; }
         }
@@ -291,6 +297,43 @@ public sealed class SpatialTracker
         // is long enough. A hidden star or a stale orbit fit need not lock
         // the whole journey to the starting pitch.
         var result = Fit(pairs[..n], basis.Target, k, forecast, keys);
+        if (basis==key && radius==6 && result.PlaneTravel<3 && age>1)
+        {
+            // On a fast first frame the map can leave the normal search
+            // window while the static sky still matches perfectly. Expand
+            // only patches that changed, without using the stick as evidence.
+            Span<Vector2> changed = stackalloc Vector2[basis.Points.Length];
+            int count=0;
+            foreach (var point in basis.Points)
+            {
+                int z=(int)point.Y*Width+(int)point.X;
+                if (Cost(basis.Pixels,frame,z,z,110)>=110) changed[count++]=point;
+            }
+            if (count>=7)
+            {
+                Span<FlowPair> wide = stackalloc FlowPair[count];
+                int m=0;
+                foreach (var point in changed[..count])
+                {
+                    if (Track(basis.Pixels,frame,point,point,23) is not { } to) continue;
+                    if (Vector2.DistanceSquared(point,to)<1) continue;
+                    wide[m++] = new((point-Mid)*Unit,(to-Mid)*Unit);
+                }
+                var motion=Fit(wide[..m],basis.Target,k,forecast,keys);
+                if (motion.Reliable && motion.Features.Length>=7 && motion.PlaneTravel>=4)
+                {
+                    wide[..m].CopyTo(pairs);
+                    n=m;
+                    result=motion;
+                }
+                else if (count>=Math.Max(12,basis.Points.Length/4) && result.Features.Length<.80f*basis.Points.Length)
+                {
+                    // The image changed substantially while only the sky
+                    // re-registered. Do not treat this as proof of arrival.
+                    result=result with { Confidence=0, BackgroundOnly=true };
+                }
+            }
+        }
         // A far point may move just 10 px while nearby features move 60.
         // Trigger the pitch solve from feature motion, not tap displacement.
         int moving = 0;
@@ -304,12 +347,15 @@ public sealed class SpatialTracker
             {
                 float candidate = i * .0001f;
                 var test = Fit(pairs[..n], basis.Target, candidate, forecast, keys);
-                if (Score(test) <= best || test.Features.Length < 12) continue;
+                // A few points on one banner can imitate a large change of
+                // tilt. Require broader support before replacing the pose.
+                if (Score(test) <= best || test.Features.Length < 12 ||
+                    result.Reliable && Math.Abs(candidate-k)>.00025f && test.Features.Length<18) continue;
                 best = Score(test);
                 gradient = candidate;
                 result = test;
             }
-            if (highTarget && basis == key && result.Reliable && result.Features.Length >= 16 &&
+            if (basis == key && result.Reliable && result.Features.Length >= 16 &&
                 result.PlaneTravel >= 38 && result.Scale == 1)
             {
                 var plane = new PlaneWarp(gradient, default);
@@ -325,7 +371,12 @@ public sealed class SpatialTracker
                     }
                 }
             }
-            if (basis == key) k = gradient;
+            if (basis == key && result.Reliable)
+            {
+                if (result.PlaneTravel>25 && result.Features.Length>=14 &&
+                    Math.Abs(gradient-k)>.000002f) parallax=true;
+                k = gradient;
+            }
         }
         return result;
     }
@@ -333,6 +384,13 @@ public sealed class SpatialTracker
     public SpatialSample Observe(byte[] frame)
     {
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
+        if (!structured) return new SpatialSample(estimate,[],0,99,1,keys) { BackgroundOnly=true };
+        var sample=ObserveMap(frame);
+        return sample with { MeasuredPitch=parallax ? LiveGeometry.Pitch(k) : orbitPitch ?? 0 };
+    }
+
+    SpatialSample ObserveMap(byte[] frame)
+    {
         age++;
         var forecast = estimate + velocity;
         if (orbit is { Active: true })
@@ -345,9 +403,9 @@ public sealed class SpatialTracker
             return nextArc;
         }
         var result = Match(key, frame, forecast, 6);
-        if (!result.Reliable) result = Match(key, frame, estimate, 10);
-        if (!result.Reliable && key != origin) result = Match(origin, frame, forecast, 8);
-        if (highTarget && key == origin && age >= 3 && result.PlaneTravel < 5 && Vector2.Distance(estimate, Original) < 5)
+        if (!result.Reliable && !result.BackgroundOnly) result = Match(key, frame, estimate, 10);
+        if (!result.Reliable && !result.BackgroundOnly && key != origin) result = Match(origin, frame, forecast, 8);
+        if (key == origin && age >= 3 && result.PlaneTravel < 5 && Vector2.Distance(estimate, Original) < 5)
         {
             orbit ??= new OrbitFlow(origin.Pixels, Original, k);
             if (orbit.Measure(frame, keys) is { } arc) { estimate = arc.Target; k = arc.Gradient; return arc; }
