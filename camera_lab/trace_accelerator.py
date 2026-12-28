@@ -12,17 +12,17 @@ EVENTS = ("mdw_ap_events/mdw_ap_cmd", "mdw_rv_events/mdw_rv_cmd",
           "apusys_rv_events/apusys_rv_ipi_send","vpu_events/vpu_cmd",
           "power/clock_enable","power/clock_set_rate","power/wakeup_source_activate",
           "power/power_domain_target","irq/irq_handler_entry")
-def measure(mode,frame=None):
+def measure(mode,frame=None,workload=None,duration_ms=None):
     mode,_,n=mode.partition("/")
     count=int(n or 36)
     if not 3<=count<=96:raise ValueError("Frame count must be 3 to 96")
     vision = mode in ("sparse-mdla","sparse-neuron","sparse-reference")
-    if not vision and mode not in ("mdla","neuron","dsp","reference","idle"):
+    if not vision and workload is None and mode not in ("mdla","neuron","dsp","reference","idle"):
         raise ValueError(mode)
     if vision:
         from ai_replay import check, prepare, send
         if frame is None: frame=prepare(check())
-    duration=8500 if vision and count>48 else 4200
+    duration=duration_ms or (8500 if vision and count>48 else 4200)
     cfg = """buffers: { size_kb: 16384 }
 duration_ms: %d
 data_sources: { config: { name: "linux.ftrace" ftrace_config: {
@@ -35,7 +35,9 @@ data_sources: { config: { name: "linux.ftrace" ftrace_config: {
     time.sleep(.65)
     calls=0
     hardware=''
-    if vision:
+    if workload is not None:
+        calls,hardware=workload()
+    elif vision:
         _,rows=send([frame]*count,(0,-380),.766,mode,"artifacts/patches.bin")
         calls=int(rows[:,5].sum())
         hardware=round(sum(rows[:,4]),3)
@@ -61,12 +63,12 @@ data_sources: { config: { name: "linux.ftrace" ftrace_config: {
     print(mode,dict(events),dict(signals))
     if not events["irq_handler_entry"]:
         raise RuntimeError("Kernel interrupts unavailable")
-    if vision or mode=="idle":
+    if vision or mode=="idle" or workload is not None:
         from preflight import record
         record("interrupts.csv",duration_ms=duration,mode=mode,calls=calls,hardware_ms=hardware,
                irq_count=events["irq_handler_entry"],apu_ipi=signals["apu_ipi"])
         print("verified trace",mode,calls,hardware,signals["apu_ipi"],flush=True)
-    if mode!="idle" and not vision:
+    if mode!="idle" and not vision and workload is None:
         print(shell("logcat -d -t 8000 -s PSPenLab:I | grep 'median=' | tail -1"))
 
 if __name__=="__main__":

@@ -3,7 +3,7 @@ namespace NeuralProbe;
 
 // Deliberately target one physical NNAPI device. No default partitioning,
 // no CPU reference fallback, no private vendor libraries.
-internal sealed unsafe class Accelerator : IDisposable
+internal sealed unsafe partial class Accelerator : IDisposable
 {
     const string Lib = "libneuralnetworks.so";
     [StructLayout(LayoutKind.Sequential)]

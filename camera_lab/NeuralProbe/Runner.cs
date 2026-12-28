@@ -27,6 +27,11 @@ public sealed class Runner : BroadcastReceiver
     void Run()
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (mode.StartsWith("keys-", StringComparison.Ordinal))
+        {
+            KeyReplay.Run(mode[5..]);
+            return;
+        }
         if (mode.StartsWith("frames-", StringComparison.Ordinal))
         {
             Replay.Run(mode[7..]);
