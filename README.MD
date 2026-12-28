@@ -4,6 +4,12 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
+### PSPen Geometry 2 · 0.47-geometry2
+
+This is an in-place update of Geometry 1. The original source is tagged `geometry-1` and the separate Sharpshooter installation is unchanged. Use **Live** with **Map 40%**, **PS5 Pro** and the PSPen layout in full-screen PXPlay. Share **A single app → PXPlay** and wait for **Map auto**. The regular **▶ Geometry 2** control starts standard mode.
+
+Try a normal view first, then tilt steeply, change zoom and tap high on the map with room to travel. During a move, hold the camera angle and zoom steady. If the screen loses the reference, the stick returns to neutral. Geometry 2 can resume after the map is visible and stable again. If recovery times out, the move and any queued selection are cancelled. See [measurements and test notes](camera_lab/geometry2/README.md).
+
 ### PSPen Geometry · 0.46-geometry
 
 This branch installs **PSPen Geometry** alongside **Sharpshooter**. Each has its own settings and permissions. Pause the current mapper, then use only one PSPen service at a time under **Accessibility → Installed apps**. Open **PSPen Geometry**, authorize Shizuku, allow notifications and enable **PSPen Geometry** in Accessibility. To return to Sharpshooter, pause Geometry and switch the services back.

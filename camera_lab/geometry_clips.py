@@ -67,24 +67,32 @@ def uranus(f):
     return np.r_[ctr-[36,36]+[x,y],dy,good.sum()]
 
 
-def replay(exe,clip,tap,pitch):
+def replay(exe,clip,tap,pitch,prior=None):
     data = io.BytesIO()
     for rgba in clip:
         data.write(b"\1")
         data.write(rgba.tobytes())
-    answer = sp.run(["dotnet",exe,*map(str,tap),str(pitch)], input=data.getvalue(),
+    command = ["dotnet",exe,*map(str,tap),str(pitch)]
+    if prior is not None:
+        command.append(str(prior))
+    answer = sp.run(command, input=data.getvalue(),
                     stdout=sp.PIPE,timeout=25,check=True)
     return np.loadtxt(io.BytesIO(answer.stdout),delimiter=",",ndmin=2)
 
 
-def main(exes):
+def main(exes,tilt_gap):
     results = csv.writer(sys.stdout, lineterminator="\n")
     results.writerow(["clip", "start_s", "tracker", "frames", "usable_frames",
                       "usable_end", "end_features", "end_gradient", "arc_frames", "end_error_px"])
 
     def compare(name,frames,target,pitch,expected=None):
         for exe in exes:
-            a = replay(exe,frames,target,pitch)
+            # Geometry 1 ignores the optional history argument. Geometry 2
+            # can use it when the only fresh pitch available is the default.
+            if tilt_gap and expected is not None:
+                a = replay(exe,frames,target,.76,prior=.36)
+            else:
+                a = replay(exe,frames,target,pitch)
             ok = (a[:,2]>=.48)&(a[:,3]>=7)&np.isfinite(a[:,:2]).all(axis=1)
             error = ""
             if expected is not None and ok[-1]:
@@ -123,5 +131,8 @@ def main(exes):
 
 if __name__=="__main__":
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--tilt-gap", action="store_true",
+                     help="Simulate a 15 s gap since a supported .36 tilt on the moving views")
     cli.add_argument("exes",nargs="+",help="SpatialReplay.dll builds to compare")
-    main(cli.parse_args().exes)
+    args = cli.parse_args()
+    main(args.exes,args.tilt_gap)
