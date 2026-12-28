@@ -25,6 +25,13 @@ public sealed class Profile
         Control.L3, Control.R3, Control.Options, Control.Touchpad];
     public int Sensitivity { get; set; } = 100;
     public int MapSpeed { get; set; }
+    public int LiveSpeedPercent { get; set; } = 200;
+    public int MapHoverSpeed { get; set; } = 14;
+    public int RightStickPercent { get; set; } = 65;
+    public int ZoomPerCircle { get; set; } = 25;
+
+    public double ZoomSteps(int steps) => steps * Math.Clamp(ZoomPerCircle, 5, 50) / 50d;
+    public Vector2 CameraDrag(Vector2 input) => input * (Math.Clamp(RightStickPercent, 15, 100) / 100f);
 
     public void AdjustSpeed(bool increase)
     {
@@ -91,11 +98,12 @@ public sealed class Profile
         }
     };
 
-    public Vector2 Analog(Vector2 dp, bool constantSpeed = false, bool calibrating = false)
+    public Vector2 Analog(Vector2 dp, bool constantSpeed = false, bool calibrating = false, bool mapHover = false)
     {
         float length = dp.Length();
         if (length <= DeadZone) return Vector2.Zero;
-        float gain = constantSpeed ? (UsingMap && !calibrating ? (float)Drive.StickPercent : MapSpeed) / 100f :
+        float gain = mapHover ? Math.Clamp(MapHoverSpeed, 0, 100) / 100f :
+            constantSpeed ? (UsingMap && !calibrating ? (float)Drive.StickPercent : MapSpeed) / 100f :
             Math.Clamp((length - DeadZone) * Sensitivity / (100f * Math.Max(1, Travel - DeadZone)), 0, 1);
         return new Vector2(InvertX ? -dp.X : dp.X, InvertY ? -dp.Y : dp.Y) * (gain / length);
     }

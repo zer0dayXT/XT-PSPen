@@ -112,7 +112,7 @@ public partial class MainActivity
         {
             if (signal.Gesture == Gesture.ZoomTurn)
             {
-                profiles.Active.Dial.Request(signal.ZoomDelta, preview: true);
+                profiles.Active.Dial.Request(profiles.Active.ZoomSteps(signal.ZoomDelta), preview: true);
                 recognized.Text = $"Zoom request {profiles.Active.Dial.Requested}%   {(signal.End ? "stopped" : signal.Control)}";
                 return;
             }
@@ -204,7 +204,7 @@ public partial class MainActivity
             Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
         Label(form, "Stick response", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Map speed sets the target for hover and snap. The offline map adjusts stick strength across zoom levels using your first calibration as the reference. Drag sensitivity and full travel affect button drags only."
+            ? "Live tap speed controls long moves. Hover speed is independent. Standard mode uses the offline map. Pause and resume mapping after editing."
             : "These sliders affect only stick movement. Save, return to PXPlay and press ▶ PSPen to resume.", 14, Subtle);
         void Slider(string name, int min, int max, int value, Action<int> update, Func<int, string>? display = null)
         {
@@ -232,7 +232,10 @@ public partial class MainActivity
             point.CheckedChange += (_, e) => motion.Enabled = e.IsChecked;
             form.AddView(motion);
             Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
-            Slider("Map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
+            Slider("Live tap speed", 5, 20, p.LiveSpeedPercent / 10, v => p.LiveSpeedPercent = v * 10, v => $"{v / 10f:F1}×");
+            Slider("Hover speed on map", 0, 100, p.MapHoverSpeed, v => p.MapHoverSpeed = v, v => v == 0 ? "Off" : $"{v}% stick");
+            Slider("Right stick limit", 15, 100, p.RightStickPercent, v => p.RightStickPercent = v, v => $"{v}%");
+            Slider("Standard map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
             Label(form, "Circles", 20, Mint, true);
@@ -254,7 +257,8 @@ public partial class MainActivity
             }, v => $"{v}%");
             Slider("R2 · zoom in", 5, 150, p.Dial.InMs / 100, v => p.Dial.InMs = v * 100, v => $"{v / 10f:F1} s");
             Slider("L2 · zoom out", 5, 150, p.Dial.OutMs / 100, v => p.Dial.OutMs = v * 100, v => $"{v / 10f:F1} s");
-            Label(form, "Half turn · 25% of the range     Full turn · 50%\nUse Tune zoom in PXPlay to measure both trigger times. Turn more slowly if the estimate trails your request.", 14, Subtle);
+            Slider("Zoom per full circle", 5, 50, p.ZoomPerCircle, v => p.ZoomPerCircle = v, v => $"{v}%");
+            Label(form, "Use Tune zoom in PXPlay to measure both trigger times. Turn more slowly if the estimate trails your request.", 14, Subtle);
             Label(form, "Camera timing", 20, Mint, true);
             var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
             form.AddView(offline);

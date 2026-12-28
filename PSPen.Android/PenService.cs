@@ -210,6 +210,7 @@ public partial class PenService : AccessibilityService
             session = Storage.LoadProfiles(this);
             profile = session.Active;
             reader = new PenReader(profile, Dispatch, session, SaveZoom);
+            reader.ConfigureMapHover(() => mapping && pan == null && !stickBusy && !blockedOutput);
             Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
@@ -304,6 +305,7 @@ public partial class PenService : AccessibilityService
         Remove(ref bar);
         zoomLabel = null;
         tapButton = null;
+        fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 2", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
@@ -328,9 +330,9 @@ public partial class PenService : AccessibilityService
             row.AddView(Tool("−", () => Adjust(false)));
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
-            if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove && active.MapSpeed==40)
+            if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove)
                 row.AddView(Tool("Live", RequestLive));
-            if (active.UsingMap && active.TapToMove && active.MapSpeed == 40)
+            if (active.UsingMap && active.TapToMove)
                 row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
                 {
                     var bank = Storage.LoadProfiles(this);
@@ -369,6 +371,9 @@ public partial class PenService : AccessibilityService
                 tapButton = Tool("Auto · menus", SwitchTapMode);
                 row.AddView(tapButton);
                 UpdateTapMode();
+                fleetButton = Tool("Fleet auto", CycleFleet);
+                row.AddView(fleetButton);
+                FleetChanged(fleetVisible);
 #if PSPEN_PAN_TEST
                 // Device tests enter at the recognized tap callback, bypassing
                 // the physical pen. Each test starts with no pending Cross.
@@ -507,7 +512,7 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
-            if (live!=null) return $"Zoom ≈{shown}%{request}  ·  Live 8–16%";
+            if (live!=null) return $"Zoom ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
             if (TapExperiment && !BlockedCapture)
                 return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
             return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
@@ -552,6 +557,8 @@ public partial class PenService : AccessibilityService
         }
         if (signal.Deflection is { } v)
         {
+            if (profile.UseAssignments && signal.Gesture == Gesture.SideDrag && signal.Control == Control.RightStick)
+                v = profile.CameraDrag(v);
             if (signal.SnapMs > 0)
             {
                 float travel = Vector2.Distance(map.Position(signal.Control), map.Deflect(signal.Control, v));

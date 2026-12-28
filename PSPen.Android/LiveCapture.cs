@@ -56,6 +56,19 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     internal long PenDown;
     readonly byte[] pressed = new byte[W * H];
     long pinned;
+    bool fleet;
+    int fleetFrames;
+
+    void CheckFleet(ReadOnlySpan<byte> rgba, int stride)
+    {
+        bool seen = FleetPanel.Visible(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(rgba),
+            stride / 4, W / SpatialTracker.Width, rgba: true);
+        if (seen == fleet) { fleetFrames = 0; return; }
+        if (++fleetFrames < (seen ? 2 : 5)) return;
+        fleetFrames = 0;
+        fleet = seen;
+        main.Post(() => PenService.Current?.LiveFleet(this, seen));
+    }
 
     sealed class CaptureState(LiveCapture owner) : MediaProjection.Callback
     {
@@ -140,6 +153,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             int size = plane.RowStride * (H - 1) + W * 4;
             if (pixels.Length != size) pixels = new byte[size];
             buffer.Get(pixels, 0, size);
+            CheckFleet(pixels, plane.RowStride);
             slot = (slot + 1) % history.Length;
             SpatialTracker.Gray(pixels, plane.RowStride, history[slot]);
             stamps[slot] = at;

@@ -13,6 +13,36 @@ public partial class PenService
     TapPan? pan;
     Button? tapButton;
     bool tapActive, manualMap, menusOnly, tracking, stickBusy;
+    Button? fleetButton;
+    bool fleetVisible, fleetCommands;
+    int fleetMode;
+
+    internal void FleetChanged(bool visible)
+    {
+        fleetVisible = visible;
+        bool next = fleetMode == 1 || (fleetMode == 0 && visible);
+        if (next != fleetCommands)
+        {
+            CancelMapMove();
+            fleetCommands = next;
+            reader?.SetFleet(next);
+            Android.Util.Log.Info("PSPen", $"Fleet commands={next} detected={visible} mode={fleetMode}");
+        }
+        if (fleetButton == null) return;
+        fleetButton.Text = fleetMode switch
+        {
+            1 => "Fleet on",
+            2 => "Fleet off",
+            _ => fleetCommands ? "Fleet ✓" : "Fleet auto"
+        };
+        fleetButton.SetTextColor(fleetCommands ? Color.Rgb(103, 229, 193) : Color.White);
+    }
+
+    void CycleFleet()
+    {
+        fleetMode = (fleetMode + 1) % 3;
+        FleetChanged(fleetVisible);
+    }
     PanReference? reference;
     SystemProjection? systemView;
     byte[]? detailFrame;
@@ -34,6 +64,9 @@ public partial class PenService
         CancelMapMove();
         response = new();
         reader?.SetMapTap(null);
+        reader?.SetFleet(false);
+        fleetVisible = fleetCommands = false;
+        fleetMode = 0;
         tapActive = manualMap = menusOnly = tracking = false;
         cursorFrames = missedFrames = 0;
     }
@@ -85,7 +118,7 @@ public partial class PenService
 
     void OnMapTap(Vector2 point, Vector2 size, long at)
     {
-        if (!mapping || !tapActive || !RemoteFocused() || !Authorized || Frame != map.WindowFrame)
+        if (!mapping || fleetCommands || !tapActive || !RemoteFocused() || !Authorized || Frame != map.WindowFrame)
         { CancelMapMove(); return; }
         var action = taps.Tap(profile, point, at);
         Android.Util.Log.Info("PSPen", $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");

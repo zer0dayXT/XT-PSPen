@@ -30,6 +30,14 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     long pressedAt;
     bool airButton;
     public Action<Vector2, Vector2, long>? MapTap { get; set; }
+    public Func<bool>? AllowMapHover { get; set; }
+    public bool Fleet { get; private set; }
+    public void SetFleet(bool enabled)
+    {
+        if (Fleet == enabled) return;
+        Cancel();
+        Fleet = enabled;
+    }
     Vector2 tapSize;
     bool beganOnMap;
 
@@ -68,7 +76,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
 
     void Fire(Gesture g, long now)
     {
-        var key = profile.Bindings[g];
+        var key = Fleet ? g switch
+        {
+            Gesture.Tap => Control.Cross,
+            Gesture.DoubleTap => Control.Circle,
+            Gesture.Hold => Control.Square,
+            _ => profile.Bindings[g]
+        } : profile.Bindings[g];
         if (key == Control.Off) return;
         hoverAfter = Math.Max(hoverAfter, now + (key == Control.HoldTriangle ? profile.TriangleHoldMs + 100 : 240));
         emit(new(g, key));
@@ -90,7 +104,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         Leave();
         if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
         down = true;
-        beganOnMap = MapTap != null;
+        beganOnMap = MapTap != null && !Fleet;
         tapSize = size;
         began = now;
         side = button;
@@ -182,7 +196,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (g == Gesture.Hover) feedback.ObservePan(delta);
         else feedback.Clear("other stick");
-        emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover)));
+        emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover,
+            mapHover: g == Gesture.Hover && (MapTap != null || Fleet))));
     }
 
     public void Finish(Vector2 p, long now, bool button)
@@ -227,7 +242,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             tapSide = side;
             lastTap = p;
             tapDeadline = now + TapGap;
-            if (++taps == (side ? 2 : 3)) Flush(now);
+            if (++taps == (side || Fleet ? 2 : 3)) Flush(now);
             return;
         }
         if (Circle() is bool clockwise)
@@ -310,7 +325,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 Leave();
                 airButton = true;
                 pressedAt = now;
-                if (MapTap == null && profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
+                if (!Fleet && MapTap == null && profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
                     snapTarget = p - size / 2;
             }
             Rotate(p, now);
@@ -327,7 +342,12 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             turn.Reset();
         }
-        if (MapTap != null || !Calibration.IsStick(profile.Bindings[Gesture.Hover])) return;
+        if (!Calibration.IsStick(profile.Bindings[Gesture.Hover])) return;
+        if ((MapTap != null || Fleet) && (AllowMapHover?.Invoke() != true || profile.MapHoverSpeed <= 0))
+        {
+            Leave();
+            return;
+        }
         if (snapTarget is { } target)
         {
             snapTarget = null;

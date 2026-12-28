@@ -8,7 +8,7 @@ public readonly record struct Guidance(DrivePhase Phase, Vector2 Stick, Vector2 
 
 // One command stream per target. Times are frame timestamps in uptime ms.
 // An inactive or failed stream never coasts on a previous command.
-public sealed class SpatialServo(float pitch)
+public sealed class SpatialServo(float pitch, int speedPercent = 100)
 {
     public const int GapLimit = 135;
     const float Tolerance = 9;
@@ -151,6 +151,12 @@ public sealed class SpatialServo(float pitch)
         // move the line outside the correspondence search before braking.
         if (highTarget && (sample.Orbit || projectedPitch > .85f || velocity.Length() > 850))
             power = Math.Min(power, .14f);
+        // The measured response is approximately quadratic. Scale cruise
+        // velocity, then blend back to the original precision approach.
+        float cruise = Math.Clamp((stop.Length() - 70) / 110, 0, 1);
+        if (attempts == 1 && !sample.Orbit && sample.Confidence >= .72f &&
+            sample.Features.Length >= 14 && age <= 40)
+            power *= MathF.Sqrt(1 + cruise * (Math.Clamp(speedPercent, 50, 200) / 100f - 1));
         if (attempts > 1) power = Math.Min(power, .10f);
         var desired = power * Vector2.Normalize(new Vector2(Axis(aim.X), Axis(aim.Y)));
         if (at - change >= 65 && Vector2.Distance(stick, desired) > .007f)

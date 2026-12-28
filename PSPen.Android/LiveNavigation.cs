@@ -4,13 +4,13 @@ using PSPen.Core;
 
 namespace PSPen.Droid;
 
-internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback)
+internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
     internal readonly bool DefaultPitch = fallback;
-    internal readonly SpatialServo Servo = new(pitch);
+    internal readonly SpatialServo Servo = new(pitch, speed);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal long Last = SystemClock.UptimeMillis(), LastLog;
     internal Vector2 Stick;
@@ -19,10 +19,14 @@ internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fall
 public partial class PenService
 {
     LiveCapture? live;
+    internal void LiveFleet(LiveCapture source, bool visible)
+    {
+        if (mapping && live == source) FleetChanged(visible);
+    }
     bool HasLiveLayout() => map.Width == 2960 && map.Height == 1848 && map.Ready(Control.LeftStick)
         && Math.Abs(map.Radii[Control.LeftStick] * map.Height - 188) < 1 && !profile.InvertX && !profile.InvertY
         && profile.Bindings[Gesture.Hover] == Control.LeftStick && profile.UseAssignments &&
-        profile.ProCamera && profile.MapSpeed == 40 && TapExperiment;
+        profile.ProCamera && TapExperiment;
 
     void RequestLive()
     {
@@ -78,7 +82,7 @@ public partial class PenService
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default");
+            pitch, source == "default", profile.LiveSpeedPercent);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;

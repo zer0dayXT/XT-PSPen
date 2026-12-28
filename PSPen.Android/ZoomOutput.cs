@@ -38,7 +38,7 @@ public partial class PenService
         }
         lastTurn = SystemClock.UptimeMillis();
         if (waitingForUp) { pendingTurn += signal.ZoomDelta; return; }
-        profile.Dial.Request(signal.ZoomDelta);
+        profile.Dial.Request(profile.ZoomSteps(signal.ZoomDelta));
         DriveZoom();
         RefreshZoom();
     }
@@ -94,7 +94,7 @@ public partial class PenService
                 if (pendingTurn != 0)
                 {
                     if (direction != sign) profile.Dial.Anchor();
-                    profile.Dial.Request(pendingTurn);
+                    profile.Dial.Request(profile.ZoomSteps(pendingTurn));
                     pendingTurn = 0;
                     if (SystemClock.UptimeMillis() - lastTurn < ZoomHold.IdleMs) DriveZoom();
                 }

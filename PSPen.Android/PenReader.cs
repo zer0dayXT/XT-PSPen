@@ -26,6 +26,14 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
     {
         if (recognizer is AssignmentGestures pen) pen.MapTap = tap;
     }
+    public void ConfigureMapHover(Func<bool> allowed)
+    {
+        if (recognizer is AssignmentGestures pen) pen.AllowMapHover = allowed;
+    }
+    public void SetFleet(bool enabled)
+    {
+        if (recognizer is AssignmentGestures pen) pen.SetFleet(enabled);
+    }
     public void Measured() => (recognizer as AssignmentGestures)?.Measured();
     public void StickReleased(int sentMs) =>
         (recognizer as AssignmentGestures)?.StickReleased(SystemClock.UptimeMillis(), sentMs);

@@ -105,7 +105,7 @@ public sealed class ZoomDial
     // positions so 50 angular steps use exactly half the calibrated time.
     // Only the readout has endpoints. A timing estimate cannot tell whether
     // Stellaris is actually at a limit. Always accept fresh rotation.
-    public void Request(int delta, bool preview = false)
+    public void Request(double delta, bool preview = false)
     {
         target += delta * .99;
         // Diagnostics has no trigger delivery to debit past an endpoint.
