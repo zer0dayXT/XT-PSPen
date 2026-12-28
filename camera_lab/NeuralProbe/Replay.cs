@@ -12,6 +12,8 @@ internal static class Replay
 
     internal static void Run(string mode)
     {
+        bool sparse = mode.StartsWith("sparse-", StringComparison.Ordinal);
+        if (sparse) mode = mode[7..];
         if (mode is not ("mdla" or "neuron" or "reference")) throw new ArgumentException("Driver");
         var device = Accelerator.Devices().Single(d => d.Name.Contains(mode, StringComparison.Ordinal));
         using var socket = new LocalSocket();
@@ -22,7 +24,7 @@ internal static class Replay
         try
         {
             if (reader.ReadInt32() != 0x36505350) throw new InvalidDataException("Replay signature");
-            using var net = new PatchNet(device, reader);
+            using var net = new PatchNet(device, reader, sparse);
             var count = reader.ReadInt32();
             var tap = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             float pitch = reader.ReadSingle();
@@ -39,6 +41,7 @@ internal static class Replay
                 pixels[j] = rgba[j*4]<<16 | rgba[j*4+1]<<8 | rgba[j*4+2];
             SpatialTracker? original = null, learned = null;
             OrbitFlow? orbit = null, assisted = null;
+            byte[] firstRaw = [], firstDetail = [];
             for (int i = 0; i < count; i++)
             {
                 reader.BaseStream.ReadExactly(frame);
@@ -47,6 +50,7 @@ internal static class Replay
                 double netMs = Ms(t);
                 if (i == 0)
                 {
+                    if (count == 2) { firstRaw = frame.ToArray(); firstDetail = detail.ToArray(); }
                     // Query projection separately from the identical RGB star
                     // and two alternative sources of ridge evidence.
                     var plain = SystemProjection.Detect(pixels, frame, true);
@@ -74,6 +78,17 @@ internal static class Replay
                     $"{s.Target.X:F3},{s.Target.Y:F3},{s.Confidence:F3},{s.Features.Length},{(s.Orbit ? 1 : 0)}";
                 writer.WriteLine($"frame,{i},{rawMs:F3},{arcMs:F3},{netMs:F3},{net.HardwareMs:F3},{net.Calls},{aiMs:F3},{aidedMs:F3},"+
                     $"{Print(raw)},{Print(arc)},{Print(neural)},{Print(line)},{Print(fused)}");
+                if (count == 2 && i == 1)
+                {
+                    float k = SystemProjection.Gradient(pitch);
+                    t = Stopwatch.GetTimestamp();
+                    var a = Relocalizer.Estimate(firstRaw,frame,tap,k);
+                    double firstMs = Ms(t);
+                    t = Stopwatch.GetTimestamp();
+                    var b = Relocalizer.Estimate(firstDetail,detail,tap,k);
+                    double secondMs = Ms(t);
+                    writer.WriteLine($"relocalize,{firstMs:F3},{secondMs:F3},{Print(a)},{Print(b)}");
+                }
             }
             writer.WriteLine("done");
         }

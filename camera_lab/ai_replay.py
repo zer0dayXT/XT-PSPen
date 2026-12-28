@@ -48,7 +48,7 @@ def gray(rgba):
 def prepare(bgr):
     return cv.cvtColor(cv.resize(bgr,(960,600),interpolation=cv.INTER_AREA),cv.COLOR_BGR2RGBA)
 
-def send(frames,tap,pitch,driver,model):
+def send(frames,tap,pitch,driver,model,anchors=None):
     weights=Path(model).read_bytes()
     if len(weights)!=35392:raise ValueError("Train 64/64/48/32 model first")
     with socket.socket() as listener:
@@ -73,7 +73,11 @@ def send(frames,tap,pitch,driver,model):
                             line=fp.readline()
                         if not line.startswith("frame,"): raise RuntimeError(line)
                         rows.append(np.fromstring(line[6:],sep=','))
-                    if fp.readline().strip()!='done':raise RuntimeError('Incomplete run')
+                    line=fp.readline().strip()
+                    if line.startswith("relocalize,"):
+                        if anchors is not None: anchors.extend(np.fromstring(line[11:],sep=','))
+                        line=fp.readline().strip()
+                    if line!='done':raise RuntimeError('Incomplete run')
             if proc.wait(timeout=8):raise RuntimeError("Probe stopped")
         finally:
             sp.run(ADB+["reverse","--remove",CHANNEL],check=True)
@@ -158,7 +162,7 @@ if __name__=="__main__":
     cli.add_argument("--model",default="artifacts/patches.bin")
     cli.add_argument("--wide",action='store_true',help="Calibrated wide Sol geometry only")
     cli.add_argument("--pan",nargs="+",type=int,choices=range(0,360,45))
-    cli.add_argument("--drivers",nargs="+",choices=("mdla","reference","neuron"),default=["mdla","reference"])
+    cli.add_argument("--drivers",nargs="+",choices=("mdla","reference","neuron","sparse-mdla","sparse-reference","sparse-neuron"),default=["mdla","reference"])
     args=cli.parse_args()
     if args.pan:
         if not Path(args.model).is_file():raise RuntimeError("Missing patch weights")

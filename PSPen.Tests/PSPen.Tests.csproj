@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../camera_lab/NeuralProbe/Fusion.cs" Link="Lab/Fusion.cs" />
     <ProjectReference Include="..\PSPen.Core\PSPen.Core.csproj" />
   </ItemGroup>
 

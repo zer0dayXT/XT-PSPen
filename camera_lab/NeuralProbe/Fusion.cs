@@ -12,7 +12,8 @@ internal static class Fusion
     {
         if (!raw.Reliable || raw.Features.Length < 7 || raw.Orbit ||
             ageMs is < 0 or > 100 || neural is not { Reliable: true, Confidence: >= .7f } ||
-            neural.Features.Length < 14 || neural.Orbit || !float.IsFinite(neural.Scatter))
+            neural.Features.Length < 14 || neural.Orbit || !float.IsFinite(neural.Scatter) ||
+            !float.IsFinite(neural.Scale + raw.Scale) || raw.Scatter < 0 || neural.Scatter < 0)
             return raw;
         float limit = Math.Clamp(2 + raw.Scatter + neural.Scatter, 3, 8);
         if (!float.IsFinite(limit) || Vector2.Distance(raw.Target, neural.Target) > limit ||
