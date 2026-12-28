@@ -100,6 +100,7 @@ def report(root):
         steady = [r for r in real if int(r["frame"])>0]
         if steady:
             print(model,"valid",sum(int(r["valid"]) for r in real),"/",len(real),
+                  "over 16.67 ms",sum(float(r["total_ms"])>1000/60 for r in steady),
                   "steady frames",len(steady),"ms p50/p95",
                   {c:quantiles(steady,c).tolist() for c in ("total_ms","network_ms","hardware_ms")})
         blank = [r for r in samples if r["case"].startswith("rings") and r["model"]==model

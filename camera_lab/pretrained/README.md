@@ -1,5 +1,35 @@
 # XFeat and ALIKE-T against Sharpshooter
 
+**Keep Sharpshooter for gameplay.** In two separate eight-direction sweeps, neither neural tracker improved the mean displacement error. Sharpshooter was closest in every direct-reference trial. Both pretrained networks used the MediaTek accelerator but the full trackers took 2.2× and 5.5× as long as Sharpshooter.
+
+### Real paused Sol map
+
+The [16 paired pans](trials.csv) provided 652 identical frames per method. Errors below use full display pixels. The two sweeps use different references and are summarized separately. Means and maxima include only accepted endpoints. XFeat lost confidence on four frames of the upward direct-reference pan, including its endpoint.
+
+| Tracker | Direct endpoints | Direct mean / worst px | Projected endpoints | Projected mean / worst px | Valid frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sharpshooter | 8/8 | 1.08 / 2.08 | 8/8 | 5.04 / 9.24 | 652/652 |
+| XFeat | 7/8 | 3.70 / 8.55 | 8/8 | 5.87 / 12.40 | 648/652 |
+| ALIKE-T | 8/8 | 2.50 / 3.50 | 8/8 | 5.32 / 10.51 | 652/652 |
+
+Each neural method improved three of the eight projected trials. The uncertainty of the projected reference is large relative to these differences. The direct comparison needs no perspective extrapolation of its reference. It favors the unchanged tracker, though the sample is small and restricted to a single real wide view.
+
+On the separate four synthetic empty-space sequences the mean endpoint errors were 0.32 px for Sharpshooter, 0.48 px for XFeat and 0.34 px for ALIKE-T. All three rejected the eight blank frames and regained support on the first frame after each gap.
+
+### Tablet processing latency
+
+Median and 95th percentile in milliseconds, pooled over 636 real frames per method after excluding the first frame from each clip. The last two columns report nested measurements, which must not be added to the total.
+
+| Tracker | Complete tracker | Network call | Driver hardware time |
+| --- | ---: | ---: | ---: |
+| Sharpshooter | 6.68 / 10.12 | — | — |
+| XFeat | 14.65 / 18.62 | 4.79 / 5.57 | 3.43 / 3.89 |
+| ALIKE-T | 36.64 / 38.01 | 19.78 / 20.69 | 13.24 / 13.98 |
+
+At 60 Hz each frame has 16.67 ms available before accounting for capture or input. Processing alone exceeded that budget on 0/636 frames for Sharpshooter, 59/636 for XFeat and 636/636 for ALIKE-T. On the separate stationary eight-call test the median network time fell from 95.63 to 4.54 ms for XFeat and from 108.84 to 16.87 ms for ALIKE-T when switching from the NNAPI reference device to MDLA. This control is specific to the reference implementation and does not benchmark an optimized CPU library.
+
+The Sharpshooter source diff was empty. Before and after testing, the installed controller APK matched SHA-256 `DF0111C0264D6ED783A178CA548E0982E64E756CC99D32347B0E6025F7CD20DF`.
+
 ## What ran on the tablet
 
 The replay app has its own package, `com.zer0dayxt.pspen.lab`. The .NET 11 release build links the same `PSPen.Core` sources as tag `Sharpshooter` at `f57f2d7`. It runs the production `SpatialTracker.Observe` path including the built-in orbit fallback. The probe has no screen capture or input injection permissions. Its test receiver requires Android's DUMP permission. ADB supplies model weights and frames over a temporary local reverse socket. No pretrained weights are included in Git or the APK.
