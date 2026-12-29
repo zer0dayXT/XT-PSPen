@@ -59,6 +59,21 @@ Most steep close windows come from passes 1, 3 and 5. The reverse sweeps contrib
 
 Live limits this adjustment to steep taps with horizontal offset at most 20% of vertical offset, applying the same check to the current attempt and filtered velocity. Confidence must reach 0.72. On a reference switch, weak sample, new attempt or recovery the controller clears the history. The old filter runs independently throughout. On a `Live Settle` release with `speedModel=plane3`, compare `stop` and `emaStopY` with the next settled position before another correction. Compare against a separate visual reference to detect errors shared by both predictions.
 
+## Connecting the wide and close views
+
+The wide recordings show several orbits at once. The extreme close-ups show their crossings in sequence. The [crossing analysis](ring_timing.py) uses the [wide-view radius measurements](../geometry6/radii.csv) from Sol at 5.00 s in 104609 and 7.01 s in 104919. It takes the first six radii from each chosen frame in rectified tablet pixels. The two sets have their own projected scale. No outermost orbit is assumed to be the system boundary.
+
+For each close sweep, estimate the time a moving line crosses the reticle row from its local trajectory. Require agreement in at least two of three nearby columns. Use the midpoint of the longest bright interval near the reticle as a separate approximate timestamp for crossing Sol. Fit `crossing = bright midpoint + offset ± radius × time per unit` for both sides together. The sign refers to the order in time. This assumes a roughly central pass and that the observed concentric pattern represents the same orbits. Individual lines are unlabeled.
+
+Freeze the offset and slope separately for each direction, taking the median across earlier fit passes. On the final outward and return passes, use only the new bright midpoint to place the pattern in time. Compare all twelve predictions per pass to the nearest line crossings. Check that the selected detections are distinct. All recordings had already been inspected, so this is a check on repeated sweeps, not a blind test on another system.
+
+| [Close-view test](ring_timing.csv) | ms per wide-view radius pixel, image down / up | Median absolute timing error per pass, down / up | Within two frames at 59.94 FPS |
+|---|---:|---:|---:|
+| Near overhead | 4.47 / 4.53 | 15.29 / 14.11 ms | 21/24 |
+| Steep | 5.00 / 5.07 | 8.85 / 12.97 ms | 24/24 |
+
+These are elapsed times during a full-stick vertical sweep. Never multiply a raw S Pen pixel distance by these coefficients. The radii are in the wide reference frame, and the timing already includes the camera motion at the close endpoint. The fit does not isolate optical zoom from movement speed. It provides reference travel times for visible or occluded map geometry. It cannot establish the transfer curve between endpoints, response to smaller stick deflections or the time between input release and rest. At 11,302 px/s near overhead, even one 16.7 ms frame corresponds to roughly 189 px. The timing check alone cannot certify a precise landing.
+
 ## Reproduce
 
 From the repository root, use .NET 11, the Python packages in [requirements.txt](../requirements.txt) and the original recordings under `PS5a/`. The tools read clips locally, send no device input and store only numeric measurements and a chart in `artifacts/sweeps`. No screenshots or decoded video are saved.
@@ -66,6 +81,7 @@ From the repository root, use .NET 11, the Python packages in [requirements.txt]
 ```powershell
 python camera_lab/sweeps/extract.py
 python camera_lab/sweeps/measure.py
+python camera_lab/sweeps/ring_timing.py
 dotnet build camera_lab/sweeps -c Release
 dotnet camera_lab/sweeps/bin/Release/net11.0/SweepReplay.dll | Set-Content artifacts/sweeps/forecast.csv -Encoding ascii
 dotnet camera_lab/sweeps/bin/Release/net11.0/SweepReplay.dll --servo | Set-Content artifacts/sweeps/servo.csv -Encoding ascii
