@@ -4,9 +4,9 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 4 · 0.51-geometry4
+### PSPen Geometry 5 · 0.52-geometry5
 
-Geometry 4 updates the Geometry app in place. The previous build is tagged `geometry-3`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 5 updates the Geometry app in place. The previous build is tagged `geometry-4`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
 2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
@@ -34,9 +34,9 @@ You can also queue X during travel by tapping the same spot or the center again 
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response. This build has no new self-learning model.
 
-Geometry 4 uses the [vertical motion measurements](camera_lab/sweeps/README.md) for steep, nearly vertical Live taps. Once three consistent intervals are available, it estimates speed on the map plane and projects it back at the current screen row to predict when to brake. Short moves, reversals, less tilted views and sideways taps keep the Geometry 3 calculation. No new calibration is required.
+Geometry 5 can estimate tilt from incomplete orbits when the sun is hidden. It retains a recent reference for recovery if features disappear. It extends the [vertical motion measurements](camera_lab/sweeps/README.md) to both axes. Once three intervals agree on speed and direction, it predicts braking from motion on the map plane. Short moves and abrupt changes use the original screen velocity filter. No new calibration is required.
 
-To compare the two, leave space to pan in both directions. Try tapping above and below the reticle at maximum tilt, first zoomed in and then zoomed out. Include empty space and an identifiable landmark. Wait for the camera to stop before the next tap. Check a diagonal move and an overhead move as controls.
+For a [Geometry 5 comparison](camera_lab/geometry5/README.md), try horizontal, vertical and diagonal moves in both directions. Leave room to pan and wait for each move to finish. Include empty space, identifiable landmarks, and a view where the central star is off screen. Repeat after changing tilt and zoom.
 
 ## Earlier builds
 
