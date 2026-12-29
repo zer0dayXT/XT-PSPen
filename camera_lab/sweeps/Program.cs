@@ -3,7 +3,8 @@ using System.Numerics;
 using PSPen.Core;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-var root = args.Length == 1 ? args[0] : "artifacts/sweeps";
+bool servoReplay = args.Contains("--servo");
+var root = args.FirstOrDefault(arg => arg != "--servo") ?? "artifacts/sweeps";
 var tracks = File.ReadLines(Path.Combine(root, "observations.csv")).Skip(1)
     .Select(line => line.Split(','))
     .GroupBy(row => (Clip: row[0], Pass: int.Parse(row[1]), Track: int.Parse(row[2])));
@@ -17,6 +18,11 @@ foreach (var track in tracks)
     for (int i = 9; i + 5 < a.Length; i++)
     {
         if (a[i+5].Frame - a[i-9].Frame != 14 || Math.Abs(a[i].Y - a[i-3].Y) <= 3) continue;
+        if (servoReplay)
+        {
+            if (ReplayServo(track.Key.Clip, track.Key.Pass, a, i) is { } pair) errors.Add(pair);
+            continue;
+        }
         float V(int n) => (a[n].Y - a[n-3].Y) / (float)(a[n].Time - a[n-3].Time);
         float speed = float.Lerp(float.Lerp(V(i-6), V(i-3), .72f), V(i), .72f);
         float dt = (float)(a[i+5].Time - a[i].Time);
@@ -26,7 +32,7 @@ foreach (var track in tracks)
         float Error(Vector2 travel) => Math.Abs(a[i+5].Y - LiveGeometry.Predict(point, travel, k).Y);
         var forecast = new VerticalForecast();
         for (int j = i - 9; j <= i; j += 3)
-            forecast.Observe((long)Math.Round(a[j].Time * 1000), a[j].Y, a[j].K, speed);
+            forecast.Observe(a[j].Ms, a[j].Y, a[j].K, speed);
         float planeSpeed = forecast.Speed ?? speed;
         var proposed = new Vector2(0, planeSpeed * dt);
         bool approach = speed * point.Y < 0 && Math.Abs(speed) <= 850;
@@ -68,5 +74,32 @@ static double Percentile(float[] sorted, double p)
     return double.Lerp(sorted[index], sorted[(int)Math.Ceiling(pos)], pos - index);
 }
 
-readonly record struct Sample(int Frame, double Time, float Y, float K);
+// Exercise the actual Live timing, filter initialization and safety checks.
+// Prime acquisition with two stationary frames. No stick output is applied.
+// Pair the forecasts on the first possible plane update, before they can
+// diverge in their steering decisions. This is not a release simulation.
+static Forecast? ReplayServo(string clip, int pass, Sample[] rows, int end)
+{
+    var first = rows[end - 9];
+    var future = rows[end + 5];
+    int age = (int)(future.Ms - rows[end].Ms) - 77;
+    if (age < 0 || first.Y * (rows[end].Y - first.Y) >= 0) return null;
+    var servo = new SpatialServo(LiveGeometry.Pitch(first.K), 200);
+    var features = new Vector2[25];
+    SpatialSample Point(Sample s) => new(new(0, s.Y), features, .95f, 0, 1, 0) { Gradient = s.K };
+    servo.Update(Point(first), first.Ms - 32, age);
+    servo.Update(Point(first), first.Ms - 16, age);
+    for (int j = end - 9; j < end; j++)
+        if (servo.Update(Point(rows[j]), rows[j].Ms, age).Phase != DrivePhase.Steer) return null;
+    var drive = servo.Update(Point(rows[end]), rows[end].Ms, age);
+    if (drive.Phase is not (DrivePhase.Steer or DrivePhase.Settle)) return null;
+    float speed = (rows[end].Y - first.Y) * 1000 / (rows[end].Ms - first.Ms);
+    return new(clip, pass, servo.UsingPlaneSpeed, Math.Abs(speed) <= 850 && speed * rows[end].Y < 0,
+        Math.Abs(future.Y - servo.BaselineStopY), Math.Abs(future.Y - drive.Stop.Y));
+}
+
+readonly record struct Sample(int Frame, double Time, float Y, float K)
+{
+    public long Ms => (long)Math.Round(Time * 1000);
+}
 readonly record struct Forecast(string Clip, int Pass, bool Adjusted, bool SlowApproach, float Old, float New);

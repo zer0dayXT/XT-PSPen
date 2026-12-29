@@ -1,6 +1,6 @@
 # Vertical camera motion at the four limits
 
-These are the four 4K Sol clips in the local `PS5a` folder. The console records at approximately 59.94 FPS. The analysis uses 9,698 frames and 30 vertical sweeps, including partial sweeps. The installed Geometry 3 release stays at 0.50. The new prediction runs in the C# replay only.
+These are the four 4K Sol clips in the local `PS5a` folder. The console records at approximately 59.94 FPS. The analysis uses 9,698 frames and 30 vertical sweeps, including partial sweeps. Geometry 4 shares the C# vertical predictor with the replay. The original analysis and Geometry 3 release are preserved at `geometry-3`.
 
 ## Measurements
 
@@ -44,7 +44,20 @@ The candidate falls back to the original estimate outside the steep view, above 
 
 In 105953, 7,713 forecasts improved, 1,860 worsened and 1,696 stayed the same. In 104919 only 56 windows activated the change. The wide view includes abrupt slowdowns near the system limits. The near-overhead path was unchanged. No track in 104811 had the 15 consecutive usable samples needed to compare forecasts. Pass 0 rows in the CSV pool the corresponding clip. The final two passes of each clip were excluded from gradient fitting. All clips were inspected during development. Overlapping windows, adjacent scan strips and repeated sweeps are correlated.
 
-The next useful test is to compare predictions in parallel on a live session with synchronized stick-release timestamps and independently tracked endpoints. The clips show vertical full-stick travel. They cannot establish true input latency, effective braking after release, low-deflection response, diagonal accuracy or empty-space landing error. Keep the existing confidence and neutral-stop safeguards.
+## Geometry 4 controller replay
+
+The shared predictor reproduces every row of the original forecast CSV. A [second comparison](servo.csv) runs the Live controller itself. It compares both forecasts at the first possible plane update, before the new prediction can change the input history. The samples come from uninterrupted windows moving toward the center. Each window starts with two synthetic stationary observations for acquisition. The recorded rows are then fed to the controller as a vertical target with 25 supporting features and confidence 0.95. The test sets frame age to the measured five-frame interval minus the initial 77 ms coast so the forecast coincides with the reference frame. This age is a replay parameter.
+
+The controller starts its velocity filter at zero, checks every frame for tracking jumps and excludes windows where it halted or braked before the comparison. The slow subset uses the mean approach speed across the nine recorded frame intervals. The feedback from controller output to the game is absent. Neither replay measures final landing error.
+
+| Approaches reaching comparison | Windows | Median error in px, Geometry 3 → 4 | 90th percentile in px | Improved / worse / unchanged |
+|---|---:|---:|---:|---:|
+| Steep close | 4,185 | 6.84 → 1.71 | 21.54 → 16.33 | 2,931 / 1,224 / 30 |
+| Steep wide | 25 | 56.01 → 53.30 | 79.34 → 75.07 | 5 / 0 / 20 |
+
+Most steep close windows come from passes 1, 3 and 5. The reverse sweeps contribute only 44 windows. Wide coverage is sparse and no overhead window qualified. These results favor one view and direction. The clips cannot establish input latency, braking after release, low-deflection response, diagonal accuracy or empty-space landing error.
+
+Live limits this adjustment to steep taps with horizontal offset at most 20% of vertical offset, applying the same check to the current attempt and filtered velocity. Confidence must reach 0.72. On a reference switch, weak sample, new attempt or recovery the controller clears the history. The old filter runs independently throughout. On a `Live Settle` release with `speedModel=plane3`, compare `stop` and `emaStopY` with the next settled position before another correction. Compare against a separate visual reference to detect errors shared by both predictions.
 
 ## Reproduce
 
@@ -55,7 +68,8 @@ python camera_lab/sweeps/extract.py
 python camera_lab/sweeps/measure.py
 dotnet build camera_lab/sweeps -c Release
 dotnet camera_lab/sweeps/bin/Release/net11.0/SweepReplay.dll | Set-Content artifacts/sweeps/forecast.csv -Encoding ascii
+dotnet camera_lab/sweeps/bin/Release/net11.0/SweepReplay.dll --servo | Set-Content artifacts/sweeps/servo.csv -Encoding ascii
 python camera_lab/sweeps/chart.py
 ```
 
-Compare `passes.csv` and `forecast.csv` in the output directory with the checked-in copies. The generated `timing.png` plots log-scaled frame change and camera direction for each recording.
+Compare `passes.csv`, `forecast.csv` and `servo.csv` in the output directory with the checked-in copies. The generated `timing.png` plots log-scaled frame change and camera direction for each recording.

@@ -4,9 +4,9 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 3 · 0.50-geometry3
+### PSPen Geometry 4 · 0.51-geometry4
 
-Geometry 3 updates the Geometry app in place. The previous build is tagged `geometry-2`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 4 updates the Geometry app in place. The previous build is tagged `geometry-3`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
 2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
@@ -34,7 +34,9 @@ You can also queue X during travel by tapping the same spot or the center again 
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response. This build has no new self-learning model.
 
-The [full-stick video analysis](camera_lab/sweeps/README.md) compares four pitch and zoom extremes. Its experimental vertical predictor runs in the offline replay. The 0.50 release keeps its original steering.
+Geometry 4 uses the [vertical motion measurements](camera_lab/sweeps/README.md) for steep, nearly vertical Live taps. Once three consistent intervals are available, it estimates speed on the map plane and projects it back at the current screen row to predict when to brake. Short moves, reversals, less tilted views and sideways taps keep the Geometry 3 calculation. No new calibration is required.
+
+To compare the two, leave space to pan in both directions. Try tapping above and below the reticle at maximum tilt, first zoomed in and then zoomed out. Include empty space and an identifiable landmark. Wait for the camera to stop before the next tap. Check a diagonal move and an overhead move as controls.
 
 ## Earlier builds
 
@@ -105,7 +107,7 @@ The **Before Experiment** tag `before-experiment` points to 0.25 at `2f2c0c2`. P
 2. In **Pen diagnostics**, draw with the S Pen and check that the correct gesture appears. Scroll until the test pad is visible and tap **Test touch delivery**. Expect one down, movement, one up and zero cancels. If a cancel appears, retry with your hands and the pen away from the screen for a second.
 3. Use **tablet mode outside Samsung DeX**. In PXPlay, enable **Show on-screen gamepad layout** and **Show trigger buttons** and turn off **Auto hide buttons**. Under **Onscreen layout**, select the **PSPen** Remote Play layout as default. Connect to the PS5 in full-screen landscape. On the SM-X930 the gamepad was empty in DeX even with the template selected.
 4. At 2960 × 1848 and 280 dpi, an empty layout gets the preset for PXPlay 9.0.0’s Standard landscape template with Options added at (2595, 693) and touchpad at (1500, 1580). **Check layout** shows the target positions. With a different layout, choose **Calibrate**. Mark the Cross center, left stick center and outer rim, then **Save** or continue. Use **Skip** to keep existing targets. L3 and R3 share stick centers.
-5. On the map, use **Check frames** and follow the tap instructions above. Geometry 3 supports hover panning alongside map taps. Move the pen after the hover delay and hold still to stop in **Pan on move** mode.
+5. On the map, use **Check frames** and follow the tap instructions above. Geometry supports hover panning alongside map taps. Move the pen after the hover delay and hold still to stop in **Pan on move** mode.
 6. **Pause** returns the S Pen to PXPlay. In S Pen 19, **−** and **+** change **Map** speed by one percentage point below 25% and five points above it. In the original profile they adjust stick sensitivity. Press **▶ PSPen** to resume. **↕** moves the bar. **×** hides it until the next app switch. Tap the notification to stop. Changing apps, rotating or locking the device suspends mapping.
 
 ## Stellaris · S Pen 19
