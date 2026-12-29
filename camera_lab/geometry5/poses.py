@@ -18,8 +18,9 @@ clips = {
     "085605": [0, 6, 11, 13],
 }
 
-with sp.Popen(["dotnet", sys.argv[1], "--poses"], stdin=sp.PIPE, stdout=sp.PIPE) as runner:
-    print("clip,time,core,arcs,elapsed_ms", flush=True)
+mode = "--radii" if "--radii" in sys.argv else "--poses"
+with sp.Popen(["dotnet", sys.argv[1], mode], stdin=sp.PIPE, stdout=sp.PIPE) as runner:
+    print("clip,time,core,arcs,elapsed_ms" + (",radii" if mode == "--radii" else ""), flush=True)
     for clip, times in clips.items():
         path, = Path("PS5a" if clip.startswith("10") else "PS5").rglob("*" + clip + ".webm")
         with av.open(str(path)) as video:

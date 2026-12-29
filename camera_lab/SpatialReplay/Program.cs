@@ -3,7 +3,7 @@ using PSPen.Core;
 using System.Diagnostics;
 using System.Globalization;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args is ["--poses"])
+if (args is ["--poses"] or ["--radii"])
 {
     using var stream = Console.OpenStandardInput();
     byte[] rgba = new byte[960 * 600 * 4], frame = new byte[960 * 600];
@@ -13,8 +13,9 @@ if (args is ["--poses"])
         SpatialTracker.Gray(rgba, 960 * 4, frame);
         var old = new SpatialTracker(frame, default, .76f).OrbitPitch;
         long start = Stopwatch.GetTimestamp();
-        var pose = OrbitPerspective.Estimate(frame);
-        Console.WriteLine($"{old:F2},{pose:F2},{Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2}");
+        var pose = OrbitPerspective.Estimate(frame, out var radii);
+        string suffix = args[0] == "--radii" ? "," + string.Join(" ", radii.Select(r => r.ToString("F1"))) : "";
+        Console.WriteLine($"{old:F2},{pose:F2},{Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2}{suffix}");
     }
     return;
 }
