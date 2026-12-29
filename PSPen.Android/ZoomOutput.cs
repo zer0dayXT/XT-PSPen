@@ -60,6 +60,7 @@ public partial class PenService
         long now = SystemClock.UptimeMillis();
         int ms = ZoomHold.Delay(profile.Dial, direction, heldTrigger == 0 ? 0 : now - triggerStarted);
         if (ms == 0) { ReleaseTrigger(); return; }
+        if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
         if (heldTrigger == 0)
         {
             var trigger = direction > 0 ? Control.R2 : Control.L2;
@@ -78,6 +79,7 @@ public partial class PenService
         if (heldTrigger == 0) return;
         int sign = heldTrigger;
         heldTrigger = 0;
+        if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
         waitingForUp = true;
         var owner = reader;
         int elapsed = 0;

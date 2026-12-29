@@ -30,6 +30,8 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public bool WaitingForMap { get; init; }
     public bool ArcConfirmed { get; init; }
     public bool Reacquired { get; init; }
+    public bool PoseUncertain { get; init; }
+    public float RelativeScale { get; init; }
     public int FineMatches { get; init; }
     internal Vector2 DetailOffset { get; init; }
 }
@@ -50,6 +52,10 @@ public sealed class SpatialTracker
     readonly bool structured;
     public float? OrbitPitch { get; }
     public float? ArcPitch { get; }
+    public float? SeedPitch { get; }
+    public bool SeedConflict { get; }
+    float pendingGradient;
+    int pendingAge = -100;
     readonly float? rememberedPitch;
     bool parallax;
     Key key;
@@ -74,7 +80,9 @@ public sealed class SpatialTracker
             ? recentPitch : null;
         if (structured && OrbitPitch == null && rememberedPitch == null && pitch == .76f)
             ArcPitch = OrbitPerspective.Estimate(frame);
-        k = LiveGeometry.Gradient(OrbitPitch ?? rememberedPitch ?? ArcPitch ?? pitch);
+        SeedConflict = rememberedPitch is { } prior && OrbitPitch is { } ring && Math.Abs(prior - ring) > .14f;
+        SeedPitch = SeedConflict ? rememberedPitch : OrbitPitch ?? rememberedPitch ?? ArcPitch;
+        k = LiveGeometry.Gradient(SeedPitch ?? pitch);
         estimate = Original = tap;
         ValidateFine(fine);
         origin = key = new(frame, tap, fine);
@@ -390,6 +398,7 @@ public sealed class SpatialTracker
             if (Vector2.DistanceSquared(pairs[i].From, pairs[i].To) > 100) moving++;
         if (moving >= 12 && (age % 3 == 0 || !result.Reliable))
         {
+            var originalFit = result;
             static float Score(SpatialSample s) => s.Reliable ? s.Features.Length / (1 + s.Scatter * .13f) : 0;
             float best = Score(result) * 1.08f, gradient = k;
             for (int i = 1; i <= 11; i++)
@@ -422,6 +431,19 @@ public sealed class SpatialTracker
             }
             if (basis == key && Usable(result))
             {
+                // A tracker seeded from a measured view should not flip to
+                // an incompatible projection on one frame. A default seed
+                // stays free to acquire the first independent parallax fit.
+                if (SeedPitch.HasValue && Math.Abs(gradient - k) > .00025f)
+                {
+                    if (age - pendingAge is < 1 or > 6 || Math.Abs(gradient - pendingGradient) > .0001f)
+                    {
+                        pendingAge = age;
+                        pendingGradient = gradient;
+                        return originalFit with { PoseUncertain = true };
+                    }
+                    pendingAge = -100;
+                }
                 if (result.PlaneTravel > 25 && result.Features.Length >= 14 &&
                     Math.Abs(gradient - k) > .000002f)
                 {
@@ -470,7 +492,8 @@ public sealed class SpatialTracker
         return sample with
         {
             Target = sample.Target + sample.DetailOffset,
-            MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? ArcPitch ?? 0
+            MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : SeedPitch ?? 0,
+            PoseUncertain = sample.PoseUncertain || age - pendingAge <= 6 || SeedConflict && !parallax
         };
     }
 

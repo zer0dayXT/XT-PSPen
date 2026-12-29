@@ -2,11 +2,22 @@ namespace PSPen.Core;
 
 // One per Live sharing session. All updates run on the image reader thread.
 // Pitch is the minor/major axis ratio, not the user-facing zoom estimate.
-public sealed class LivePitch
+public sealed class LivePitch(OrbitLibrary? library = null)
 {
     const int LifetimeMs = 30_000;
     long nextProbe, candidateAt, lastConfirmed = -1;
     float candidate, confirmed;
+    public OrbitScale Scale { get; } = new(library);
+    public bool Uncertain(long at) => Recent(at) is not { } old ||
+        at - candidateAt < 700 && Math.Abs(old - candidate) > .14f;
+
+    public void TiltChanged()
+    {
+        candidate = 0;
+        nextProbe = 0;
+        lastConfirmed = -1;
+        Scale.InvalidateView();
+    }
 
     public float? Recent(long at) =>
         lastConfirmed >= 0 && at - lastConfirmed is >= 0 and <= LifetimeMs ? confirmed : null;
@@ -15,17 +26,21 @@ public sealed class LivePitch
     {
         if (at < nextProbe) return;
         nextProbe = at + 240;
-        if ((LiveGeometry.OrbitPitch(image) ?? OrbitPerspective.Estimate(image)) is { } p)
-            Observe(p, at);
+        float? core = LiveGeometry.OrbitPitch(image);
+        float? arcs = OrbitPerspective.Estimate(image, out var radii);
+        if (core is float c && arcs is float a && Math.Abs(c - a) > .14f) return;
+        if ((core ?? arcs) is { } p) Observe(p, at);
+        if (arcs.HasValue && radii.Length >= 3) Scale.Observe(radii, at);
     }
 
     public void ObserveMotion(SpatialSample sample, long at)
     {
         // Never feed the seed back as a new measurement. Short or static
         // tracks, ambiguous sky and a single arc cannot establish tilt.
-        if (sample is { Parallax: true, Orbit: false, BackgroundOnly: false,
+        if (sample is { Parallax: true, Orbit: false, BackgroundOnly: false, Reacquired: false, PoseUncertain: false,
             Confidence: >= .78f, PlaneTravel: >= 28, Features.Length: >= 16 } &&
-            sample.Reliable) Observe(sample.MeasuredPitch, at);
+            sample.Reliable && (Recent(at) is not { } old || Math.Abs(old - sample.MeasuredPitch) < .16f))
+            Observe(sample.MeasuredPitch, at);
     }
 
     public void Observe(float pitch, long at)
@@ -37,7 +52,10 @@ public sealed class LivePitch
             candidateAt = at;
             return;
         }
-        if (at - candidateAt < 50) return;
+        // A major change needs sustained evidence. A real S Pen tilt
+        // explicitly resets the prior, so it can acquire the new view quickly.
+        bool jump = Recent(at) is { } current && Math.Abs(pitch - current) > .14f;
+        if (at - candidateAt < (jump ? 280 : 50)) return;
         // Two independent frames can establish a new pose. Smooth only if
         // the confirmed measurement is already in the same range.
         float pair = (candidate + pitch) / 2;

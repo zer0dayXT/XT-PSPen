@@ -4,13 +4,14 @@ using PSPen.Core;
 
 namespace PSPen.Droid;
 
-internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed)
+internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed,
+    LiveLearning learning, int zoom)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
     internal readonly bool DefaultPitch = fallback;
-    internal readonly SpatialServo Servo = new(pitch, speed);
+    internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal long Last = SystemClock.UptimeMillis(), LastLog;
     internal Vector2 Stick;
@@ -19,6 +20,23 @@ internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fall
 public partial class PenService
 {
     LiveCapture? live;
+    LiveLearning liveLearning = new();
+    int savedSamples;
+
+    void SaveLearning()
+    {
+        if (savedSamples == liveLearning.Samples) return;
+        Storage.SaveLearning(this, liveLearning);
+        savedSamples = liveLearning.Samples;
+    }
+
+    internal void ResetLearning()
+    {
+        Pause();
+        liveLearning = new();
+        savedSamples = 0;
+        Storage.SaveLearning(this, liveLearning);
+    }
     internal void LiveFleet(LiveCapture source, bool visible)
     {
         if (mapping && live == source) FleetChanged(visible);
@@ -45,6 +63,9 @@ public partial class PenService
         if (Current != this || mapping || bar == null || !RemoteFocused() || !Authorized) return false;
         profile = Storage.LoadProfiles(this).Active;
         if (!HasLiveLayout()) return false;
+        liveLearning = Storage.LoadLearning(this);
+        savedSamples = liveLearning.Samples;
+        Android.Util.Log.Info("PSPen", $"Live hybrid loaded {savedSamples} observations");
         live = source;
         Toggle();
         if (!mapping) live = null;
@@ -67,6 +88,7 @@ public partial class PenService
         if (live?.Journey is not { } target) return;
         live.Journey = null;
         if (target.Stick != default) controller?.Release();
+        SaveLearning();
         (pointer as HoverPointer)?.ShowTracking(null);
     }
 
@@ -82,11 +104,11 @@ public partial class PenService
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default", profile.LiveSpeedPercent);
+            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;
-        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source})");
+        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.Dial.Percent}");
         void Watchdog()
         {
             if (live?.Journey != target) return;
@@ -116,9 +138,11 @@ public partial class PenService
         {
             target.LastLog = at;
             var servo = target.Servo;
-            string model = servo.UsingPlaneSpeed ? $"planeXY g4Stop={servo.Geometry4Stop}" : "ema";
+            string model = servo.UsingPlaneSpeed
+                ? $"hybrid weight5={servo.PlaneWeight:F2} g4Stop={servo.Geometry4Stop} g5Stop={servo.Geometry5Stop}" : "ema";
             string comparison = servo.ForecastPairs == 0 ? "" :
-                $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2}";
+                $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2} g6Mean={servo.Geometry6Error / servo.ForecastPairs:F2}";
+            comparison += $" learned={liveLearning.Samples} limit={servo.SpeedLimit:F3} poseUncertain={sample.PoseUncertain} ringScale={sample.RelativeScale:F2}";
             Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates} relocks={servo.Relocalizations}{comparison}");
         }
         if (drive.Phase == DrivePhase.Lost) { FailLive(target, drive.Reason); return; }
@@ -137,6 +161,7 @@ public partial class PenService
         if (drive.Phase == DrivePhase.Aligned)
         {
             live.Journey = null;
+            SaveLearning();
             Land(sample.Target.Length());
             ui.PostDelayed(() => { if (live?.Journey == null) overlay?.ShowTracking(null); }, 800);
         }

@@ -236,6 +236,18 @@ public partial class MainActivity
             form.AddView(motion);
             Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
             Slider("Live tap speed", 5, 20, p.LiveSpeedPercent / 10, v => p.LiveSpeedPercent = v * 10, v => $"{v / 10f:F1}×");
+            Label(form, "Live slows down when tracking weakens. It learns which prediction works best on this tablet. Only numeric summaries are saved.", 14, Subtle);
+            ActionButton(form, "Reset Live learning", () =>
+                new AlertDialog.Builder(this)!.SetTitle("Reset Live learning?")!
+                    .SetMessage("Remove learned prediction weights and remembered orbit patterns for all profiles. Your controls and calibration will stay the same.")!
+                    .SetNegativeButton("Cancel", (_, _) => { })!
+                    .SetPositiveButton("Reset", (_, _) =>
+                    {
+                        if (PenService.Current is { } service) service.ResetLearning();
+                        else Storage.SaveLearning(this, new());
+                        LiveCapture.Systems.Clear();
+                        Toast.MakeText(this, "Live learning reset", ToastLength.Short)!.Show();
+                    })!.Show());
             Slider("Hover speed on map", 0, 100, p.MapHoverSpeed, v => p.MapHoverSpeed = v, v => v == 0 ? "Off" : $"{v}% stick");
             Slider("Right stick limit", 15, 100, p.RightStickPercent, v => p.RightStickPercent = v, v => $"{v}%");
             Slider("Standard map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");

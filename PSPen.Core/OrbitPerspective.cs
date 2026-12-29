@@ -38,14 +38,19 @@ public static class OrbitPerspective
         return count;
     }
 
-    public static float? Estimate(byte[] image)
+    public static float? Estimate(byte[] image) => Estimate(image, out _);
+
+    public static float? Estimate(byte[] image, out float[] radii)
     {
+        radii = [];
         if (image.Length != W * SpatialTracker.Height) throw new ArgumentException("Expected 960 x 600 frame");
         Span<Edge> edges = stackalloc Edge[480];
         int n = Collect(image, edges);
         if (n < 36) return null;
         Span<Edge> projected = stackalloc Edge[n];
         Span<float> scores = stackalloc float[23];
+        Span<float> peaks = stackalloc float[44], best = stackalloc float[44];
+        int bestCount = 0;
         int winner = 0;
         for (int i = 0; i < scores.Length; i++)
         {
@@ -59,18 +64,25 @@ public static class OrbitPerspective
                 var tangent = Vector2.Normalize(new Vector2(t.X * d - k * p.X * t.Y, t.Y / ratio));
                 projected[j] = new(point, tangent);
             }
-            scores[i] = Score(projected);
-            if (scores[i] > scores[winner]) winner = i;
+            scores[i] = Score(projected, peaks, out int count);
+            if (i == 0 || scores[i] > scores[winner])
+            {
+                winner = i;
+                bestCount = count;
+                peaks[..count].CopyTo(best);
+            }
         }
         float rival = 0;
         for (int i = 0; i < scores.Length; i++)
             if (Math.Abs(i - winner) > 3) rival = Math.Max(rival, scores[i]);
         if (scores[winner] < 30 || scores[winner] < rival * 1.24f) return null;
+        if (bestCount >= 3) radii = best[..bestCount].ToArray();
         return .34f + .03f * winner;
     }
 
-    static float Score(ReadOnlySpan<Edge> edges)
+    static float Score(ReadOnlySpan<Edge> edges, Span<float> radii, out int peaks)
     {
+        peaks = 0;
         // Deterministic two-normal hypotheses. Avoid nearly parallel pairs.
         int best = 0, n = edges.Length;
         Vector2 center = default;
@@ -131,7 +143,6 @@ public static class OrbitPerspective
             bins[bin]++;
             sectors[bin] |= 1u << sector;
         }
-        int peaks = 0;
         float score = 0;
         for (int j = 6; j < 127; j++)
         {
@@ -139,7 +150,7 @@ public static class OrbitPerspective
             if (votes < 10 || bins[j + 1] < bins[j - 1] || bins[j] <= bins[j + 2]) continue;
             int coverage = BitOperations.PopCount(sectors[j] | sectors[j + 1]);
             if (coverage < 5) continue;
-            peaks++;
+            radii[peaks++] = 16 * (j + .5f + (float)bins[j + 1] / votes);
             score += votes * Math.Min(1, coverage * .1f);
             j += 2;
         }

@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 5",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 6",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -179,6 +179,7 @@ public partial class PenService : AccessibilityService
         var video=live;
         live=null;
         video?.End();
+        SaveLearning();
         StopZoom();
         AirCommand.Mapping(false);
         Remove(ref pointer);
@@ -307,7 +308,7 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 5", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 6", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {

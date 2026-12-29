@@ -35,7 +35,10 @@ public class PlaneForecastTests
                 Assert.Equal(DrivePhase.Steer, drive.Phase);
                 if (i < 9 || i % 3 != 0) continue;
                 Assert.True(servo.UsingPlaneSpeed, $"Pitch {pitch}, angle {angle}");
-                Assert.InRange(Vector2.Distance(At(i * 16 + 82), drive.Stop), 0, .003f);
+                var endpoint = At(i * 16 + 82);
+                Assert.InRange(Vector2.Distance(endpoint, servo.Geometry5Stop), 0, .003f);
+                Assert.True(Vector2.Distance(endpoint, drive.Stop) <=
+                    Vector2.Distance(endpoint, servo.Geometry4Stop) + .003f);
             }
             Assert.Equal(1, servo.ForecastPairs);
             Assert.InRange(servo.Geometry5Error, 0, .003f);

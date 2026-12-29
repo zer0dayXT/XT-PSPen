@@ -12,6 +12,11 @@ internal static class Storage
     static ISharedPreferences Prefs(Context context) => context.GetSharedPreferences("controls", FileCreationMode.Private)!;
     const string ProfileKey = "profiles.pxplay";
     const string MapKey = "map.pxplay";
+    const string LearningKey = "geometry6.predictor.v1";
+    internal static LiveLearning LoadLearning(Context context) =>
+        LiveLearning.Decode(Prefs(context).GetString(LearningKey, null));
+    internal static void SaveLearning(Context context, LiveLearning learning) =>
+        Prefs(context).Edit()!.PutString(LearningKey, learning.Encode())!.Apply();
     internal static Profiles LoadProfiles(Context context)
     {
         var prefs = Prefs(context);
