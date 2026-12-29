@@ -9,8 +9,10 @@ public readonly record struct Guidance(DrivePhase Phase, Vector2 Stick, Vector2 
 // One command stream per target. Times are frame timestamps in uptime ms.
 // An inactive or failed stream never coasts on a previous command.
 public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearning? learning = null,
-    int estimatedZoom = 50)
+    int estimatedZoom = 50, bool modelFirst = false)
 {
+    // Keep the original video-only controller available for paired replays.
+    public MotionPlan? Plan { get; } = modelFirst ? new(estimatedZoom) : null;
     readonly LiveLearning model = learning ?? new();
     public float PlaneWeight { get; private set; } = .5f;
     public float Geometry6Error { get; private set; }
@@ -40,7 +42,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
     Vector2 comparePoint, compareOld, compareNew;
     float compareGradient;
     public float BaselineStopY { get; private set; }
-    float projectedPitch = Math.Clamp(pitch, .34f, .93f);
+    float projectedPitch = Math.Clamp(pitch, .34f, modelFirst ? .985f : .93f);
     public float ProjectedPitch => projectedPitch;
     int attempts, stable, interruptions;
     Vector2 attemptStart;
@@ -204,6 +206,8 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         Geometry5Stop = UsingPlaneSpeed ? LiveGeometry.Predict(p, candidate * horizon, sample.Gradient) : baseline;
         if (eligible) Compare(sample, at, old, candidate, velocity, cell,
             age <= 40 && !sample.Orbit && !sample.PoseUncertain && sample.Features.Length >= 12);
+        if (phase == DrivePhase.Steer && Plan != null)
+            stop = Plan.Forecast(sample, projectedPitch, at, age, coastMs, stop);
         if (phase is DrivePhase.Acquire or DrivePhase.Recover or DrivePhase.Settle)
         {
             bool recovering = phase == DrivePhase.Recover;
@@ -221,6 +225,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
                 coastMs = Math.Clamp(.55f * coastMs + .45f * observed, 45, 130);
             }
             attemptStart = p;
+            Plan?.Start(p, at);
             progress = anchor = p;
             progressAt = velocityAt = at;
             smoothed = velocity = default;
@@ -233,7 +238,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
             if (!recovering) attempts++;
             change = at - 100;
         }
-        if (error <= Tolerance || stop.Length() <= 7 || Vector2.Dot(stop, p) <= 0)
+        Guidance Brake()
         {
             phase = DrivePhase.Settle;
             brakePoint = p;
@@ -243,6 +248,8 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
             stick = default;
             return new(phase, stick, stop, velocity, "");
         }
+        if (error <= Tolerance || stop.Length() <= 7 || Vector2.Dot(stop, p) <= 0)
+            return Brake();
         if (at - progressAt > 460)
         {
             if (progress.Length() - error < 3 && !CompressedProgress(progress, sample))
@@ -252,7 +259,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         }
         // Per-axis response is near quadratic. Aim in the map plane, reducing
         // authority near the center and on subsequent precision passes.
-        var aim = Vector2.Lerp(p, stop, .65f);
+        var aim = Vector2.Lerp(Plan?.Position ?? p, stop, Plan == null ? .65f : .85f);
         aim.Y /= projectedPitch;
         static float Axis(float v) => MathF.CopySign(MathF.Sqrt(Math.Abs(v)), v);
         float power = stop.Length() switch { < 35 => .08f, < 70 => .10f, < 115 => .12f, < 180 => .14f, _ => .16f };
@@ -280,11 +287,22 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         if (sample.RelativeScale > 1.5f && at - start < 300) cap = Math.Min(cap, .14f);
         SpeedLimit = Math.Min(cap, SpeedLimit + .00055f * Math.Min(50, elapsed));
         power = Math.Min(power, SpeedLimit);
-        var desired = power * Vector2.Normalize(new Vector2(Axis(aim.X), Axis(aim.Y)));
+        var direction = Vector2.Normalize(new Vector2(Axis(aim.X), Axis(aim.Y)));
+        if (Plan != null)
+            power = Plan.LimitPower(direction, power, sample.Gradient, projectedPitch);
+        var desired = power * direction;
         if ((at - change >= 65 || stick.Length() > SpeedLimit + .007f) && Vector2.Distance(stick, desired) > .007f)
         {
             change = at;
             stick = desired;
+        }
+        if (Plan != null)
+        {
+            Plan.Command(stick, stop, sample.Gradient, projectedPitch, at + age);
+            // Release now if the next frame would be farther past the
+            // modeled endpoint. Alignment still needs settled video.
+            if (Plan.RemainingMs <= Math.Min(12, elapsed / 2) && error < 100 &&
+                Vector2.Dot(stick, aim) > 0) return Brake();
         }
         return new(phase, stick, stop, velocity, "");
     }

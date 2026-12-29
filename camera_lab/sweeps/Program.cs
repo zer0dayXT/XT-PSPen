@@ -3,6 +3,25 @@ using System.Numerics;
 using PSPen.Core;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["--response"])
+{
+    Console.WriteLine("clip,ms,model_distance_px,model_speed_px_s,model_acceleration_px_s2");
+    foreach (var (clip, pitch, zoom) in new[] { ("104609", .985f, 1), ("104811", .985f, 100),
+        ("104919", .34f, 1), ("105953", .34f, 100) })
+    {
+        double cruise = SolResponse.Cruise(pitch, zoom) * pitch;
+        double before = 0, speed = 0;
+        for (int ms = 0; ms <= 300; ms++)
+        {
+            double distance = cruise * SolResponse.TravelMs(ms, 1) / 1000;
+            double next = 1000 * (distance - before);
+            Console.WriteLine($"{clip},{ms},{distance:F3},{next:F2},{1000*(next-speed):F1}");
+            before = distance;
+            speed = next;
+        }
+    }
+    return;
+}
 bool servoReplay = args.Contains("--servo");
 var root = args.FirstOrDefault(arg => arg != "--servo") ?? "artifacts/sweeps";
 var tracks = File.ReadLines(Path.Combine(root, "observations.csv")).Skip(1)
