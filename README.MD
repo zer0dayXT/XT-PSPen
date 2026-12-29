@@ -34,6 +34,8 @@ You can also queue X during travel by tapping the same spot or the center again 
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response. This build has no new self-learning model.
 
+The [full-stick video analysis](camera_lab/sweeps/README.md) compares four pitch and zoom extremes. Its experimental vertical predictor runs in the offline replay. The 0.50 release keeps its original steering.
+
 ## Earlier builds
 
 ### PSPen Geometry 2 · 0.47-geometry2
