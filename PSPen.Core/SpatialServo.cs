@@ -13,6 +13,26 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
 {
     // Keep the original video-only controller available for paired replays.
     public MotionPlan? Plan { get; } = modelFirst ? new(estimatedZoom) : null;
+    public PanHint? Hint { get; private set; }
+    public int Bridges { get; private set; }
+    public int SparseRecoveries { get; private set; }
+    public bool Predicting { get; private set; }
+    long lastBridge = -1000;
+    int sparseStable;
+
+    // Called on the same thread as Update. A stale release timer must not
+    // interrupt tracking after a new observation or a retarget.
+    public bool ExpirePrediction(PanHint hint, long now)
+    {
+        if (!Predicting || !ReferenceEquals(Hint, hint) || now < hint.At + hint.HoldMs) return false;
+        Predicting = false;
+        interruptions++;
+        phase = DrivePhase.Recover;
+        brakeAt = now;
+        stick = default;
+        stable = sparseStable = 0;
+        return true;
+    }
     readonly LiveLearning model = learning ?? new();
     public float PlaneWeight { get; private set; } = .5f;
     public float Geometry6Error { get; private set; }
@@ -122,6 +142,8 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         Vector2 p = sample.Target;
         Guidance Halt(string message)
         {
+            Hint = null;
+            Predicting = false;
             ClearForecasts();
             reason = message;
             phase = DrivePhase.Lost;
@@ -138,6 +160,19 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         {
             cautiousUntil = at + 500;
             ClearForecasts();
+            sparseStable = 0;
+            if (phase == DrivePhase.Steer && interruptions < 2 && sample.ZoomCarry && !sample.WaitingForMap &&
+                !sample.PoseUncertain && age <= 40 && at - start < 15000 &&
+                Hint is { } hint && at + age < hint.At + hint.HoldMs &&
+                (Predicting || Bridges < 2 && at - lastBridge > 350) &&
+                hint.Predict(at) is { } prediction)
+            {
+                if (!Predicting) Bridges++;
+                lastBridge = at;
+                Predicting = true;
+                return new(phase, stick, prediction, default, "Predicted travel");
+            }
+            Predicting = false;
             if (phase is DrivePhase.Steer or DrivePhase.Settle && interruptions < 2)
             {
                 interruptions++;
@@ -145,7 +180,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
                 stick = default;
                 phase = DrivePhase.Recover;
             }
-            if (phase != DrivePhase.Recover || at - last > 350 || at - brakeAt > 850)
+            if (phase != DrivePhase.Recover || at - Math.Max(last, lastBridge) > 350 || at - brakeAt > 850)
                 return Halt(sample.WaitingForMap ? "Map reference lost" : "Weak map features");
             stable = 0;
             return new(phase, default, previous, default, "Waiting for map");
@@ -159,7 +194,28 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
             previous = anchor = p;
             return new(phase, default, p, default, "");
         }
-        if (at - start > 15000 || Vector2.Distance(previous, p) > 5 + 1.6f * Math.Min(at - last, 60)) return Halt("Uncertain motion");
+        bool bridged = Predicting;
+        Predicting = false;
+        bool confirmed = bridged && sample.ZoomCarry && sample.Confidence >= .72f &&
+            sample.Features.Length >= 10 && Hint?.Predict(at) is { } expected &&
+            Vector2.Distance(expected, p) <= 28;
+        Hint = null;
+        bool jump = Vector2.Distance(previous, p) > 5 + 1.6f * Math.Min(at - last, 60);
+        if (at - start > 15000) return Halt("Uncertain motion");
+        if (!confirmed && (jump || bridged))
+        {
+            // A new arc can account for several rendered steps in one frame.
+            // Stop and demand a stable visual fix before restarting.
+            if (!sample.ZoomCarry || phase != DrivePhase.Steer || interruptions >= 2 ||
+                !(bridged || sample.Orbit && sample.Confidence >= .78f) ||
+                Vector2.Distance(previous, p) > 105) return Halt("Uncertain motion");
+            interruptions++;
+            brakeAt = at;
+            stick = default;
+            phase = DrivePhase.Recover;
+            stable = 0;
+            cautiousUntil = at + 500;
+        }
         if ((highTarget || sample.MeasuredPitch>0) && sample is { Confidence: >= .7f, Gradient: > 0, PlaneTravel: > 25 } && sample.Features.Length >= 14)
         {
             // Invert the projected horizon slope using the two Sol views
@@ -213,9 +269,14 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
             bool recovering = phase == DrivePhase.Recover;
             bool braking = phase != DrivePhase.Acquire;
             if (at - (braking ? brakeAt : start) > 850) return Halt("Map did not settle");
+            sparseStable = recovering && sample.ZoomCarry && !sample.Orbit && !sample.PoseUncertain &&
+                sample.Features.Length is >= 10 and < 14 && sample.Confidence >= .78f &&
+                sample.PlaneTravel >= 7 && stable > 0 && error > Tolerance ? sparseStable + 1 : 0;
+            bool sparse = sparseStable >= 6;
             if (stable < (recovering ? 4 : 2) || braking && at - brakeAt < 210 ||
-                recovering && (sample.Confidence < .72f || sample.Features.Length < 14))
+                recovering && !sparse && (sample.Confidence < .72f || sample.Features.Length < 14))
                 return new(phase, default, stop, velocity, "");
+            if (sparse) SparseRecoveries++;
             if (error <= Tolerance) return new(phase = DrivePhase.Aligned, default, p, default, "");
             if (attempts >= 3 || attempts > 0 && error >= attemptStart.Length() - 3 &&
                 !CompressedProgress(attemptStart, sample)) return Halt("Correction limit");
@@ -303,6 +364,9 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
             // modeled endpoint. Alignment still needs settled video.
             if (Plan.RemainingMs <= Math.Min(12, elapsed / 2) && error < 100 &&
                 Vector2.Dot(stick, aim) > 0) return Brake();
+            if (sample.ZoomCarry && !sample.PoseUncertain && !sample.Reacquired &&
+                age <= 40 && at - change >= 65 && at - progressAt < 455)
+                Hint = Plan.Hint(sample, projectedPitch, at);
         }
         return new(phase, stick, stop, velocity, "");
     }

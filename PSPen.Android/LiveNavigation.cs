@@ -13,6 +13,7 @@ internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fall
     internal readonly bool DefaultPitch = fallback;
     internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom, modelFirst: true);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
+    internal volatile PanHint? Hint;
     internal long Last = SystemClock.UptimeMillis(), LastLog;
     internal Vector2 Stick;
 }
@@ -132,9 +133,22 @@ public partial class PenService
         if (!mapping || !tapActive || blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
         var now = SystemClock.UptimeMillis();
         target.Last = at;
+        bool predicting = target.Servo.Predicting;
         var drive = target.Servo.Update(sample, at, (int)(now - at));
+        target.Hint = target.Servo.Hint;
+        if (!predicting && target.Servo.Predicting && target.Hint is { } hint)
+        {
+            ui.PostDelayed(() =>
+            {
+                if (live?.Journey != target || !target.Servo.ExpirePrediction(hint, SystemClock.UptimeMillis())) return;
+                controller?.Release();
+                target.Stick = default;
+                Android.Util.Log.Info("PSPen", $"Live prediction limit {hint.HoldMs} ms · neutral");
+            }, Math.Max(0, hint.At + hint.HoldMs - now));
+        }
         bool changed = target.Stick != drive.Stick;
-        if (changed || at - target.LastLog >= 250 || drive.Phase is DrivePhase.Lost or DrivePhase.Aligned)
+        if (changed || predicting != target.Servo.Predicting || at - target.LastLog >= 250 ||
+            drive.Phase is DrivePhase.Lost or DrivePhase.Aligned)
         {
             target.LastLog = at;
             var servo = target.Servo;
@@ -143,6 +157,7 @@ public partial class PenService
             string comparison = servo.ForecastPairs == 0 ? "" :
                 $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2} g6Mean={servo.Geometry6Error / servo.ForecastPairs:F2}";
             comparison += $" learned={liveLearning.Samples} limit={servo.SpeedLimit:F3} poseUncertain={sample.PoseUncertain} ringScale={sample.RelativeScale:F2}";
+            comparison += $" zoomCarry={sample.ZoomCarry} predicting={servo.Predicting} bridges={servo.Bridges} sparse={servo.SparseRecoveries}";
             if (servo.Plan is { } plan)
                 comparison += $" nav={(plan.VideoFallback ? "video" : "model")} planMs={plan.InitialMs} leftMs={plan.RemainingMs} gain={plan.Gain:F2} updates={plan.Updates} innovationPx={plan.Innovation:F1}";
             Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates} relocks={servo.Relocalizations}{comparison}");

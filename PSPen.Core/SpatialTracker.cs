@@ -481,12 +481,12 @@ public sealed class SpatialTracker
         return key != origin ? Try(origin) : null;
     }
 
-    public SpatialSample Observe(byte[] frame, byte[]? fine = null)
+    public SpatialSample Observe(byte[] frame, byte[]? fine = null, Vector2? predicted = null)
     {
         ValidateFine(fine);
         if (frame.Length != Width * Height) throw new ArgumentException("Unexpected tracking frame");
         if (!structured) return new SpatialSample(estimate,[],0,99,1,keys) { BackgroundOnly=true };
-        var sample=ObserveMap(frame, fine);
+        var sample=ObserveMap(frame, fine, predicted);
         // Apply fine localization to the servo and overlay, keeping the
         // coarse search forecast independent of subpixel feedback. Otherwise
         // a fraction of a pixel can change integer matches on the next key.
@@ -498,7 +498,7 @@ public sealed class SpatialTracker
         };
     }
 
-    SpatialSample ObserveMap(byte[] frame, byte[]? fine)
+    SpatialSample ObserveMap(byte[] frame, byte[]? fine, Vector2? predicted)
     {
         age++;
         var forecast = estimate + velocity;
@@ -506,6 +506,9 @@ public sealed class SpatialTracker
         {
             // A static sky match is not a valid replacement for a lost orbit.
             var nextArc = orbit.Measure(frame, keys);
+            if (nextArc == null && predicted.HasValue &&
+                orbit.Measure(frame, keys, predicted) is { } recovered)
+                nextArc = recovered with { Reacquired = true };
             if (nextArc == null) return new SpatialSample(estimate, [], 0, 99, 1, keys) { Orbit = true };
             estimate = nextArc.Target;
             k = nextArc.Gradient;
@@ -516,6 +519,16 @@ public sealed class SpatialTracker
             result = Match(key, frame, estimate, 10, fine);
         if (!Usable(result) && Relocalize(frame, forecast) is { } restored)
             result = restored;
+        if (!Usable(result) && predicted is { } point && Vector2.Distance(point, forecast) > 6 &&
+            1 + k * point.Y >= .15f)
+        {
+            // Only the search center comes from the model. The observed
+            // translation must still have independent, moving support.
+            var retry = Match(key, frame, point, 10, fine);
+            if (retry is { Reliable: true, Features.Length: >= 10, Confidence: >= .75f,
+                PlaneTravel: >= 7, BackgroundOnly: false } && Vector2.Distance(retry.Target, point) <= 24)
+                result = retry with { Reacquired = true };
+        }
         bool initial = key == origin && age >= 3 && result.PlaneTravel < 5 &&
             Vector2.Distance(estimate, Original) < 5;
         bool weak = !Usable(result);

@@ -112,7 +112,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 7 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry 8 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -212,9 +212,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             if (Interlocked.Exchange(ref ZoomChanged, 0) != 0)
             {
                 float points = Interlocked.Exchange(ref zoomMilliPoints, 0) / 1000f;
-                if (pitch?.Recent(at) is { } tilt)
-                    pitch.Scale.AdvanceZoom(at, points, tilt, calibratedSlope);
-                else pitch?.Scale.InvalidateView();
+                pitch?.ZoomDelivered(at, points, calibratedSlope);
                 zoomChangedAt = at;
             }
             if (OnMap)
@@ -249,15 +247,14 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 string seed = target.Tracker.SeedConflict ? "stabilized" : target.Tracker.OrbitPitch != null ? "rings" :
                     target.Tracker.ArcPitch != null ? "arcs" :
                     recent != null ? "history" : target.DefaultPitch ? "default" : "probe";
-                Android.Util.Log.Info("PSPen", $"Geometry 7 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
+                Android.Util.Log.Info("PSPen", $"Geometry 8 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
             }
-            var sample = target.Tracker.Observe(current.Gray, current.Fine);
+            var sample = target.Tracker.Observe(current.Gray, current.Fine, target.Hint?.Predict(at));
             pitch?.ObserveMotion(sample, at);
             sample = sample with
             {
                 RelativeScale = pitch?.Scale.Recent(at) ?? 0,
-                ZoomCarry = pitch?.Scale.Projected == true && pitch.Scale.Recent(at) > 0 &&
-                    pitch.Recent(at) != null && at - zoomChangedAt >= 300,
+                ZoomCarry = pitch?.CarryZoom(at) == true && at - zoomChangedAt >= 300,
                 PoseUncertain = sample.PoseUncertain || at - zoomChangedAt < 300 ||
                     pitch?.Recent(at) != null && pitch.Uncertain(at)
             };

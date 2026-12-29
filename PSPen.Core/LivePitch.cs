@@ -6,16 +6,31 @@ public sealed class LivePitch(OrbitLibrary? library = null)
 {
     const int LifetimeMs = 30_000;
     long nextProbe, candidateAt, lastConfirmed = -1;
+    long lastZoom = -1;
     float candidate, confirmed;
     public OrbitScale Scale { get; } = new(library);
     public bool Uncertain(long at) => Recent(at) is not { } old ||
         at - candidateAt < 700 && Math.Abs(old - candidate) > .14f;
+
+    public void ZoomDelivered(long at, float points, float calibratedSlope)
+    {
+        if (points == 0) return;
+        lastZoom = at;
+        if (Recent(at) is { } tilt) Scale.AdvanceZoom(at, points, tilt, calibratedSlope);
+        else Scale.InvalidateView();
+    }
+
+    // At close zoom a recent tilt and the measured response of this pan
+    // can still support a brief continuation without inventing a ring scale.
+    public bool CarryZoom(long at) => lastZoom >= 0 && at - lastZoom is >= 300 and <= LifetimeMs &&
+        !Uncertain(at) && (Scale.Projected || Scale.Recent(at) == 0);
 
     public void TiltChanged()
     {
         candidate = 0;
         nextProbe = 0;
         lastConfirmed = -1;
+        lastZoom = -1;
         Scale.InvalidateView();
     }
 

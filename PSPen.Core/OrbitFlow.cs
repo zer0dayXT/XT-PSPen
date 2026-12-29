@@ -172,10 +172,18 @@ internal sealed class OrbitFlow
         return delta.LengthSquared()<=36 ? delta : default;
     }
 
-    public SpatialSample? Measure(byte[] frame, int keys)
+    public SpatialSample? Measure(byte[] frame, int keys, Vector2? predicted = null)
     {
         if (anchors.Count < 18) return null;
         float center = travel + speed, gradient = k, prior = travel;
+        if (predicted is { } predictedPoint)
+        {
+            if (!Active || 1 + k * predictedPoint.Y < .15f) return null;
+            var plane = new PlaneWarp(k, default);
+            float hint = Vector2.Dot(plane.Flatten(predictedPoint) - plane.Flatten(basis), direction);
+            if (hint - center is < 12 or > 240) return null;
+            center = hint;
+        }
         float peak = 0, best = center, other = 0;
         // Search locally, then reject a competing line or insufficient
         // evidence of actual displacement versus the unshifted reference.
@@ -239,9 +247,12 @@ internal sealed class OrbitFlow
         foreach (var point in points) { min = Vector2.Min(min, point); max = Vector2.Max(max, point); }
         if (Vector2.Distance(min, max) < 230) return null;
         float confidence = Math.Min(.84f, peak / anchors.Count + .24f);
+        var warp = new PlaneWarp(gradient, direction * best+Side*(lateral+side));
+        if (predicted is { } expected && (confidence < .72f ||
+            Vector2.Distance(warp.Apply(basis), expected) > 24 ||
+            Score(frame, travel, gradient) > peak * .6f)) return null;
         k = gradient;
         lateral+=side;
-        var warp = new PlaneWarp(k, direction * best+Side*lateral);
         speed = Active ? Math.Clamp(.5f * speed + .5f * (best - prior), -24, 36) : 0;
         travel = best;
         Active = true;

@@ -70,6 +70,20 @@ public class OrbitFlowTests
     }
 
     [Fact]
+    public void ModelSeedCanFindDisplacedArcButCannotCreateOne()
+    {
+        var tap = new Vector2(0, -600);
+        var tracker = new SpatialTracker(Frame(0), tap, .76f);
+        for (int i = 0; i < 5; i++) tracker.Observe(Frame(0));
+        for (int i = 1; i <= 12; i++) tracker.Observe(Frame(i * 12));
+        var predicted = new PlaneWarp(.00011f, new(0, 245)).Apply(tap);
+        Assert.False(tracker.Observe(Frame(0, false), predicted: predicted).Reliable);
+        var again = tracker.Observe(Frame(245), predicted: predicted);
+        Assert.True(again.Reliable && again.Orbit && again.Reacquired);
+        Assert.InRange(Vector2.Distance(again.Target, predicted), 0, 18);
+    }
+
+    [Fact]
     public void FollowsMovingOrbitOverStaticStarsAndStopsWhenItDisappears()
     {
         var tap = new Vector2(0, -600);

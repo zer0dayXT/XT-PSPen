@@ -4,9 +4,9 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 7 · 0.54-geometry7
+### PSPen Geometry 8 · 0.55-geometry8
 
-Geometry 7 updates the Geometry app in place. The previous build is tagged `geometry-6`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 8 updates the Geometry app in place. The previous build is tagged `geometry-7`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
 2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
@@ -34,7 +34,7 @@ You can also queue X during travel by tapping the same spot or the center again 
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response.
 
-Geometry 7 uses a [camera model](camera_lab/geometry7/README.md) to predict travel before the first movement appears. Live estimates direction, speed and time to release on the map plane. It adjusts those estimates as the video arrives. If the view is uncertain, it uses the previous visual prediction. It releases the stick if tracking fails. Only settled video can confirm arrival.
+Geometry 8 keeps the [Geometry 7 camera model](camera_lab/geometry7/README.md) and adds [tracking recovery after zoom](camera_lab/geometry8/README.md). Live estimates direction, speed and release time on the map plane. After zooming, it carries the last measured geometry forward until new observations replace it or it expires. If the map briefly loses detail during a measured move, Live can hold the current direction and strength for up to 320 ms. Only settled video can confirm arrival.
 
 The Geometry 6 video correction still blends the Geometry 4 and 5 predictions. It compares them with later frames and adjusts their weights by direction, tilt and estimated zoom. The tablet saves numeric learning summaries between sessions. **Edit mappings → Map taps → Reset Live learning** clears them and the orbit cache without changing your controls. The speed slider sets the cruise request. Live reduces it on long starts, fast projected movement, low-confidence frames and recovery.
 
