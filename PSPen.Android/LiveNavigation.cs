@@ -116,8 +116,10 @@ public partial class PenService
         {
             target.LastLog = at;
             var servo = target.Servo;
-            string model = servo.UsingPlaneSpeed ? $"plane3 emaStopY={servo.BaselineStopY:F1}" : "ema";
-            Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates}");
+            string model = servo.UsingPlaneSpeed ? $"planeXY g4Stop={servo.Geometry4Stop}" : "ema";
+            string comparison = servo.ForecastPairs == 0 ? "" :
+                $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2}";
+            Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates} relocks={servo.Relocalizations}{comparison}");
         }
         if (drive.Phase == DrivePhase.Lost) { FailLive(target, drive.Reason); return; }
         if (changed)

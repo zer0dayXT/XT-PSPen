@@ -106,7 +106,7 @@ public class VerticalForecastTests
     [InlineData(0, 0, .000065f)] // overhead
     [InlineData(200, 0, K)]      // diagonal target
     [InlineData(0, 4, K)]        // drifting sideways
-    public void OtherViewsAndDirectionsKeepOriginalPrediction(float x, float dx, float k)
+    public void OtherViewsAndDirectionsKeepIndependentFallback(float x, float dx, float k)
     {
         var servo = Start(Point(-300, x, k));
         var ema = Vector2.Zero;
@@ -115,10 +115,11 @@ public class VerticalForecastTests
             var p = Point(-300 + 6 * i, x + dx * i, k);
             var drive = servo.Update(p, 32 + 16 * i, 6);
             if (i % 3 == 0) ema = Vector2.Lerp(ema, new Vector2(dx, 6) * 3 * (1000f / 48), .72f);
-            Assert.Equal(ema, drive.Velocity);
-            Assert.Equal(LiveGeometry.Predict(p.Target, ema * (83 * .001f), k), drive.Stop);
+            Assert.Equal(LiveGeometry.Predict(p.Target, ema * (83 * .001f), k), servo.Geometry4Stop);
+            Assert.Equal(i >= 9, servo.UsingPlaneSpeed);
+            if (i < 9) Assert.Equal(ema, drive.Velocity);
         }
-        Assert.Equal(0, servo.PlaneUpdates);
+        Assert.Equal(2, servo.PlaneUpdates);
     }
 
     [Fact]

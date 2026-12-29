@@ -17,9 +17,18 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
     float coastMs = 77;
     long last = -1, lastFrame = -1, start, change, velocityAt, progressAt, brakeAt;
     bool highTarget, verticalTarget, orbitReference;
+    PlaneForecast plane;
     VerticalForecast vertical;
     public int PlaneUpdates { get; private set; }
-    public bool UsingPlaneSpeed => vertical.Speed.HasValue;
+    public bool UsingPlaneSpeed => plane.Velocity.HasValue;
+    public int Relocalizations { get; private set; }
+    public Vector2 Geometry4Stop { get; private set; }
+    public int ForecastPairs { get; private set; }
+    public float Geometry4Error { get; private set; }
+    public float Geometry5Error { get; private set; }
+    long compareAt = -1;
+    Vector2 comparePoint, compareOld, compareNew;
+    float compareGradient;
     public float BaselineStopY { get; private set; }
     float projectedPitch = Math.Clamp(pitch, .34f, .93f);
     public float ProjectedPitch => projectedPitch;
@@ -29,12 +38,46 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
     DrivePhase phase;
     string reason = "";
 
-    // The full-stick recordings cover vertical sweeps only. Allow a little
-    // lateral drift, but keep the original predictor for diagonal taps.
+    // Retain the Geometry 4 calculation as an independent comparison on
+    // the same observations. It never writes to the steering filter.
     static bool MostlyVertical(Vector2 v) => Math.Abs(v.X) <= .2f * Math.Abs(v.Y);
 
-    bool CanForecast(SpatialSample sample) => verticalTarget && MostlyVertical(attemptStart) &&
+    bool CompareVertical(SpatialSample sample) => verticalTarget && MostlyVertical(attemptStart) &&
         sample.Confidence >= .72f && sample.Gradient >= VerticalForecast.MinimumGradient;
+
+    void ClearForecasts()
+    {
+        vertical = default;
+        plane = default;
+        compareAt = -1;
+    }
+
+    // Score predictions against the same future frame at its actual time.
+    // This measures short-term tracking, not the physical landing error.
+    void Compare(SpatialSample sample, long at, Vector2 oldVelocity, Vector2 newVelocity)
+    {
+        if (compareAt >= 0 && at - compareAt >= 70)
+        {
+            if (at - compareAt <= 100)
+            {
+                float seconds = (at - compareAt) * .001f;
+                float Error(Vector2 v) => Vector2.Distance(sample.Target,
+                    LiveGeometry.Predict(comparePoint, v * seconds, compareGradient));
+                Geometry4Error += Error(compareOld);
+                Geometry5Error += Error(compareNew);
+                ForecastPairs++;
+            }
+            compareAt = -1;
+        }
+        if (compareAt < 0 && UsingPlaneSpeed && velocityAt == at)
+        {
+            compareAt = at;
+            comparePoint = sample.Target;
+            compareGradient = sample.Gradient;
+            compareOld = oldVelocity;
+            compareNew = newVelocity;
+        }
+    }
 
     static bool CompressedProgress(Vector2 from, SpatialSample sample)
     {
@@ -56,7 +99,7 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
         Vector2 p = sample.Target;
         Guidance Halt(string message)
         {
-            vertical = default;
+            ClearForecasts();
             reason = message;
             phase = DrivePhase.Lost;
             return new(phase, default, p, default, reason);
@@ -70,9 +113,8 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
         if (sample.BackgroundOnly) return Halt("Only background visible");
         if (sample.WaitingForMap || !sample.Reliable || sample.Features.Length < 7)
         {
-            vertical = default;
-            if ((phase == DrivePhase.Steer || phase == DrivePhase.Settle && sample.WaitingForMap) &&
-                interruptions < 2)
+            ClearForecasts();
+            if (phase is DrivePhase.Steer or DrivePhase.Settle && interruptions < 2)
             {
                 interruptions++;
                 brakeAt = at;
@@ -104,34 +146,36 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
         stable = Vector2.Distance(previous, p) < 2.2f ? stable + 1 : 0;
         previous = p;
         last = at;
-        bool eligible = phase == DrivePhase.Steer && CanForecast(sample);
-        if (!eligible || sample.Orbit != orbitReference) vertical = default;
+        bool eligible = phase == DrivePhase.Steer && sample.Confidence >= .72f &&
+            sample.Gradient > 0 && !sample.Reacquired;
+        if (sample.Reacquired) Relocalizations++;
+        if (!eligible || sample.Orbit != orbitReference) ClearForecasts();
+        if (!CompareVertical(sample)) vertical = default;
         orbitReference = sample.Orbit;
         if (at - velocityAt >= 38)
         {
             var v = (p - anchor) * (1000f / (at - velocityAt));
             smoothed = Vector2.Lerp(smoothed, v, .72f);
-            if (eligible && MostlyVertical(smoothed))
+            if (eligible)
             {
-                vertical.Observe(at, p.Y, sample.Gradient, smoothed.Y);
+                plane.Observe(at, p, sample.Gradient, smoothed);
+                if (CompareVertical(sample) && MostlyVertical(smoothed))
+                    vertical.Observe(at, p.Y, sample.Gradient, smoothed.Y);
+                else vertical = default;
                 if (UsingPlaneSpeed) PlaneUpdates++;
             }
-            else vertical = default;
             anchor = p;
             velocityAt = at;
         }
         float error = p.Length();
-        // Keep Geometry 3's filter independent for immediate fallback and
-        // a paired prediction at the same release time in the Live log.
-        var velocity = smoothed;
+        var velocity = plane.Velocity ?? smoothed;
         float horizon = (coastMs + age) * .001f;
-        Vector2 stop = LiveGeometry.Predict(p, smoothed * horizon, sample.Gradient);
-        BaselineStopY = stop.Y;
-        if (vertical.Speed is float speed)
-        {
-            velocity.Y = speed;
-            stop = LiveGeometry.Predict(p, velocity * horizon, sample.Gradient);
-        }
+        Vector2 stop = LiveGeometry.Predict(p, velocity * horizon, sample.Gradient);
+        var baseline = UsingPlaneSpeed ? LiveGeometry.Predict(p, smoothed * horizon, sample.Gradient) : stop;
+        BaselineStopY = baseline.Y;
+        var old = new Vector2(smoothed.X, vertical.Speed ?? smoothed.Y);
+        Geometry4Stop = vertical.Speed.HasValue ? LiveGeometry.Predict(p, old * horizon, sample.Gradient) : baseline;
+        if (eligible) Compare(sample, at, old, velocity);
         if (phase is DrivePhase.Acquire or DrivePhase.Recover or DrivePhase.Settle)
         {
             bool recovering = phase == DrivePhase.Recover;
@@ -152,8 +196,10 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100)
             progress = anchor = p;
             progressAt = velocityAt = at;
             smoothed = velocity = default;
-            if (CanForecast(sample)) vertical.Observe(at, p.Y, sample.Gradient, 0);
-            stop = p;
+            if (sample.Confidence >= .72f && sample.Gradient > 0 && !sample.Reacquired)
+                plane.Observe(at, p, sample.Gradient, default);
+            if (CompareVertical(sample)) vertical.Observe(at, p.Y, sample.Gradient, 0);
+            Geometry4Stop = stop = p;
             BaselineStopY = p.Y;
             phase = DrivePhase.Steer;
             if (!recovering) attempts++;
