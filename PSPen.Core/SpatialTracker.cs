@@ -32,6 +32,7 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public bool Reacquired { get; init; }
     public bool PoseUncertain { get; init; }
     public float RelativeScale { get; init; }
+    public bool ZoomCarry { get; init; }
     public int FineMatches { get; init; }
     internal Vector2 DetailOffset { get; init; }
 }

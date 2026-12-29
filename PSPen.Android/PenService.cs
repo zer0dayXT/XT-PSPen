@@ -609,6 +609,7 @@ public partial class PenService : AccessibilityService
                     if (profile.UsingMap)
                     {
                         profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, 55);
+                        live?.ZoomDelivered(signal.Control == Control.R2 ? 1 : -1, 55, profile);
                         profile.Dial.Requested = profile.Dial.Percent;
                     }
                     else profile.Zoom.Step(signal.Control);

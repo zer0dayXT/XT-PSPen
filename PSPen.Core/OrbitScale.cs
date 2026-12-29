@@ -8,15 +8,35 @@ public sealed class OrbitScale(OrbitLibrary? library = null)
     float[] pending = [];
     public bool Recognized { get; private set; }
     long measuredAt = -1, pendingAt = -1;
-    float scale;
+    float scale, logChange;
+    public bool Projected { get; private set; }
 
-    public float Recent(long at) => measuredAt >= 0 && at - measuredAt is >= 0 and <= 30_000 ? scale : 0;
+    public float Recent(long at) => measuredAt >= 0 && at - measuredAt is >= 0 and <= 30_000
+        ? scale * MathF.Exp(logChange) : 0;
+
+    // Keep the last measured radius as the origin. A delivered trigger is
+    // a scale prior only. It never writes a pattern or extends its lifetime.
+    public void AdvanceZoom(long at, float points, float pitch, float calibratedSlope = 0)
+    {
+        pending = [];
+        pendingAt = -1;
+        Recognized = false;
+        if (Recent(at) <= 0) { InvalidateView(); return; }
+        Projected = true;
+        // Approximate full-range plane ratios from close Sol crossing time
+        // times center speed / pitch. Bound an unverified scale extrapolation.
+        float full = 25 + 27 * Math.Clamp((pitch - .34f) / .645f, 0, 1);
+        float slope = calibratedSlope is >= .001f and <= .1f ? calibratedSlope : MathF.Log(full) / 99;
+        logChange = Math.Clamp(logChange + points * slope, -MathF.Log(4), MathF.Log(4));
+    }
 
     public void InvalidateView()
     {
         measuredAt = pendingAt = -1;
         pending = [];
         Recognized = false;
+        Projected = false;
+        logChange = 0;
     }
 
     public void Observe(float[] rings, long at)
@@ -29,7 +49,11 @@ public sealed class OrbitScale(OrbitLibrary? library = null)
         pending = (float[])rings.Clone();
         pendingAt = at;
         if (!stable) return;
-        (scale, Recognized) = known.Resolve(pending);
+        var fresh = known.Resolve(pending);
+        if (fresh.Scale == 0 && Projected && Recent(at) > 0) return;
+        (scale, Recognized) = fresh;
+        Projected = false;
+        logChange = 0;
         measuredAt = scale > 0 ? at : -1;
     }
 

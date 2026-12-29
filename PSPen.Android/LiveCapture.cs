@@ -54,6 +54,15 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     internal volatile bool OnMap;
     internal int TiltChanged;
     internal int ZoomChanged;
+    int zoomMilliPoints;
+    volatile float calibratedSlope;
+    internal void ZoomDelivered(int sign, int elapsed, Profile profile)
+    {
+        if (elapsed <= 0) return;
+        calibratedSlope = (float)profile.Camera.LogScalePerPoint;
+        Interlocked.Add(ref zoomMilliPoints, (int)Math.Round(sign * 99000d * elapsed / profile.Dial.Range(sign)));
+        Interlocked.Exchange(ref ZoomChanged, 1);
+    }
     long zoomChangedAt = -10000;
     long lastMap;
     internal static readonly OrbitLibrary Systems = new();
@@ -202,7 +211,10 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             if (Interlocked.Exchange(ref TiltChanged, 0) != 0) pitch?.TiltChanged();
             if (Interlocked.Exchange(ref ZoomChanged, 0) != 0)
             {
-                pitch?.Scale.InvalidateView();
+                float points = Interlocked.Exchange(ref zoomMilliPoints, 0) / 1000f;
+                if (pitch?.Recent(at) is { } tilt)
+                    pitch.Scale.AdvanceZoom(at, points, tilt, calibratedSlope);
+                else pitch?.Scale.InvalidateView();
                 zoomChangedAt = at;
             }
             if (OnMap)
@@ -244,6 +256,8 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             sample = sample with
             {
                 RelativeScale = pitch?.Scale.Recent(at) ?? 0,
+                ZoomCarry = pitch?.Scale.Projected == true && pitch.Scale.Recent(at) > 0 &&
+                    pitch.Recent(at) != null && at - zoomChangedAt >= 300,
                 PoseUncertain = sample.PoseUncertain || at - zoomChangedAt < 300 ||
                     pitch?.Recent(at) != null && pitch.Uncertain(at)
             };
