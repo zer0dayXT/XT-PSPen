@@ -80,7 +80,7 @@ def replay(exe,clip,tap,pitch,prior=None):
     return np.loadtxt(io.BytesIO(answer.stdout),delimiter=",",ndmin=2)
 
 
-def main(exes,tilt_gap):
+def main(exes,tilt_gap,cold=False):
     results = csv.writer(sys.stdout, lineterminator="\n")
     results.writerow(["clip", "start_s", "tracker", "frames", "usable_frames",
                       "usable_end", "end_features", "end_gradient", "arc_frames", "end_error_px"])
@@ -89,7 +89,9 @@ def main(exes,tilt_gap):
         for exe in exes:
             # Geometry 1 ignores the optional history argument. Geometry 2
             # can use it when the only fresh pitch available is the default.
-            if tilt_gap and expected is not None:
+            if cold and expected is not None:
+                a = replay(exe,frames,target,.76)
+            elif tilt_gap and expected is not None:
                 a = replay(exe,frames,target,.76,prior=.36)
             else:
                 a = replay(exe,frames,target,pitch)
@@ -131,8 +133,11 @@ def main(exes,tilt_gap):
 
 if __name__=="__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--tilt-gap", action="store_true",
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--cold", action="store_true",
+                     help="Start each window at the default ratio with no pitch history")
+    modes.add_argument("--tilt-gap", action="store_true",
                      help="Simulate a 15 s gap since a supported .36 tilt on the moving views")
     cli.add_argument("exes",nargs="+",help="SpatialReplay.dll builds to compare")
     args = cli.parse_args()
-    main(args.exes,args.tilt_gap)
+    main(args.exes,args.tilt_gap,args.cold)

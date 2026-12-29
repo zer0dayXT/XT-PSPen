@@ -571,6 +571,12 @@ public partial class PenService : AccessibilityService
         {
             if (profile.UseAssignments && signal.Gesture == Gesture.SideDrag && signal.Control == Control.RightStick)
                 v = profile.CameraDrag(v);
+            if (signal.Control == Control.RightStick && live is { } capture && Math.Abs(v.Y) > .04f)
+            {
+                proPitchAt = 0;
+                Interlocked.Exchange(ref capture.LatestProbe, null);
+                Interlocked.Exchange(ref capture.TiltChanged, 1);
+            }
             if (signal.SnapMs > 0)
             {
                 float travel = Vector2.Distance(map.Position(signal.Control), map.Deflect(signal.Control, v));

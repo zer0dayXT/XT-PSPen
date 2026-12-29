@@ -52,6 +52,8 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     volatile bool running, closing;
     internal volatile LiveJourney? Journey;
     internal volatile bool OnMap;
+    internal int TiltChanged;
+    long lastMap;
     LivePitch? pitch;
     internal sealed record Probe(float Ratio, long At);
     internal Probe? LatestProbe;
@@ -191,16 +193,20 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 history[nearest].CopyTo(pressed);
                 pinned = down;
             }
-            if (!OnMap) pitch = null;
-            else
+            // Brief reticle occlusions should not erase a good measurement.
+            // A deliberate right-stick tilt invalidates the old view immediately.
+            if (Interlocked.Exchange(ref TiltChanged, 0) != 0 || at - lastMap > 1600)
+                pitch = null;
+            if (OnMap)
             {
+                lastMap = at;
                 pitch ??= new LivePitch();
                 if (Interlocked.Exchange(ref LatestProbe, null) is { } probe && at - probe.At is >= -100 and < 500)
                     pitch.Observe(probe.Ratio, at);
             }
             if (Journey is not { } target)
             {
-                pitch?.ObserveIdle(current.Gray, at);
+                if (OnMap) pitch?.ObserveIdle(current.Gray, at);
                 return;
             }
             if (target.Tracker == null)
@@ -218,9 +224,11 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 var recent = target.DefaultPitch ? pitch?.Recent(at) : null;
                 var origin = pinned == target.TapTime ? pressed : history[best];
                 target.Tracker = new SpatialTracker(origin.Gray, target.Tap, target.Pitch, recent, origin.Fine);
-                if (target.Tracker.OrbitPitch is { } measured) pitch?.Observe(measured, at);
+                if ((target.Tracker.OrbitPitch ?? target.Tracker.ArcPitch) is { } measured)
+                    pitch?.Observe(measured, at);
                 string seed = target.Tracker.OrbitPitch != null ? "rings" :
-                    recent is <= .56f ? "history" : target.DefaultPitch ? "default" : "probe";
+                    target.Tracker.ArcPitch != null ? "arcs" :
+                    recent != null ? "history" : target.DefaultPitch ? "default" : "probe";
                 Android.Util.Log.Info("PSPen", $"Geometry 4 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero}");
             }
             var sample = target.Tracker.Observe(current.Gray, current.Fine);

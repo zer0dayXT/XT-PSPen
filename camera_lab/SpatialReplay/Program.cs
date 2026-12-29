@@ -3,6 +3,21 @@ using PSPen.Core;
 using System.Diagnostics;
 using System.Globalization;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["--poses"])
+{
+    using var stream = Console.OpenStandardInput();
+    byte[] rgba = new byte[960 * 600 * 4], frame = new byte[960 * 600];
+    while (stream.ReadByte() == 1)
+    {
+        stream.ReadExactly(rgba);
+        SpatialTracker.Gray(rgba, 960 * 4, frame);
+        var old = new SpatialTracker(frame, default, .76f).OrbitPitch;
+        long start = Stopwatch.GetTimestamp();
+        var pose = OrbitPerspective.Estimate(frame);
+        Console.WriteLine($"{old:F2},{pose:F2},{Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2}");
+    }
+    return;
+}
 var tap = new Vector2(float.Parse(args[0]), float.Parse(args[1]));
 float pitch = float.Parse(args[2]);
 // Optional experiment. Two earlier matching readings, then a 15 second

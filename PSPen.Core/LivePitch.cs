@@ -15,7 +15,8 @@ public sealed class LivePitch
     {
         if (at < nextProbe) return;
         nextProbe = at + 240;
-        if (LiveGeometry.OrbitPitch(image) is { } p) Observe(p, at);
+        if ((LiveGeometry.OrbitPitch(image) ?? OrbitPerspective.Estimate(image)) is { } p)
+            Observe(p, at);
     }
 
     public void ObserveMotion(SpatialSample sample, long at)

@@ -84,7 +84,7 @@ internal sealed class OrbitFlow
         if (anchors.Count > 0) centroid /= anchors.Count;
     }
 
-    static float Peak(byte[] image, int i, int step)
+    internal static float Peak(byte[] image, int i, int step)
     {
         int p = image[i];
         if (p < 5 || p > 95 || p < image[i - step] || p <= image[i + step]) return float.NaN;
@@ -95,7 +95,7 @@ internal sealed class OrbitFlow
         return (b - a) / (float)(a + b + p - floor);
     }
 
-    static float Neighbor(byte[] frame, int z, int step)
+    internal static float Neighbor(byte[] frame, int z, int step)
     {
         for (int j = -5; j <= 5; j++)
         {

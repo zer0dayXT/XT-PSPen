@@ -29,6 +29,7 @@ public sealed record SpatialSample(Vector2 Target, Vector2[] Features, float Con
     public bool BackgroundOnly { get; init; }
     public bool WaitingForMap { get; init; }
     public bool ArcConfirmed { get; init; }
+    public bool Reacquired { get; init; }
     public int FineMatches { get; init; }
     internal Vector2 DetailOffset { get; init; }
 }
@@ -48,9 +49,13 @@ public sealed class SpatialTracker
     readonly bool highTarget;
     readonly bool structured;
     public float? OrbitPitch { get; }
+    public float? ArcPitch { get; }
     readonly float? rememberedPitch;
     bool parallax;
     Key key;
+    Key? previousKey, recoveryKey;
+    byte[]? recoveryPixels;
+    Vector2? recoveryTarget;
     int keys = 1, age;
     Vector2 estimate, velocity;
     float scale = 1, verticalDrift;
@@ -63,10 +68,13 @@ public sealed class SpatialTracker
         highTarget = tap.Y < -300;
         structured = LiveGeometry.HasStructure(frame);
         OrbitPitch = structured ? LiveGeometry.OrbitPitch(frame) : null;
-        // A fresh measurement outranks history. Keep Geometry 1's ordinary
-        // view when there's no reliable indication of foreshortening.
-        rememberedPitch = recentPitch is >= .32f and <= .56f ? recentPitch : null;
-        k = LiveGeometry.Gradient(OrbitPitch ?? rememberedPitch ?? pitch);
+        // The default camera ratio is a placeholder, not a measured pose.
+        // If idle sampling has not locked yet, try the actual pen-down frame.
+        rememberedPitch = recentPitch is >= .32f and <= 1f && (structured || recentPitch <= .56f)
+            ? recentPitch : null;
+        if (structured && OrbitPitch == null && rememberedPitch == null && pitch == .76f)
+            ArcPitch = OrbitPerspective.Estimate(frame);
+        k = LiveGeometry.Gradient(OrbitPitch ?? rememberedPitch ?? ArcPitch ?? pitch);
         estimate = Original = tap;
         ValidateFine(fine);
         origin = key = new(frame, tap, fine);
@@ -313,7 +321,8 @@ public sealed class SpatialTracker
         bool wideMatch = false;
         int n = 0;
         var flat = new PlaneWarp(k, default);
-        var warp = new PlaneWarp(k, flat.Flatten(forecast) - scale * flat.Flatten(basis.Target), scale);
+        float magnification = basis == key ? scale : 1;
+        var warp = new PlaneWarp(k, flat.Flatten(forecast) - magnification * flat.Flatten(basis.Target), magnification);
         for (int id = 0; id < basis.Points.Length; id++)
         {
             var point = basis.Points[id];
@@ -411,7 +420,7 @@ public sealed class SpatialTracker
                     }
                 }
             }
-            if (basis == key && result.Reliable)
+            if (basis == key && Usable(result))
             {
                 if (result.PlaneTravel > 25 && result.Features.Length >= 14 &&
                     Math.Abs(gradient - k) > .000002f)
@@ -426,6 +435,29 @@ public sealed class SpatialTracker
             ? basis.Fine.Refine(fine, pairs[..n], indices[..n], basis.Target, result) : result;
     }
 
+    static bool Usable(SpatialSample sample) => sample.Reliable && sample.Features.Length >= 7;
+
+    // A previous reference can survive a HUD occlusion or a poor refresh.
+    // Demand moving, distributed evidence at the predicted position. A
+    // perfect registration of stationary background stars is insufficient.
+    SpatialSample? Relocalize(byte[] frame, Vector2 forecast)
+    {
+        SpatialSample? Try(Key basis)
+        {
+            var s = Match(basis, frame, forecast, 9);
+            return s is { Reliable: true, Features.Length: >= 10, Confidence: >= .72f,
+                PlaneTravel: >= 5, BackgroundOnly: false } && Vector2.Distance(s.Target, forecast) <= 32
+                ? s with { Reacquired = true } : null;
+        }
+        if (recoveryTarget is { } anchor)
+        {
+            recoveryKey ??= new Key(recoveryPixels!, anchor, null);
+            if (Try(recoveryKey) is { } closest) return closest;
+        }
+        if (previousKey != null && Try(previousKey) is { } recent) return recent;
+        return key != origin ? Try(origin) : null;
+    }
+
     public SpatialSample Observe(byte[] frame, byte[]? fine = null)
     {
         ValidateFine(fine);
@@ -438,7 +470,7 @@ public sealed class SpatialTracker
         return sample with
         {
             Target = sample.Target + sample.DetailOffset,
-            MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? 0
+            MeasuredPitch = parallax ? LiveGeometry.Pitch(k) : OrbitPitch ?? rememberedPitch ?? ArcPitch ?? 0
         };
     }
 
@@ -456,11 +488,13 @@ public sealed class SpatialTracker
             return nextArc;
         }
         var result = Match(key, frame, forecast, 6, fine);
-        if (!result.Reliable && !result.BackgroundOnly) result = Match(key, frame, estimate, 10, fine);
-        if (!result.Reliable && !result.BackgroundOnly && key != origin) result = Match(origin, frame, forecast, 8);
+        if (!Usable(result) && !result.BackgroundOnly)
+            result = Match(key, frame, estimate, 10, fine);
+        if (!Usable(result) && Relocalize(frame, forecast) is { } restored)
+            result = restored;
         bool initial = key == origin && age >= 3 && result.PlaneTravel < 5 &&
             Vector2.Distance(estimate, Original) < 5;
-        bool weak = !result.Reliable || result.Features.Length < 7;
+        bool weak = !Usable(result);
         if (Foreshortened && !weak && result.PlaneTravel >= 7 && result.Confidence >= .72f)
         {
             orbit ??= new OrbitFlow(key.Pixels, key.Target, k);
@@ -493,7 +527,7 @@ public sealed class SpatialTracker
         // few frames of a steep pan. Preserve the last trusted key and tap.
         // The servo releases immediately. A static re-match of the sky
         // cannot clear this latch, even if it has hundreds of matches.
-        if (Foreshortened && result.BackgroundOnly) waitingForMap = true;
+        if (result.BackgroundOnly) waitingForMap = true;
         if (waitingForMap)
         {
             if (weak || result.PlaneTravel < 4 || result.Confidence < .72f ||
@@ -501,10 +535,12 @@ public sealed class SpatialTracker
                 return result with { Target = estimate, Confidence = 0, BackgroundOnly = false, WaitingForMap = true };
             waitingForMap = false;
         }
-        if (!result.Reliable) return result;
+        // Never integrate a measurement rejected by the servo or let it
+        // become the basis of the next keyframe.
+        if (weak) return result with { Target = estimate, Confidence = 0 };
         // Re-register the original reference directly whenever it still
         // overlaps, instead of integrating frame-to-frame flow indefinitely.
-        if (key != origin && age % 10 == 0 && velocity.LengthSquared() > 1)
+        if (!result.Reacquired && key != origin && age % 10 == 0 && velocity.LengthSquared() > 1)
         {
             var direct = Match(origin, frame, result.Target, 6);
             if (direct.Reliable && direct.Features.Length >= 12 && Vector2.Distance(direct.Target, result.Target) < 15)
@@ -533,19 +569,31 @@ public sealed class SpatialTracker
         }
         velocity = Vector2.Lerp(velocity, result.Target - estimate, .65f);
         estimate = result.Target;
-        scale = result.Scale;
-        if (Vector2.Distance(estimate, key.Target) > 85 || result.Features.Length < 7 ||
+        if (!result.Reacquired) scale = result.Scale;
+        if (result.Reacquired || Vector2.Distance(estimate, key.Target) > 85 ||
             highTarget && (result.PlaneTravel > 78 || result.PlaneTravel > 32 && result.Features.Length < 18))
         {
             var next = new Key(frame, estimate, fine);
             if (next.Points.Length >= 8)
             {
+                if (!result.Reacquired && key != origin) previousKey = key;
                 key = next;
+                recoveryKey = null;
+                recoveryTarget = null;
                 scale = 1;
                 keys++;
                 orbit = null;
                 lastArc = -100;
             }
+        }
+        else if (result.Features.Length is >= 9 and <= 20 && result.Confidence >= .72f &&
+            result.PlaneTravel >= 7 && (recoveryTarget == null || Vector2.Distance(recoveryTarget.Value, estimate) >= 10))
+        {
+            // Save a short baseline before the remaining landmarks leave the
+            // search area. Keep the main key unchanged on healthy frames.
+            frame.CopyTo(recoveryPixels ??= new byte[frame.Length], 0);
+            recoveryTarget = estimate;
+            recoveryKey = null;
         }
         return verticalDrift == 0 ? result : result with
         {
