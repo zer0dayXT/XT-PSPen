@@ -34,7 +34,7 @@ public partial class PenService
         var action = new Notification.Action.Builder(Icon.CreateWithResource(this, Resource.Drawable.pen), "Stop mapping", stop).Build();
         var note = new Notification.Builder(this, channel)
             .SetSmallIcon(Resource.Drawable.pen)!
-            .SetContentTitle("PSPen Geometry 3 is mapping S Pen input")!
+            .SetContentTitle("PSPen Geometry 4 is mapping S Pen input")!
             .SetContentText("Tap to stop mapping in PXPlay.")!
             .SetOngoing(true)!.SetContentIntent(stop)!.AddAction(action)!.Build();
         manager.Notify(71, note);

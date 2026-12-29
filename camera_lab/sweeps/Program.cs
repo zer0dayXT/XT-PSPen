@@ -24,7 +24,10 @@ foreach (var track in tracks)
         var step = new Vector2(0, speed * dt);
         float k = a[i].K;
         float Error(Vector2 travel) => Math.Abs(a[i+5].Y - LiveGeometry.Predict(point, travel, k).Y);
-        float planeSpeed = VerticalForecast.Speed(a[i-9], a[i-6], a[i-3], a[i], speed);
+        var forecast = new VerticalForecast();
+        for (int j = i - 9; j <= i; j += 3)
+            forecast.Observe((long)Math.Round(a[j].Time * 1000), a[j].Y, a[j].K, speed);
+        float planeSpeed = forecast.Speed ?? speed;
         var proposed = new Vector2(0, planeSpeed * dt);
         bool approach = speed * point.Y < 0 && Math.Abs(speed) <= 850;
         errors.Add(new(track.Key.Clip, track.Key.Pass, proposed != step, approach, Error(step), Error(proposed)));
@@ -67,29 +70,3 @@ static double Percentile(float[] sorted, double p)
 
 readonly record struct Sample(int Frame, double Time, float Y, float K);
 readonly record struct Forecast(string Clip, int Pass, bool Adjusted, bool SlowApproach, float Old, float New);
-
-static class VerticalForecast
-{
-    // The local scale varies with screen row. Measure *all* three intervals
-    // on one plane, then project their median rate at the most recent row.
-    // A duplicated frame or a long frame step can bias one interval.
-    public static float Speed(Sample a, Sample b, Sample c, Sample d, float fallback)
-    {
-        float k = d.K;
-        if (k < .00095f || Math.Abs(fallback) > 1600) return fallback;
-        float Rate(Sample left, Sample right)
-        {
-            double dt = right.Time - left.Time;
-            float l = 1 + k * left.Y, r = 1 + k * right.Y;
-            if (dt is < .038 or > .065 || l < .15f || r < .15f) return 0;
-            return (right.Y - left.Y) / (l * r * (float)dt);
-        }
-        float u = Rate(a,b), v = Rate(b,c), w = Rate(c,d);
-        float lo = Math.Min(u, Math.Min(v, w)), hi = Math.Max(u, Math.Max(v, w));
-        // Avoid averaging across a pause, reversal or strong speed change.
-        if (!(lo > 0 && lo > .56f * hi || hi < 0 && hi < .56f * lo)) return fallback;
-        float median = u + v + w - lo - hi;
-        float depth = 1 + k * d.Y;
-        return median * depth * depth;
-    }
-}
