@@ -216,6 +216,7 @@ public partial class PenService : AccessibilityService
                 $"tap={profile.Bindings[Gesture.Tap]}, map speed={profile.MapSpeed}, sensitivity={profile.Sensitivity}, dead zone={profile.DeadZone}, travel={profile.Travel}");
             Capture(true);
             mapping = true;
+            StartZoomPad();
             StartScans();
             AirCommand.Mapping(reader.UsesButtonInAir);
             if (reader.HasHover)
@@ -513,9 +514,10 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
-            if (live!=null) return $"Zoom ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
+            string zoomMode = zoomPad?.Ready == true ? "Smooth" : "Zoom";
+            if (live!=null) return $"{zoomMode} ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
             if (TapExperiment && !BlockedCapture)
-                return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
+                return $"{zoomMode} ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
             return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit

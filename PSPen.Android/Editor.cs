@@ -268,6 +268,9 @@ public partial class MainActivity
             var rotate = new CheckBox(this) { Text = "Hold the button and circle to zoom", Checked = p.Dial.Enabled };
             rotate.CheckedChange += (_, e) => p.Dial.Enabled = e.IsChecked;
             form.AddView(rotate);
+            var smooth = new CheckBox(this) { Text = "Smooth zoom with analog triggers", Checked = p.Dial.Smooth };
+            smooth.CheckedChange += (_, e) => p.Dial.Smooth = e.IsChecked;
+            form.AddView(smooth);
             Label(form, "Replaces L2/R2 swipes, trigger shortcuts and button + ↻. Turn off to restore them. Set the current zoom estimate and the time each trigger takes to cover the full range.", 14, Subtle);
             Slider("Zoom estimate", 1, 100, p.Dial.Percent, v =>
             {
@@ -277,7 +280,7 @@ public partial class MainActivity
             Slider("R2 · zoom in", ZoomHold.MinRange, 15000, p.Dial.InMs, v => p.Dial.InMs = v, v => $"{v} ms");
             Slider("L2 · zoom out", ZoomHold.MinRange, 15000, p.Dial.OutMs, v => p.Dial.OutMs = v, v => $"{v} ms");
             Slider("Zoom per full circle", 5, 50, p.ZoomPerCircle, v => p.ZoomPerCircle = v, v => $"{v}%");
-            Label(form, "The Pro preset uses short presses. If a turn goes too far, reduce that direction’s time. Use Tune zoom to sync the dial at either limit.", 14, Subtle);
+            Label(form, "Smooth uses a temporary Shizuku gamepad while mapping. Turn it off to use touch zoom. R2 and L2 times apply to touch zoom only. Use Tune zoom to sync the dial at either limit.", 14, Subtle);
             Label(form, "Camera timing", 20, Mint, true);
             var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
             form.AddView(offline);

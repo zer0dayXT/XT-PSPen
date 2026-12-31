@@ -11,11 +11,58 @@ public partial class PenService
     long lastPulse = -1000;
     int angularSteps, pulseCount, inTime, outTime;
     bool waitingForUp;
+    ZoomPad? zoomPad;
+    bool analogTurn;
+    double observedTravel;
+
+
+    void StartZoomPad()
+    {
+        if (!profile.UseAssignments || !profile.ProCamera || !profile.Dial.Enabled || !profile.Dial.Smooth) return;
+        var pad = zoomPad = new ZoomPad();
+        pad.Start(ok => ui.Post(() =>
+        {
+            if (pad != zoomPad || !mapping) return;
+            Android.Util.Log.Info("PSPen", $"Smooth zoom ready={ok}");
+            if (!ok)
+            {
+                if (analogTurn) EndAnalog();
+                zoomPad = null;
+                Toast.MakeText(this, "Analog gamepad unavailable. Using touch zoom.", ToastLength.Short)!.Show();
+            }
+            RefreshZoom();
+        }));
+    }
+
+    void ReadAnalog()
+    {
+        if (zoomPad == null) return;
+        double total = zoomPad.Travel;
+        if (total == observedTravel) return;
+        double before = profile.Dial.Estimated;
+        profile.Dial.Travel(profile.Zoom, total - observedTravel);
+        observedTravel = total;
+        live?.ZoomDelivered(before, profile);
+    }
+
+    void EndAnalog()
+    {
+        zoomPad?.Stop();
+        ReadAnalog();
+        analogTurn = false;
+        direction = 0;
+        FinishWatch(0);
+        Android.Util.Log.Info("PSPen", $"Smooth turn steps={angularSteps} estimate={profile.Dial.Percent}%");
+        angularSteps = 0;
+        profile.Dial.Anchor();
+        if (mapping) SaveZoom();
+    }
 
     void Turn(Signal signal)
     {
         if (signal.End)
         {
+            if (analogTurn) { EndAnalog(); return; }
             direction = pendingTurn = 0;
             ReleaseTrigger();
             if (mapping)
@@ -27,9 +74,16 @@ public partial class PenService
         }
         if (!mapping || !profile.Dial.Enabled || !map.Ready(signal.Control)) return;
         int sign = Math.Sign(signal.ZoomDelta);
+        if (analogTurn) ReadAnalog();
         if (direction == 0 || direction != sign)
         {
             if (!RemoteFocused()) { Close(); return; }
+            if (direction == 0 && !waitingForUp && zoomPad?.Ready == true)
+            {
+                analogTurn = true;
+                observedTravel = zoomPad.Travel;
+                controller?.Release();
+            }
             // The camera can change even with a saturated zoom readout.
             response = new();
             Watch(System.Numerics.Vector2.Zero);
@@ -42,7 +96,12 @@ public partial class PenService
         angularSteps += signal.ZoomDelta;
         if (waitingForUp) { pendingTurn += signal.ZoomDelta; return; }
         profile.Dial.Request(profile.ZoomSteps(signal.ZoomDelta));
-        DriveZoom();
+        if (analogTurn)
+        {
+            if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
+            zoomPad!.Turn(profile.ZoomSteps(signal.ZoomDelta));
+        }
+        else DriveZoom();
         RefreshZoom();
     }
 
@@ -133,6 +192,13 @@ public partial class PenService
 
     void StopZoom()
     {
+        if (analogTurn)
+        {
+            EndAnalog();
+            Storage.SaveProfiles(this, session);
+        }
+        zoomPad?.Stop(dispose: true);
+        zoomPad = null;
         zoomTimer.RemoveCallbacksAndMessages(null);
         heldTrigger = direction = pendingTurn = 0;
         lastPulse = -1000;

@@ -91,6 +91,7 @@ internal sealed class TurnZoom(float minimumDiameter)
 public sealed class ZoomDial
 {
     public bool Enabled { get; set; } = true;
+    public bool Smooth { get; set; } = true;
     public int InMs { get; set; } = 3000;
     public int OutMs { get; set; } = 3000;
     double target = 50;
@@ -120,8 +121,11 @@ public sealed class ZoomDial
     }
 
     public void Delivered(SnapZoom zoom, int sign, long ms)
+        => Travel(zoom, sign * ms / (double)Range(sign));
+
+    public void Travel(SnapZoom zoom, double fraction)
     {
-        double raw = Estimated + sign * ms * 99.0 / Range(sign);
+        double raw = Estimated + fraction * 99;
         SetEstimate(zoom, raw);
         // Debit the full delivered time even when the displayed zoom saturates.
         target += Estimated - raw;
