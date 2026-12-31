@@ -4,9 +4,13 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 7 · 0.54-geometry7
+### PSPen Geometry 10 · 0.57-geometry10
 
-Geometry 7 updates the Geometry app in place. The previous build is tagged `geometry-6`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 10 branches directly from `geometry-7`. The previous experiment is preserved at `geometry-9`. Sharpshooter remains a separate installation. Use one mapper at a time.
+
+Geometry 7 controls Live movement and confirms arrival. Geometry 8 and 9 predictions run in [shadow mode](camera_lab/geometry10/README.md) for comparison. They cannot extend a hold or confirm a selection.
+
+The PS5 Pro zoom estimate starts at the confirmed fully zoomed-out view for this upgrade. A full sweep now uses 908 ms of trigger time in each direction. Zoom-in timing is provisional. At the default 25% per turn, four complete turns should span the range. Check whether the camera reaches its limits near 1% and 100%.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
 2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
