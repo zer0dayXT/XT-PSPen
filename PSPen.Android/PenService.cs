@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 10",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 11",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -207,7 +207,7 @@ public partial class PenService : AccessibilityService
             if (!Authorized) { StopWithMessage("Authorize PSPen in Shizuku first."); return; }
             if (map.Targets.Count == 0) { StartCalibration(); return; }
             blockedOutput = false;
-            controller = new Controller(map, SendToGame);
+            controller = new Controller(map, SendToGame, () => NativeSticksActive);
             session = Storage.LoadProfiles(this);
             profile = session.Active;
             reader = new PenReader(profile, Dispatch, session, SaveZoom);
@@ -309,7 +309,7 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 10", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 11", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -376,6 +376,9 @@ public partial class PenService : AccessibilityService
                 fleetButton = Tool("Fleet auto", CycleFleet);
                 row.AddView(fleetButton);
                 FleetChanged(fleetVisible);
+#if PSPEN_STICK_TEST
+                row.AddView(Tool("Compare", CompareSticks));
+#endif
 #if PSPEN_PAN_TEST
                 // Device tests enter at the recognized tap callback, bypassing
                 // the physical pen. Each test starts with no pending Cross.
@@ -514,7 +517,7 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
-            string zoomMode = zoomPad?.Ready == true ? "Smooth" : "Zoom";
+            string zoomMode = (NativeSticksActive ? "Pad · " : "") + (SmoothZoom ? "Smooth" : "Zoom");
             if (live!=null) return $"{zoomMode} ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
             if (TapExperiment && !BlockedCapture)
                 return $"{zoomMode} ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";

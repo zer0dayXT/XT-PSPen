@@ -26,6 +26,7 @@ public sealed class Profile
     public int Sensitivity { get; set; } = 100;
     public int MapSpeed { get; set; }
     public int LiveSpeedPercent { get; set; } = 200;
+    public bool NativeSticks { get; set; } = true;
     public int MapHoverSpeed { get; set; } = 14;
     public int RightStickPercent { get; set; } = 65;
     public int ZoomPerCircle { get; set; } = 25;

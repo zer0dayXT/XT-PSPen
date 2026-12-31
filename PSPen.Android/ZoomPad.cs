@@ -11,7 +11,7 @@ namespace PSPen.Droid;
 internal sealed class ZoomPad
 {
     const string Register = """
-        {"id":1,"command":"register","name":"PSPen Zoom","vid":4802,"pid":2007,"bus":"usb","configuration":[{"type":"UI_SET_EVBIT","data":[1,3]},{"type":"UI_SET_KEYBIT","data":[304,305,307,308,310,311,314,315]},{"type":"UI_SET_ABSBIT","data":[0,1,9,10]}],"abs_info":[{"code":0,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":1,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":9,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":10,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}}]}
+        {"id":1,"command":"register","name":"PSPen Zoom","vid":4802,"pid":2007,"bus":"usb","configuration":[{"type":"UI_SET_EVBIT","data":[1,3]},{"type":"UI_SET_KEYBIT","data":[304,305,307,308,310,311,314,315]},{"type":"UI_SET_ABSBIT","data":[0,1,2,5,9,10]}],"abs_info":[{"code":0,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":1,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":2,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":5,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":9,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":10,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}}]}
         """;
 
     // Shizuku 13.1.5 ships this legacy process entry point without a public
@@ -42,7 +42,9 @@ internal sealed class ZoomPad
         {
             using var dev = InputDevice.GetDevice(id);
             if (dev?.Name == "PSPen Zoom" && dev.VendorId == 4802 && dev.ProductId == 2007 &&
-                dev.GetMotionRange(Axis.Ltrigger) != null && dev.GetMotionRange(Axis.Rtrigger) != null)
+                dev.GetMotionRange(Axis.Ltrigger) != null && dev.GetMotionRange(Axis.Rtrigger) != null &&
+                dev.GetMotionRange(Axis.X) != null && dev.GetMotionRange(Axis.Y) != null &&
+                dev.GetMotionRange(Axis.Z) != null && dev.GetMotionRange(Axis.Rz) != null)
                 return true;
         }
         return false;
@@ -50,6 +52,22 @@ internal sealed class ZoomPad
 
     readonly object gate = new();
     readonly AnalogZoom axis = new();
+    StickAxes sticks;
+    long lastHeartbeat;
+    public void Heartbeat()
+    {
+        lock (gate) lastHeartbeat = SystemClock.UptimeMillis();
+    }
+
+    public void Stick(StickAxes value)
+    {
+        lock (gate)
+        {
+            if (!ready || closing) return;
+            sticks = value;
+            Monitor.Pulse(gate);
+        }
+    }
     bool closing, ready, stop;
     public bool Ready { get { lock (gate) return ready && !closing; } }
     public double Travel { get { lock (gate) return axis.Travel; } }
@@ -85,12 +103,12 @@ internal sealed class ZoomPad
         stream.Flush();
     }
 
-    static void Report(Stream stream, int signed)
+    static void Report(Stream stream, int signed, StickAxes axes = default)
     {
         int right = Math.Max(0, signed), left = Math.Max(0, -signed);
         Write(stream, $$"""
             {"id":1,"command":"updateTimeBase"}
-            {"id":1,"command":"inject","events":[3,9,{{right}},3,10,{{left}},0,0,0]}
+            {"id":1,"command":"inject","events":[3,0,{{axes.X}},3,1,{{axes.Y}},3,2,{{axes.Z}},3,5,{{axes.Rz}},3,9,{{right}},3,10,{{left}},0,0,0]}
             """);
     }
 
@@ -106,37 +124,47 @@ internal sealed class ZoomPad
                 lock (gate) if (closing) return;
                 Thread.Sleep(50);
             }
-            if (!Attached()) throw new IOException("Trigger axes unavailable");
+            if (!Attached()) throw new IOException("Gamepad axes unavailable");
             Report(stream, 0);
+            Heartbeat();
             lock (gate) ready = !closing;
             status(true);
             long next = 0;
             int sent = 0, peak = 0, changes = 0;
+            StickAxes previous = default;
             try
             {
                 while (true)
                 {
                     int level;
+                    StickAxes current;
                     lock (gate)
                     {
                         if (closing) break;
                         long now = SystemClock.UptimeMillis();
-                        if (!stop && now < next)
+                        if (sticks != default && now - lastHeartbeat > 400)
+                            throw new IOException("Stick heartbeat expired");
+                        current = sticks;
+                        if (current == previous && !stop && now < next)
                         {
                             Monitor.Wait(gate, (int)(next - now));
                             continue;
                         }
-                        level = stop ? 0 : axis.Tick(now);
+                        level = stop ? 0 : now < next ? sent : axis.Tick(now);
                         stop = false;
-                        next = now + 16;
-                        if (level == 0 && sent == 0)
+                        if (now >= next) next = now + 16;
+                        if (level == 0 && sent == 0 && current == previous)
                         {
-                            Monitor.Wait(gate, 500);
+                            Monitor.Wait(gate, current == default ? 500 : 50);
                             continue;
                         }
                     }
+                    if (level == sent && current == previous) continue;
+                    Report(stream, level, current);
+                    if (previous != default && current == default)
+                        Android.Util.Log.Info("PSPen", "Native sticks neutral");
+                    previous = current;
                     if (level == sent) continue;
-                    Report(stream, level);
                     sent = level;
                     peak = Math.Max(peak, Math.Abs(sent));
                     changes++;
@@ -147,11 +175,16 @@ internal sealed class ZoomPad
                     }
                 }
             }
-            finally { Report(stream, 0); }
+            finally
+            {
+                Report(stream, 0);
+                // Give Android and PXPlay a frame to consume neutral before EOF.
+                Thread.Sleep(40);
+            }
         }
         catch (Exception ex)
         {
-            Android.Util.Log.Warn("PSPen", $"Analog zoom unavailable: {ex}");
+            Android.Util.Log.Warn("PSPen", $"Analog gamepad unavailable: {ex}");
             lock (gate) ready = false;
             status(false);
         }

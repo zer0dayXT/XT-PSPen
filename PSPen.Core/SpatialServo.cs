@@ -9,10 +9,10 @@ public readonly record struct Guidance(DrivePhase Phase, Vector2 Stick, Vector2 
 // One command stream per target. Times are frame timestamps in uptime ms.
 // An inactive or failed stream never coasts on a previous command.
 public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearning? learning = null,
-    int estimatedZoom = 50, bool modelFirst = false, bool shadowRecovery = false)
+    int estimatedZoom = 50, bool modelFirst = false, bool shadowRecovery = false, bool nativeSticks = false)
 {
     // Keep the original video-only controller available for paired replays.
-    public MotionPlan? Plan { get; } = modelFirst ? new(estimatedZoom) : null;
+    public MotionPlan? Plan { get; } = modelFirst ? new(estimatedZoom, nativeSticks) : null;
     public PanHint? Hint { get; private set; }
     public int Bridges { get; private set; }
     public int SparseRecoveries { get; private set; }
@@ -325,6 +325,8 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         aim.Y /= projectedPitch;
         static float Axis(float v) => MathF.CopySign(MathF.Sqrt(Math.Abs(v)), v);
         float power = stop.Length() switch { < 35 => .08f, < 70 => .10f, < 115 => .12f, < 180 => .14f, _ => .16f };
+        if (nativeSticks && stop.Length() < 35)
+            power = Math.Clamp(stop.Length() / 400, StickAxes.Fine, .08f);
         // At high magnification or on a lone orbit a fast frame step can
         // move the line outside the correspondence search before braking.
         if (highTarget && (sample.Orbit || projectedPitch > .85f ||

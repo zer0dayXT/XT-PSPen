@@ -16,13 +16,14 @@ internal sealed class TouchOutput(Action<string> failure)
     int generation;
     Vector2? active;
     ShizukuBinderWrapper? input;
+    internal ZoomPad? Pad { get; set; }
 
     public void Send(Touch sample)
     {
         lock (queue)
         {
             if (sample is { Phase: Phase.Move, Delay: 0 } &&
-                queue.Last?.Value is { Phase: Phase.Move, Delay: 0 })
+                queue.Last?.Value is { Phase: Phase.Move, Delay: 0 } previous && sample.Axis == previous.Axis)
                 queue.RemoveLast();
             queue.AddLast(sample);
             if (running) return;
@@ -37,6 +38,7 @@ internal sealed class TouchOutput(Action<string> failure)
         {
             generation++;
             queue.Clear();
+            Pad?.Stick(default);
             Monitor.PulseAll(queue);
             if (running || active != null) Send(new(Phase.Cancel, default));
         }
@@ -78,7 +80,7 @@ internal sealed class TouchOutput(Action<string> failure)
                 if (version != generation) continue;
                 // During the initial neutral dwell a hover may change direction
                 // or stop altogether. Never send the obsolete first deflection.
-                if (lastPhase == Phase.Down && next is { Phase: Phase.Move, Delay: Controller.SettleMs } &&
+                if (lastPhase == Phase.Down && next is { Phase: Phase.Move, Delay: Controller.SettleMs, Axis: Control.Off } &&
                     (queue.First?.Value is { Phase: Phase.Move or Phase.Cancel, Delay: 0 } ||
                      queue.First?.Value.UpdatedDelay?.Invoke() == 0))
                     continue;
@@ -92,11 +94,25 @@ internal sealed class TouchOutput(Action<string> failure)
                 }
                 if (next.Phase == Phase.Down) active = next.Position;
                 long sentAt = SystemClock.UptimeMillis();
-                Deliver(next);
+                if (next.Axis != Control.Off)
+                {
+                    lock (queue)
+                    {
+                        if (version != generation) continue;
+                        if (Pad is not { Ready: true } pad)
+                        {
+                            if (next.Deflection == default) continue;
+                            throw new IOException("Gamepad unavailable");
+                        }
+                        pad.Stick(StickAxes.From(next.Axis, next.Deflection));
+                    }
+                }
+                else Deliver(next);
                 if (next.Phase == Phase.Down) downAt = sentAt;
                 if (next.Phase == Phase.Up) next.Elapsed?.Invoke((int)(sentAt - downAt));
-                active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
-                if (next.Phase == Phase.Move && lastPhase == Phase.Move && next.Delay > 0)
+                active = next.Axis != Control.Off || next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;
+                if (next.Phase == Phase.Move && lastPhase == Phase.Move &&
+                    (next.Delay > 0 || next.UpdatedDelay != null))
                 {
                     next.Elapsed?.Invoke((int)(sentAt - lastSentAt));
                     Android.Util.Log.Info("PSPen", $"Stick requested {next.Delay} ms, sent {sentAt - lastSentAt} ms");
@@ -115,12 +131,13 @@ internal sealed class TouchOutput(Action<string> failure)
             catch (Exception ex)
             {
                 Android.Util.Log.Error("PSPen", ex.ToString());
+                Pad?.Stick(default);
                 if (active.HasValue)
                     try { Deliver(new(Phase.Cancel, active.Value)); } catch { /* binder lost */ }
                 input = null;
                 active = null;
                 lock (queue) { queue.Clear(); running = false; }
-                ui.Post(() => failure("Touch delivery failed. Check Shizuku and retry."));
+                ui.Post(() => failure("Controller delivery failed. Check Shizuku and retry."));
                 return;
             }
         }

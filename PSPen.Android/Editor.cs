@@ -235,6 +235,10 @@ public partial class MainActivity
             point.CheckedChange += (_, e) => motion.Enabled = e.IsChecked;
             form.AddView(motion);
             Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
+            var sticks = new CheckBox(this) { Text = "Native analog sticks · PS5 Pro", Checked = p.NativeSticks };
+            sticks.CheckedChange += (_, e) => p.NativeSticks = e.IsChecked;
+            form.AddView(sticks);
+            Label(form, "Pad on the toolbar means both sticks use the Shizuku gamepad. Turn this off to use Geometry 10 touch sticks. Smooth zoom is independent.", 14, Subtle);
             Slider("Live tap speed", 5, 20, p.LiveSpeedPercent / 10, v => p.LiveSpeedPercent = v * 10, v => $"{v / 10f:F1}×");
             Label(form, "Live slows down when tracking weakens. It learns which prediction works best on this tablet. Only numeric summaries are saved.", 14, Subtle);
             ActionButton(form, "Reset Live learning", () =>

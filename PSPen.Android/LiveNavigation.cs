@@ -5,13 +5,13 @@ using PSPen.Core;
 namespace PSPen.Droid;
 
 internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed,
-    LiveLearning learning, int zoom, TravelMemory memory)
+    LiveLearning learning, int zoom, TravelMemory memory, bool nativeSticks)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
     internal readonly bool DefaultPitch = fallback;
-    internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom, modelFirst: true);
+    internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom, modelFirst: true, nativeSticks: nativeSticks);
     internal ShadowNavigation? Shadow = new(pitch, speed, learning, zoom, memory);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal long Last = SystemClock.UptimeMillis(), LastLog;
@@ -118,11 +118,11 @@ public partial class PenService
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent, shadowMemory);
+            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent, shadowMemory, NativeSticksActive);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;
-        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.Dial.Percent}");
+        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.Dial.Percent} nativeSticks={NativeSticksActive}");
         void Watchdog()
         {
             if (live?.Journey != target) return;

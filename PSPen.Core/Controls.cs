@@ -70,13 +70,15 @@ public sealed class Calibration
 
 public enum Phase { Down, Move, Up, Cancel }
 public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null,
-    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, bool TimeFromDown = false);
+    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, bool TimeFromDown = false,
+    Control Axis = Control.Off, Vector2 Deflection = default);
 
-public sealed class Controller(Calibration map, Action<Touch> send)
+public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? nativeSticks = null)
 {
     public const int SpeedMs = 600;
     public const int TriangleTapMs = 100;
     Control held;
+    Control axis;
     Vector2 last;
     void Emit(Phase phase, Vector2 p, int delay = 0) => send(new(phase, last = p, delay));
 
@@ -109,9 +111,11 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         {
             Release();
             held = key;
-            Emit(Phase.Down, map.Position(key));
+            axis = nativeSticks?.Invoke() == true ? key : Control.Off;
+            if (axis == Control.Off) Emit(Phase.Down, map.Position(key));
         }
-        Emit(Phase.Move, map.Deflect(key, direction), first && settle ? SettleMs : 0);
+        if (axis != Control.Off) send(new(Phase.Move, default, Axis: axis, Deflection: direction));
+        else Emit(Phase.Move, map.Deflect(key, direction), first && settle ? SettleMs : 0);
     }
 
     // Let Android establish the neutral contact before deflecting. Immediate
@@ -124,6 +128,14 @@ public sealed class Controller(Calibration map, Action<Touch> send)
         if (!Calibration.IsStick(key) || !map.Ready(key) || duration <= 0)
             throw new ArgumentException("A timed pan requires a calibrated stick and positive duration.");
         Release();
+        if (nativeSticks?.Invoke() == true)
+        {
+            int measured = duration;
+            send(new(Phase.Move, default, Axis: key, Deflection: direction));
+            send(new(Phase.Move, default, duration, () => completed(measured),
+                ms => measured = ms, updatedDuration, Axis: key));
+            return;
+        }
         var center = map.Position(key);
         Emit(Phase.Down, center);
         Emit(Phase.Move, map.Deflect(key, direction), SettleMs);
@@ -135,6 +147,12 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     public void Release(bool cancel = false)
     {
         if (held == Control.Off) return;
+        if (axis != Control.Off)
+        {
+            send(new(Phase.Up, default, Axis: axis));
+            axis = held = Control.Off;
+            return;
+        }
         if (!cancel) Emit(Phase.Move, map.Position(held));
         Emit(cancel ? Phase.Cancel : Phase.Up, last);
         held = Control.Off;

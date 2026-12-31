@@ -15,20 +15,45 @@ public partial class PenService
     bool analogTurn;
     double observedTravel;
 
+#if !PSPEN_STICK_TEST
+    bool NativeSticksActive => output.Pad?.Ready == true;
+#endif
+    bool SmoothZoom => profile.Dial.Enabled && profile.Dial.Smooth && zoomPad?.Ready == true;
 
     void StartZoomPad()
     {
-        if (!profile.UseAssignments || !profile.ProCamera || !profile.Dial.Enabled || !profile.Dial.Smooth) return;
+#if PSPEN_STICK_TEST
+        benchTouch = false;
+        testIndex = 0;
+#endif
+        if (!profile.UseAssignments || !profile.ProCamera ||
+            !(profile.Dial.Enabled && profile.Dial.Smooth || profile.NativeSticks)) return;
         var pad = zoomPad = new ZoomPad();
+        void KeepAlive()
+        {
+            if (pad != zoomPad || !mapping || !pad.Ready) return;
+            pad.Heartbeat();
+            ui.PostDelayed(KeepAlive, 100);
+        }
         pad.Start(ok => ui.Post(() =>
         {
             if (pad != zoomPad || !mapping) return;
-            Android.Util.Log.Info("PSPen", $"Smooth zoom ready={ok}");
+            Android.Util.Log.Info("PSPen", $"Smooth zoom ready={SmoothZoom} nativeSticks={ok && profile.NativeSticks}");
             if (!ok)
             {
+                if (output.Pad == pad)
+                {
+                    StopWithMessage("Gamepad disconnected. Check Shizuku and restart PSPen.");
+                    return;
+                }
                 if (analogTurn) EndAnalog();
                 zoomPad = null;
-                Toast.MakeText(this, "Analog gamepad unavailable. Using touch zoom.", ToastLength.Short)!.Show();
+                Toast.MakeText(this, "Gamepad unavailable. Using touch controls.", ToastLength.Short)!.Show();
+            }
+            else if (profile.NativeSticks)
+            {
+                output.Pad = pad;
+                KeepAlive();
             }
             RefreshZoom();
         }));
@@ -78,10 +103,10 @@ public partial class PenService
         if (direction == 0 || direction != sign)
         {
             if (!RemoteFocused()) { Close(); return; }
-            if (direction == 0 && !waitingForUp && zoomPad?.Ready == true)
+            if (direction == 0 && !waitingForUp && SmoothZoom)
             {
                 analogTurn = true;
-                observedTravel = zoomPad.Travel;
+                observedTravel = zoomPad!.Travel;
                 controller?.Release();
             }
             // The camera can change even with a saturated zoom readout.
@@ -198,6 +223,7 @@ public partial class PenService
             Storage.SaveProfiles(this, session);
         }
         zoomPad?.Stop(dispose: true);
+        output.Pad = null;
         zoomPad = null;
         zoomTimer.RemoveCallbacksAndMessages(null);
         heldTrigger = direction = pendingTurn = 0;

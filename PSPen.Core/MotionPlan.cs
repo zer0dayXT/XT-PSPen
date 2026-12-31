@@ -18,8 +18,10 @@ public sealed record PanHint(long At, Vector2 Point, Vector2 PlaneVelocity, floa
 // One rest-to-rest pass. Integrate changes to the commanded ground velocity.
 // A new deflection changes only the incremental velocity, never restarts
 // acceleration on the entire stream or moves the original tap to a feature.
-public sealed class MotionPlan(int zoom)
+public sealed class MotionPlan(int zoom, bool nativeSticks = false)
 {
+    Vector2 Velocity(Vector2 command, float pitch) => nativeSticks
+        ? StickAxes.Velocity(command, pitch, zoom) : SolResponse.Velocity(command, pitch, zoom);
     readonly record struct Edge(long Time, Vector2 Delta);
     readonly List<Edge> edges = new(8);
     Vector2 commanded, issued, visible, estimate, observation, reference;
@@ -149,11 +151,11 @@ public sealed class MotionPlan(int zoom)
         float factor = 1 + k * estimate.Y;
         float ScreenRate(float power)
         {
-            var plane = SolResponse.Velocity(direction * power, pitch, zoom) * new Vector2(1, pitch);
+            var plane = Velocity(direction * power, pitch) * new Vector2(1, pitch);
             return (plane + estimate * (k * plane.Y)).Length() * factor * Gain;
         }
         if (VideoFallback || ScreenRate(maximum) <= 850) return maximum;
-        float low = .08f;
+        float low = nativeSticks ? StickAxes.Fine : .08f;
         for (int i = 0; i < 7; i++)
         {
             float mid = (low + maximum) / 2;
@@ -165,7 +167,7 @@ public sealed class MotionPlan(int zoom)
 
     internal void Command(Vector2 stick, Vector2 stop, float k, float pitch, long now)
     {
-        var speed = SolResponse.Velocity(stick, pitch, zoom);
+        var speed = Velocity(stick, pitch);
         if (speed != commanded)
         {
             issued += commanded * ((now - sentAt) * .001f);
