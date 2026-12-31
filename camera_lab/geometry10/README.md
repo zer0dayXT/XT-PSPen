@@ -2,7 +2,9 @@
 
 Geometry 10 descends from Geometry 7 at `062ed9b`. Geometry 9 is saved at `5d2089b`. There is no Timed only output path. Live uses the Geometry 7 tracker, stick decisions and selection gates.
 
-## Zoom reference
+## Zoom reference for 0.57, superseded in 0.58
+
+See the [PS5b analysis and physical pulse tests](zoom.md) for the current calibration. The following records the original baseline.
 
 The player confirmed the fully zoomed-out PS5 Pro view while Geometry 9 still reported 70%. Between the last 100% reading and pause, the 46 recorded contacts totaled 1,222 ms L2 and 314 ms R2. The net 908 ms explains a drop of roughly 30 points with the former 3,000 ms range. The 100% starting value came from the dial. Reversals, endpoint saturation, trigger latency and any missed commands add uncertainty. This measures delivered contact time, not optical magnification. Zoom in uses the same provisional range until a reverse sweep is measured.
 
