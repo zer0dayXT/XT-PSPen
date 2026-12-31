@@ -90,6 +90,7 @@ internal sealed class TouchOutput(Action<string> failure)
                 if (next.Phase == Phase.Down) active = next.Position;
                 long sentAt = SystemClock.UptimeMillis();
                 Deliver(next);
+                next.Dispatched?.Invoke(sentAt);
                 if (next.Phase == Phase.Down) downAt = sentAt;
                 if (next.Phase == Phase.Up) next.Elapsed?.Invoke((int)(sentAt - downAt));
                 active = next.Phase is Phase.Up or Phase.Cancel ? null : next.Position;

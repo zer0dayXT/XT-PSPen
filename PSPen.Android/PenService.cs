@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 8",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 9",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -175,6 +175,7 @@ public partial class PenService : AccessibilityService
     void Pause()
     {
         mapping = false;
+        timedOnly = false;
         StopScans();
         var video=live;
         live=null;
@@ -308,7 +309,7 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 8", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : timedOnly ? "Ⅱ  Timed" : "Ⅱ  Pause") : "▶  Geometry 9", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -332,7 +333,10 @@ public partial class PenService : AccessibilityService
             row.AddView(sensitivity);
             row.AddView(Tool("+", () => Adjust(true)));
             if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove)
+            {
                 row.AddView(Tool($"Live {active.LiveSpeedPercent/100f:F1}×", RequestLive));
+                row.AddView(Tool("Timed only", StartTimed));
+            }
             if (active.UsingMap && active.TapToMove)
                 row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
                 {
@@ -514,6 +518,7 @@ public partial class PenService : AccessibilityService
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
             if (live!=null) return $"Zoom ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
+            if (timedOnly) return $"Zoom ≈{shown}%{request}  ·  Timed {profile.LiveSpeedPercent/100f:F1}×";
             if (TapExperiment && !BlockedCapture)
                 return $"Zoom ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
             return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
@@ -576,6 +581,7 @@ public partial class PenService : AccessibilityService
             {
                 proPitchAt = 0;
                 Interlocked.Exchange(ref capture.LatestProbe, null);
+                capture.NavigationPose = null;
                 Interlocked.Exchange(ref capture.TiltChanged, 1);
             }
             if (signal.SnapMs > 0)

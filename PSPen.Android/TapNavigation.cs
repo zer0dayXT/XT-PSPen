@@ -163,7 +163,7 @@ public partial class PenService
             $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");
         if (action == TapAction.Queued) return;
         if (action == TapAction.Select) { SelectMapTarget(); return; }
-        if (live!=null)
+        if (live!=null || timedOnly)
         {
             ReleaseLive();
             StartJourney((point-size/2)*Density,at);
@@ -306,7 +306,7 @@ public partial class PenService
         }
         else if (cursorFrames < 2 || ++missedFrames >= 3) cursorFrames = 0;
         UpdateTapMode();
-        if (live!=null || pan is not { } current || !tracking) return;
+        if (live!=null || timedOnly || pan is not { } current || !tracking) return;
         if (waitingForFrame == current)
         {
             if (at >= journeyStarted + 200 && (manualMap || cursor)) BeginPan(current);

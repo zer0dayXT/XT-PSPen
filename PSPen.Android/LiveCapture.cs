@@ -69,6 +69,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     LivePitch? pitch;
     internal sealed record Probe(float Ratio, long At);
     internal Probe? LatestProbe;
+    internal volatile Probe? NavigationPose;
     internal long PenDown;
     readonly DetailFrame pressed = new();
     long pinned;
@@ -112,7 +113,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 8 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry 9 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -225,8 +226,10 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             if (Journey is not { } target)
             {
                 if (OnMap && at - zoomChangedAt >= 180) pitch?.ObserveIdle(current.Gray, at);
+                NavigationPose = pitch?.Recent(at) is { } tilt && !pitch.Uncertain(at) ? new(tilt, at) : null;
                 return;
             }
+            if (target.NoOrigin) return;
             if (target.Tracker == null)
             {
                 // Pick the buffered frame closest to the pen event, including
@@ -236,7 +239,8 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                     if (Math.Abs(stamps[i] - target.TapTime) < Math.Abs(stamps[best] - target.TapTime)) best = i;
                 if (pinned != target.TapTime && Math.Abs(stamps[best] - target.TapTime) > 85)
                 {
-                    main.Post(() => PenService.Current?.FailLive(target, "No recent tap frame"));
+                    target.NoOrigin = true;
+                    Android.Util.Log.Info("PSPen", "Live timed move · no tap frame for verification");
                     return;
                 }
                 var recent = pitch?.Recent(at);
@@ -247,10 +251,12 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 string seed = target.Tracker.SeedConflict ? "stabilized" : target.Tracker.OrbitPitch != null ? "rings" :
                     target.Tracker.ArcPitch != null ? "arcs" :
                     recent != null ? "history" : target.DefaultPitch ? "default" : "probe";
-                Android.Util.Log.Info("PSPen", $"Geometry 8 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
+                Android.Util.Log.Info("PSPen", $"Geometry 9 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
             }
             var sample = target.Tracker.Observe(current.Gray, current.Fine, target.Hint?.Predict(at));
             pitch?.ObserveMotion(sample, at);
+            if (pitch?.Recent(at) is { } confirmed && !pitch.Uncertain(at))
+                NavigationPose = new(confirmed, at);
             sample = sample with
             {
                 RelativeScale = pitch?.Scale.Recent(at) ?? 0,

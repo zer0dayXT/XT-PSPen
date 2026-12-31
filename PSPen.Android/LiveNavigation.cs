@@ -5,38 +5,42 @@ using PSPen.Core;
 namespace PSPen.Droid;
 
 internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed,
-    LiveLearning learning, int zoom)
+    TravelMemory memory, int zoom)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
     internal readonly bool DefaultPitch = fallback;
-    internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom, modelFirst: true);
+    internal TimedPan Plan = new(tap, pitch, zoom, speed, memory);
+    internal bool NoOrigin; // only the capture thread touches this flag
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal volatile PanHint? Hint;
-    internal long Last = SystemClock.UptimeMillis(), LastLog;
-    internal Vector2 Stick;
+    internal long LastLog;
+    internal readonly long Began = SystemClock.UptimeMillis();
 }
 
 public partial class PenService
 {
     LiveCapture? live;
-    LiveLearning liveLearning = new();
+    LiveJourney? timedJourney;
+    bool timedOnly;
+    TravelMemory travel = new();
     int savedSamples;
 
     void SaveLearning()
     {
-        if (savedSamples == liveLearning.Samples) return;
-        Storage.SaveLearning(this, liveLearning);
-        savedSamples = liveLearning.Samples;
+        if (savedSamples == travel.Samples) return;
+        Storage.SaveTravel(this, travel);
+        savedSamples = travel.Samples;
     }
 
     internal void ResetLearning()
     {
         Pause();
-        liveLearning = new();
+        travel = new();
         savedSamples = 0;
-        Storage.SaveLearning(this, liveLearning);
+        Storage.SaveLearning(this, new());
+        Storage.SaveTravel(this, travel);
     }
     internal void LiveFleet(LiveCapture source, bool visible)
     {
@@ -59,14 +63,30 @@ public partial class PenService
         StartActivity(new Intent(this, typeof(CaptureConsent)).AddFlags(ActivityFlags.NewTask));
     }
 
+    void StartTimed()
+    {
+        if (mapping || !RemoteFocused()) return;
+        profile = Storage.LoadProfiles(this).Active;
+        if (!Authorized || !HasLiveLayout())
+        {
+            Toast.MakeText(this, "Timed mode needs Shizuku and the PS5 Pro stick layout.", ToastLength.Short)!.Show();
+            return;
+        }
+        travel = Storage.LoadTravel(this);
+        savedSamples = travel.Samples;
+        timedOnly = true;
+        Toggle();
+        if (!mapping) timedOnly = false;
+    }
+
     internal bool StartLive(LiveCapture source)
     {
         if (Current != this || mapping || bar == null || !RemoteFocused() || !Authorized) return false;
         profile = Storage.LoadProfiles(this).Active;
         if (!HasLiveLayout()) return false;
-        liveLearning = Storage.LoadLearning(this);
-        savedSamples = liveLearning.Samples;
-        Android.Util.Log.Info("PSPen", $"Live hybrid loaded {savedSamples} observations");
+        travel = Storage.LoadTravel(this);
+        savedSamples = travel.Samples;
+        Android.Util.Log.Info("PSPen", $"Live timed model loaded {savedSamples} observations");
         live = source;
         Toggle();
         if (!mapping) live = null;
@@ -86,101 +106,122 @@ public partial class PenService
 
     void ReleaseLive()
     {
-        if (live?.Journey is not { } target) return;
-        live.Journey = null;
-        if (target.Stick != default) controller?.Release();
+        if (timedJourney is not { } target) return;
+        timedJourney = null;
+        if (live != null) live.Journey = null;
+        if (!target.Plan.Released)
+        {
+            // The output queue owns both neutral and UP. Wake it immediately,
+            // including when the replacement tap arrives in the neutral dwell.
+            target.Plan.Cancel();
+            output.RecheckTiming();
+        }
         SaveLearning();
         (pointer as HoverPointer)?.ShowTracking(null);
     }
 
     void StartJourney(Vector2 tap, long at)
     {
-        if (live == null || BlockedCapture || blockedOutput || !HasLiveLayout())
+        if (live == null && !timedOnly || blockedOutput || !HasLiveLayout())
         {
             CancelMapMove();
-            Toast.MakeText(this, "Live tracking unavailable. Pause and share PXPlay again.", ToastLength.Short)!.Show();
             return;
         }
-        var (pitch, source) = systemView is { Supported: true } view ? (view.Pitch, "orbit fit") :
-            proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
-        long down = Interlocked.Exchange(ref live.PenDown, 0);
+        long now = SystemClock.UptimeMillis();
+        var (pitch, source) = live?.NavigationPose is { } pose && now - pose.At is >= 0 and < 1500
+            ? (pose.Ratio, "history") : systemView is { Supported: true } view ? (view.Pitch, "orbit fit") :
+            proPitchAt > 0 && now - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
+        long down = live == null ? 0 : Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent);
+            pitch, source == "default", profile.LiveSpeedPercent, travel, profile.Dial.Percent);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
-        live.Journey = target;
+        timedJourney = target;
+        if (live != null) live.Journey = target;
         Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.Dial.Percent}");
-        void Watchdog()
-        {
-            if (live?.Journey != target) return;
-            if (SystemClock.UptimeMillis() - target.Last > SpatialServo.GapLimit) FailLive(target, "Video stalled");
-            else ui.PostDelayed(Watchdog, 32);
-        }
-        ui.PostDelayed(Watchdog, 32);
+        RunPass(target);
     }
 
-    internal void FailLive(LiveJourney target, string reason)
+    void RunPass(LiveJourney target)
     {
-        if (live?.Journey != target) return;
-        Android.Util.Log.Info("PSPen", $"Live stopped · {reason}");
+        if (timedJourney != target) return;
+        if (!mapping || !tapActive || blockedOutput || Frame != map.WindowFrame ||
+            !RemoteFocused() || !Authorized) { CancelMapMove(); return; }
+        var plan = target.Plan;
+        target.Hint = null;
+        Android.Util.Log.Info("PSPen", $"Live plan nav=timed pass={plan.Pass} target={plan.Origin} stick={plan.Stick} planMs={plan.InitialMs} gain={plan.Gain:F2} pitch={plan.Pitch:F2} zoom={plan.Zoom}");
+        void Released(int ms)
+        {
+            if (timedJourney != target || target.Plan != plan) return;
+            plan.Release(SystemClock.UptimeMillis(), ms);
+            target.Hint = null;
+            Android.Util.Log.Info("PSPen", $"Live neutral pass={plan.Pass} heldMs={ms} requestedMs={plan.HoldMs} revisions={plan.Revisions} observations={plan.Measurements}");
+            if (timedOnly) { Unverified(); return; }
+            ui.PostDelayed(() =>
+            {
+                if (timedJourney == target && target.Plan == plan) Unverified();
+            }, 850);
+        }
+        if (plan.InitialMs == 0)
+        {
+            plan.Start(SystemClock.UptimeMillis());
+            Released(0);
+            return;
+        }
+        controller!.Pulse(Control.LeftStick, plan.Stick, plan.InitialMs, Released, () => plan.HoldMs, plan.Start);
+    }
+
+    void Unverified()
+    {
+        Android.Util.Log.Info("PSPen", $"Live timed finish · unverified · dropped={taps.Pending}");
+        if (taps.Pending != Control.Off)
+            Toast.MakeText(this, "Position unverified. Queued command cleared.", ToastLength.Short)!.Show();
         CancelMapMove();
-        Toast.MakeText(this, $"{reason}. Stopped.", ToastLength.Short)!.Show();
     }
 
     internal void UpdateLive(LiveJourney target, SpatialSample sample, long at, int fps)
     {
         if (live?.Journey != target) return;
         if (!mapping || !tapActive || blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
-        var now = SystemClock.UptimeMillis();
-        target.Last = at;
-        bool predicting = target.Servo.Predicting;
-        var drive = target.Servo.Update(sample, at, (int)(now - at));
-        target.Hint = target.Servo.Hint;
-        if (!predicting && target.Servo.Predicting && target.Hint is { } hint)
-        {
-            ui.PostDelayed(() =>
-            {
-                if (live?.Journey != target || !target.Servo.ExpirePrediction(hint, SystemClock.UptimeMillis())) return;
-                controller?.Release();
-                target.Stick = default;
-                Android.Util.Log.Info("PSPen", $"Live prediction limit {hint.HoldMs} ms · neutral");
-            }, Math.Max(0, hint.At + hint.HoldMs - now));
-        }
-        bool changed = target.Stick != drive.Stick;
-        if (changed || predicting != target.Servo.Predicting || at - target.LastLog >= 250 ||
-            drive.Phase is DrivePhase.Lost or DrivePhase.Aligned)
+        long now = SystemClock.UptimeMillis();
+        int age = (int)(now - at);
+        var plan = target.Plan;
+        int previous = plan.HoldMs;
+        plan.Observe(sample, at, age);
+        if (previous != plan.HoldMs) output.RecheckTiming();
+        if (plan.SearchHint(sample, at) is { } hint) target.Hint = hint;
+        var phase = plan.Result == PanResult.Aligned ? DrivePhase.Aligned :
+            plan.Released ? DrivePhase.Settle : DrivePhase.Steer;
+        bool measured = sample.Reliable && !sample.WaitingForMap && !sample.BackgroundOnly &&
+            sample.Confidence >= .75f && sample.Features.Length >= 10 && !sample.PoseUncertain;
+        var predicted = plan.Predict(at);
+        var projected = sample with { Target = predicted, Features = [], Confidence = 0 };
+        var drive = new Guidance(phase, plan.Released ? default : plan.Stick, plan.Stop,
+            plan.Released ? default : (plan.Predict(at + 16) - predicted) * 62.5f, measured ? "" : "Model");
+        if (at - target.LastLog >= 250 || plan.Result != PanResult.Waiting)
         {
             target.LastLog = at;
-            var servo = target.Servo;
-            string model = servo.UsingPlaneSpeed
-                ? $"hybrid weight5={servo.PlaneWeight:F2} g4Stop={servo.Geometry4Stop} g5Stop={servo.Geometry5Stop}" : "ema";
-            string comparison = servo.ForecastPairs == 0 ? "" :
-                $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2} g6Mean={servo.Geometry6Error / servo.ForecastPairs:F2}";
-            comparison += $" learned={liveLearning.Samples} limit={servo.SpeedLimit:F3} poseUncertain={sample.PoseUncertain} ringScale={sample.RelativeScale:F2}";
-            comparison += $" zoomCarry={sample.ZoomCarry} predicting={servo.Predicting} bridges={servo.Bridges} sparse={servo.SparseRecoveries}";
-            if (servo.Plan is { } plan)
-                comparison += $" nav={(plan.VideoFallback ? "video" : "model")} planMs={plan.InitialMs} leftMs={plan.RemainingMs} gain={plan.Gain:F2} updates={plan.Updates} innovationPx={plan.Innovation:F1}";
-            Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates} relocks={servo.Relocalizations}{comparison}");
-        }
-        if (drive.Phase == DrivePhase.Lost) { FailLive(target, drive.Reason); return; }
-        if (changed)
-        {
-            if (drive.Stick == default) controller!.Release();
-            else
-            {
-                if (!RemoteFocused() || !Authorized) { Close(); return; }
-                controller!.Drag(Control.LeftStick, drive.Stick, settle: true);
-            }
-            target.Stick = drive.Stick;
+            Android.Util.Log.Info("PSPen", $"Live {phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} nav=timed pass={plan.Pass} predicted={predicted} visual={measured} matches={sample.Features.Length} confidence={sample.Confidence:F2} age={age} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={plan.Pitch:F2} fine={sample.FineMatches} zoomCarry={sample.ZoomCarry} ringScale={sample.RelativeScale:F2} holdMs={plan.HoldMs} revisions={plan.Revisions} observations={plan.Measurements} learned={travel.Samples}");
         }
         var overlay = pointer as HoverPointer;
-        overlay?.ShowTracking(sample, drive, fps);
-        if (drive.Phase == DrivePhase.Aligned)
+        overlay?.ShowTracking(measured ? sample : projected, drive, fps);
+        switch (plan.Result)
         {
-            live.Journey = null;
-            SaveLearning();
-            Land(sample.Target.Length());
-            ui.PostDelayed(() => { if (live?.Journey == null) overlay?.ShowTracking(null); }, 800);
+            case PanResult.Aligned:
+                timedJourney = null;
+                live.Journey = null;
+                SaveLearning();
+                Land(plan.Error);
+                ui.PostDelayed(() => { if (live?.Journey == null) overlay?.ShowTracking(null); }, 800);
+                break;
+            case PanResult.Correct when now - target.Began < TimedPan.MaxHold:
+                target.Plan = new(sample.Target, plan.Pitch, plan.Zoom, profile.LiveSpeedPercent, travel, plan.Pass + 1);
+                RunPass(target);
+                break;
+            case PanResult.Correct:
+            case PanResult.Unverified:
+                Unverified();
+                break;
         }
     }
 }

@@ -45,7 +45,8 @@ internal sealed class HoverPointer(Context context) : View(context)
         paint.Color = Color.White;
         paint.TextSize = 30;
         paint.TextAlign = Paint.Align.Center;
-        canvas.DrawText($"{drive.Phase}    {s.Target.Length():F1} px    {s.Confidence:P0} confidence    {s.Features.Length} {(s.Orbit ? "arc pts" : "refs")}    {fps} fps    {drive.Velocity.Length():F0} px/s",
+        string status = drive.Reason == "Model" ? "Model" : drive.Phase.ToString();
+        canvas.DrawText($"{status}    {s.Target.Length():F1} px    {s.Confidence:P0} confidence    {s.Features.Length} {(s.Orbit ? "arc pts" : "refs")}    {fps} fps    {drive.Velocity.Length():F0} px/s",
             mid.X, 207, paint);
     }
 

@@ -226,7 +226,7 @@ public partial class PenService
                 ? current.ExpectedShift(owner.VideoMs(at)) : Vector2.Zero;
             try
             {
-                bool estimate = experiment && (owner.live != null || owner.profile.MapSpeed == 40);
+                bool estimate = experiment && (owner.live != null || owner.timedOnly || owner.profile.MapSpeed == 40);
                 var (frame, motion, cursor, view, detail, landing, fleet) = await Task.Run(() =>
                 {
                     var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, out var fine, out bool ship, estimate, owner.profile.ProCamera);

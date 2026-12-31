@@ -4,17 +4,19 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 8 · 0.55-geometry8
+### PSPen Geometry 9 · 0.56-geometry9
 
-Geometry 8 updates the Geometry app in place. The previous build is tagged `geometry-7`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 9 updates the Geometry app in place. The previous build is tagged `geometry-8`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 1. In full-screen PXPlay outside DeX, use the PSPen layout and **PS5 Pro**. Tap **Live 2.0×**, share **A single app → PXPlay** and wait for **Map auto**. Live no longer requires a particular standard map speed.
-2. With the ship panel closed, tap anywhere on the map to center that location. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If tracking stops, PSPen releases the stick and drops the queued selection.
+2. With the ship panel closed, tap anywhere on the map to aim there. Tap near the original point again within the selection window to queue Cross. Keep zoom and tilt steady during travel. If visual references disappear the timed movement continues. Only a verified arrival can send a queued command.
 3. Hover and move the pen after the delay to pan. A touch ends hover movement. Hover stays out of the way during a tap move. Use **Pan continuously** on the paused toolbar to keep panning while holding the pen still.
 4. With a civilian ship or military fleet command panel open, look for **Fleet ✓** and **Map auto**. Tap once to center a destination. The ship waits for a separate command. If the reticle is visible but undetected, tap **Auto · menus** for **Map lock**. Use **Map off** for direct menu buttons. If the HUD scale or language prevents detection, tap **Fleet auto** to force **Fleet on**, again for **Fleet off**, then again for automatic detection.
 5. **Ⅱ Live** stops mapping and sharing. Change settings in **Edit mappings**, save and resume.
 
-#### Ship and fleet controls
+For a comparison, pause and choose **Timed only**. This mode skips Live sharing, visual steering corrections and arrival verification. The regular map and tilt checks still run. Use it for camera testing. Queued Cross and Square commands are discarded. **Map off** provides direct menu controls. The standard **▶ Geometry 9** button retains the earlier standard mode.
+
+#### Ship and fleet controls in Live
 
 | S Pen action on the map | Result |
 |---|---|
@@ -27,18 +29,18 @@ You can also queue X during travel by tapping the same spot or the center again 
 
 | Setting | Default | Effect |
 |---|---|---|
-| Map taps → Live tap speed | 2.0× | Targets twice the cruising speed on long, well-tracked moves. Braking and final corrections retain their precision limits. |
+| Map taps → Live tap speed | 2.0× | Adjusts initial stick deflection for longer moves in Live and Timed only. Fine corrections use a smaller deflection. |
 | Map taps → Hover speed on map | 14% | Sets independent stick strength. Set to 0 to disable map hover. |
 | Map taps → Right stick limit | 65% | Slows camera rotation with a sustained button drag. Button + double tap still clicks R3. |
 | Zoom → Zoom per full circle | 25% | Hold the pen button and draw clockwise to zoom in or counterclockwise to zoom out. |
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response.
 
-Geometry 8 keeps the [Geometry 7 camera model](camera_lab/geometry7/README.md) and adds [tracking recovery after zoom](camera_lab/geometry8/README.md). Live estimates direction, speed and release time on the map plane. After zooming, it carries the last measured geometry forward until new observations replace it or it expires. If the map briefly loses detail during a measured move, Live can hold the current direction and strength for up to 320 ms. Only settled video can confirm arrival.
+Geometry 9 uses the [camera model](camera_lab/geometry7/README.md) to plan the full stick movement upfront. The [timing and verification notes](camera_lab/geometry9/README.md) explain how the input thread returns the stick to neutral even when video tracking fails. Pause, a replacement tap, switching modes and leaving the session can still interrupt the move.
 
-The Geometry 6 video correction still blends the Geometry 4 and 5 predictions. It compares them with later frames and adjusts their weights by direction, tilt and estimated zoom. The tablet saves numeric learning summaries between sessions. **Edit mappings → Map taps → Reset Live learning** clears them and the orbit cache without changing your controls. The speed slider sets the cruise request. Live reduces it on long starts, fast projected movement, low-confidence frames and recovery.
+Live saves speed ratios from verified moves and reuses them at related directions and zoom levels within a tilt band. **Edit mappings → Map taps → Reset Live learning** clears these summaries, the old predictor weights and the orbit cache without changing your controls.
 
-You can start at any zoom. When several orbits are visible, hold the camera steady for about a second. PSPen can recognize [orbit patterns](camera_lab/geometry6/README.md) after a system change while the app process stays alive. It uses relative scale as a speed precaution. The on-screen zoom readout is an estimate based on trigger commands. If too few rings are visible, motion tracking continues.
+You can start at any zoom. When several orbits are visible, hold the camera steady for about a second. PSPen can recognize [orbit patterns](camera_lab/geometry6/README.md) after a system change while the app process stays alive. The on-screen zoom readout is an estimate based on trigger commands. If tilt is unknown the planner starts with a default pitch, which can introduce large errors at steep angles.
 
 Try horizontal, vertical and diagonal moves in both directions. Leave room to pan and wait for each move to finish. Include empty space, identifiable landmarks, and a view where the central star is off screen. Repeat after changing tilt and zoom.
 

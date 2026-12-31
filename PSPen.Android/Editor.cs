@@ -236,15 +236,15 @@ public partial class MainActivity
             form.AddView(motion);
             Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
             Slider("Live tap speed", 5, 20, p.LiveSpeedPercent / 10, v => p.LiveSpeedPercent = v * 10, v => $"{v / 10f:F1}×");
-            Label(form, "Live slows down when tracking weakens. It learns which prediction works best on this tablet. Only numeric summaries are saved.", 14, Subtle);
+            Label(form, "Live calculates a timed move for each tap. Video can refine the timing. Only measured speed summaries are saved.", 14, Subtle);
             ActionButton(form, "Reset Live learning", () =>
                 new AlertDialog.Builder(this)!.SetTitle("Reset Live learning?")!
-                    .SetMessage("Remove learned prediction weights and remembered orbit patterns for all profiles. Your controls and calibration will stay the same.")!
+                    .SetMessage("Remove learned speeds, prediction weights and remembered orbit patterns for all profiles. Your controls and calibration will stay the same.")!
                     .SetNegativeButton("Cancel", (_, _) => { })!
                     .SetPositiveButton("Reset", (_, _) =>
                     {
                         if (PenService.Current is { } service) service.ResetLearning();
-                        else Storage.SaveLearning(this, new());
+                        else { Storage.SaveLearning(this, new()); Storage.SaveTravel(this, new()); }
                         LiveCapture.Systems.Clear();
                         Toast.MakeText(this, "Live learning reset", ToastLength.Short)!.Show();
                     })!.Show());
