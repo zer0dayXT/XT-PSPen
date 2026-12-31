@@ -88,7 +88,9 @@ public partial class PenService
             {
                 if (!mapping || reader != owner) return;
                 waitingForUp = false;
+                double previousZoom = profile.Dial.Estimated;
                 profile.Dial.Delivered(profile.Zoom, sign, elapsed);
+                live?.ZoomDelivered(previousZoom, profile);
                 Android.Util.Log.Info("PSPen", $"Zoom {(sign > 0 ? "R2" : "L2")} sent {elapsed} ms, {ZoomText()}");
                 if (direction == 0) { FinishZoom(); return; }
                 // A reversal can arrive before Android confirms the old UP.

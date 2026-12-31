@@ -2,6 +2,19 @@ using System.Numerics;
 
 namespace PSPen.Core;
 
+// Immutable hint shared with the capture thread. Never a visual observation.
+public sealed record PanHint(long At, Vector2 Point, Vector2 PlaneVelocity, float Gradient, int HoldMs)
+{
+    public Vector2? Predict(long at)
+    {
+        long elapsed = at - At;
+        if (elapsed < 0 || elapsed > HoldMs + 110) return null;
+        var delta = PlaneVelocity * (Math.Min(elapsed, HoldMs + 70) * .001f);
+        var point = new PlaneWarp(Gradient, delta).Apply(Point);
+        return Vector2.DistanceSquared(point, Point) <= 235 * 235 ? point : null;
+    }
+}
+
 // One rest-to-rest pass. Integrate changes to the commanded ground velocity.
 // A new deflection changes only the incremental velocity, never restarts
 // acceleration on the entire stream or moves the original tap to a feature.
@@ -18,6 +31,23 @@ public sealed class MotionPlan(int zoom)
     public int Updates { get; private set; }
     public bool VideoFallback { get; private set; }
     public Vector2 Position => estimate;
+    public long LastSpeedCheck { get; private set; } = -1;
+
+    internal PanHint? Hint(SpatialSample sample, float pitch, long at)
+    {
+        if (VideoFallback || LastSpeedCheck < 0 || at - LastSpeedCheck > 170 ||
+            RemainingMs < 48 || Innovation > 12 || sample.Gradient <= 0) return null;
+        var velocity = -commanded * Gain * new Vector2(1, pitch);
+        var point = sample.Target;
+        float local = (velocity + point * (sample.Gradient * velocity.Y)).Length()
+            * (1 + sample.Gradient * point.Y);
+        if (local is < 25 or > 1000 ||
+            -Vector2.Dot(point, velocity) < .94f * point.Length() * velocity.Length()) return null;
+        // Never start or retarget on a missing image. Allow a short part of
+        // an already measured run, reserving a frame before planned release.
+        int ms = Math.Min(320, Math.Min(RemainingMs - 20, (int)(160000 / local)));
+        return new(at, point, velocity, sample.Gradient, ms);
+    }
 
     internal void Start(Vector2 point, long at)
     {
@@ -28,6 +58,7 @@ public sealed class MotionPlan(int zoom)
         sentAt = 0;
         InitialMs = RemainingMs = 0;
         VideoFallback = false;
+        LastSpeedCheck = -1;
         Innovation = 0;
     }
 
@@ -84,6 +115,7 @@ public sealed class MotionPlan(int zoom)
             {
                 float ratio = dot / expected.LengthSquared();
                 Gain += .32f * (Math.Clamp(ratio, .25f, 2.5f) - Gain);
+                LastSpeedCheck = at;
                 Updates++;
             }
             measuredAt = at;

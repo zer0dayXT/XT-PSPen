@@ -54,6 +54,15 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     internal volatile bool OnMap;
     internal int TiltChanged;
     internal int ZoomChanged;
+    int shadowMilliPoints;
+    volatile float shadowSlope;
+    internal void ZoomDelivered(double previous, Profile profile)
+    {
+        shadowSlope = (float)profile.Camera.LogScalePerPoint;
+        Interlocked.Add(ref shadowMilliPoints, (int)Math.Round((profile.Dial.Estimated - previous) * 1000));
+    }
+    readonly OrbitLibrary shadowSystems = new();
+    LivePitch? shadowPitch;
     long zoomChangedAt = -10000;
     long lastMap;
     internal static readonly OrbitLibrary Systems = new();
@@ -103,7 +112,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 7 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry 10 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -198,8 +207,14 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             }
             // Brief reticle occlusions should not erase a good measurement.
             // A deliberate right-stick tilt invalidates the old view immediately.
-            if (at - lastMap > 1600) pitch = null;
-            if (Interlocked.Exchange(ref TiltChanged, 0) != 0) pitch?.TiltChanged();
+            if (at - lastMap > 1600) pitch = shadowPitch = null;
+            if (Interlocked.Exchange(ref TiltChanged, 0) != 0)
+            {
+                pitch?.TiltChanged();
+                shadowPitch?.TiltChanged();
+            }
+            float zoomPoints = Interlocked.Exchange(ref shadowMilliPoints, 0) / 1000f;
+            shadowPitch?.ZoomDelivered(at, zoomPoints, shadowSlope);
             if (Interlocked.Exchange(ref ZoomChanged, 0) != 0)
             {
                 pitch?.Scale.InvalidateView();
@@ -209,12 +224,16 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             {
                 lastMap = at;
                 pitch ??= new LivePitch(Systems);
+                shadowPitch ??= new LivePitch(shadowSystems);
                 if (Interlocked.Exchange(ref LatestProbe, null) is { } probe && at - probe.At is >= -100 and < 500)
+                {
                     pitch.Observe(probe.Ratio, at);
+                    shadowPitch.Observe(probe.Ratio, at);
+                }
             }
             if (Journey is not { } target)
             {
-                if (OnMap && at - zoomChangedAt >= 180) pitch?.ObserveIdle(current.Gray, at);
+                if (OnMap && at - zoomChangedAt >= 180) pitch?.ObserveIdle(current.Gray, at, shadowPitch);
                 return;
             }
             if (target.Tracker == null)
@@ -233,14 +252,18 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 var origin = pinned == target.TapTime ? pressed : history[best];
                 target.Tracker = new SpatialTracker(origin.Gray, target.Tap, target.Pitch, recent, origin.Fine);
                 if ((target.Tracker.OrbitPitch ?? target.Tracker.ArcPitch) is { } measured)
+                {
                     pitch?.Observe(measured, at);
+                    shadowPitch?.Observe(measured, at);
+                }
                 string seed = target.Tracker.SeedConflict ? "stabilized" : target.Tracker.OrbitPitch != null ? "rings" :
                     target.Tracker.ArcPitch != null ? "arcs" :
                     recent != null ? "history" : target.DefaultPitch ? "default" : "probe";
-                Android.Util.Log.Info("PSPen", $"Geometry 7 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
+                Android.Util.Log.Info("PSPen", $"Geometry 10 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
             }
             var sample = target.Tracker.Observe(current.Gray, current.Fine);
             pitch?.ObserveMotion(sample, at);
+            shadowPitch?.ObserveMotion(sample, at);
             sample = sample with
             {
                 RelativeScale = pitch?.Scale.Recent(at) ?? 0,
@@ -252,7 +275,9 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             ageTotal += ready;
             if (ready > 16) late++;
             int rate = fps;
-            main.Post(() => PenService.Current?.UpdateLive(target, sample, at, rate));
+            bool carry = shadowPitch?.CarryZoom(at) == true && at - zoomChangedAt >= 300;
+            float scale = shadowPitch?.Scale.Recent(at) ?? 0;
+            main.Post(() => PenService.Current?.UpdateLive(target, sample, at, rate, carry, scale));
         }
         catch (Exception ex)
         {

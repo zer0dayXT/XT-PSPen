@@ -13,6 +13,11 @@ internal static class Storage
     const string ProfileKey = "profiles.pxplay";
     const string MapKey = "map.pxplay";
     const string LearningKey = "geometry6.predictor.v1";
+    const string ShadowKey = "geometry10.shadow.speed.v1";
+    internal static TravelMemory LoadShadow(Context context) =>
+        TravelMemory.Decode(Prefs(context).GetString(ShadowKey, null));
+    internal static void SaveShadow(Context context, TravelMemory memory) =>
+        Prefs(context).Edit()!.PutString(ShadowKey, memory.Encode())!.Apply();
     internal static LiveLearning LoadLearning(Context context) =>
         LiveLearning.Decode(Prefs(context).GetString(LearningKey, null));
     internal static void SaveLearning(Context context, LiveLearning learning) =>

@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 7",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 10",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -308,7 +308,7 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 7", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 10", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -608,7 +608,9 @@ public partial class PenService : AccessibilityService
                     if (reader != owner || !mapping) return;
                     if (profile.UsingMap)
                     {
+                        double previousZoom = profile.Dial.Estimated;
                         profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, 55);
+                        live?.ZoomDelivered(previousZoom, profile);
                         profile.Dial.Requested = profile.Dial.Percent;
                     }
                     else profile.Zoom.Step(signal.Control);

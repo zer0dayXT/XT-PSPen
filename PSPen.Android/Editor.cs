@@ -244,7 +244,11 @@ public partial class MainActivity
                     .SetPositiveButton("Reset", (_, _) =>
                     {
                         if (PenService.Current is { } service) service.ResetLearning();
-                        else Storage.SaveLearning(this, new());
+                        else
+                        {
+                            Storage.SaveLearning(this, new());
+                            Storage.SaveShadow(this, new());
+                        }
                         LiveCapture.Systems.Clear();
                         Toast.MakeText(this, "Live learning reset", ToastLength.Short)!.Show();
                     })!.Show());

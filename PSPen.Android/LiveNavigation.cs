@@ -5,13 +5,14 @@ using PSPen.Core;
 namespace PSPen.Droid;
 
 internal sealed class LiveJourney(Vector2 tap, long time, float pitch, bool fallback, int speed,
-    LiveLearning learning, int zoom)
+    LiveLearning learning, int zoom, TravelMemory memory)
 {
     internal readonly Vector2 Tap = tap;
     internal readonly long TapTime = time;
     internal readonly float Pitch = pitch;
     internal readonly bool DefaultPitch = fallback;
     internal readonly SpatialServo Servo = new(pitch, speed, learning, zoom, modelFirst: true);
+    internal ShadowNavigation? Shadow = new(pitch, speed, learning, zoom, memory);
     internal SpatialTracker? Tracker; // only the capture thread touches the keyframes
     internal long Last = SystemClock.UptimeMillis(), LastLog;
     internal Vector2 Stick;
@@ -21,10 +22,17 @@ public partial class PenService
 {
     LiveCapture? live;
     LiveLearning liveLearning = new();
+    TravelMemory shadowMemory = new();
+    int savedShadow;
     int savedSamples;
 
     void SaveLearning()
     {
+        if (savedShadow != shadowMemory.Samples)
+        {
+            Storage.SaveShadow(this, shadowMemory);
+            savedShadow = shadowMemory.Samples;
+        }
         if (savedSamples == liveLearning.Samples) return;
         Storage.SaveLearning(this, liveLearning);
         savedSamples = liveLearning.Samples;
@@ -36,6 +44,9 @@ public partial class PenService
         liveLearning = new();
         savedSamples = 0;
         Storage.SaveLearning(this, liveLearning);
+        shadowMemory = new();
+        savedShadow = 0;
+        Storage.SaveShadow(this, shadowMemory);
     }
     internal void LiveFleet(LiveCapture source, bool visible)
     {
@@ -64,8 +75,10 @@ public partial class PenService
         profile = Storage.LoadProfiles(this).Active;
         if (!HasLiveLayout()) return false;
         liveLearning = Storage.LoadLearning(this);
+        shadowMemory = Storage.LoadShadow(this);
+        savedShadow = shadowMemory.Samples;
         savedSamples = liveLearning.Samples;
-        Android.Util.Log.Info("PSPen", $"Live hybrid loaded {savedSamples} observations");
+        Android.Util.Log.Info("PSPen", $"Live hybrid loaded {savedSamples} observations active=G7 shadow=G8+G9 learned={savedShadow}");
         live = source;
         Toggle();
         if (!mapping) live = null;
@@ -88,6 +101,7 @@ public partial class PenService
         if (live?.Journey is not { } target) return;
         live.Journey = null;
         if (target.Stick != default) controller?.Release();
+        if (target.Shadow is { } shadow) Android.Util.Log.Info("PSPen", shadow.Summary());
         SaveLearning();
         (pointer as HoverPointer)?.ShowTracking(null);
     }
@@ -104,7 +118,7 @@ public partial class PenService
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent);
+            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent, shadowMemory);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;
@@ -126,7 +140,7 @@ public partial class PenService
         Toast.MakeText(this, $"{reason}. Stopped.", ToastLength.Short)!.Show();
     }
 
-    internal void UpdateLive(LiveJourney target, SpatialSample sample, long at, int fps)
+    internal void UpdateLive(LiveJourney target, SpatialSample sample, long at, int fps, bool carry, float scale)
     {
         if (live?.Journey != target) return;
         if (!mapping || !tapActive || blockedOutput || Frame != map.WindowFrame) { CancelMapMove(); return; }
@@ -158,11 +172,23 @@ public partial class PenService
             }
             target.Stick = drive.Stick;
         }
+        // Run only after the actual command, with the original frame age.
+        // Replay failure must never interrupt a gesture or authorize a click.
+        try
+        {
+            target.Shadow?.Observe(sample, at, (int)(now - at), drive, target.Servo.ProjectedPitch, carry, scale);
+        }
+        catch (Exception ex)
+        {
+            target.Shadow = null;
+            Android.Util.Log.Warn("PSPen", $"Shadow disabled for this tap: {ex.Message}");
+        }
         var overlay = pointer as HoverPointer;
         overlay?.ShowTracking(sample, drive, fps);
         if (drive.Phase == DrivePhase.Aligned)
         {
             live.Journey = null;
+            if (target.Shadow is { } shadow) Android.Util.Log.Info("PSPen", shadow.Summary());
             SaveLearning();
             Land(sample.Target.Length());
             ui.PostDelayed(() => { if (live?.Journey == null) overlay?.ShowTracking(null); }, 800);

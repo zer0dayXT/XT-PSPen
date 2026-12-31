@@ -6,31 +6,54 @@ public sealed class LivePitch(OrbitLibrary? library = null)
 {
     const int LifetimeMs = 30_000;
     long nextProbe, candidateAt, lastConfirmed = -1;
+    long lastZoom = -1;
     float candidate, confirmed;
     public OrbitScale Scale { get; } = new(library);
     public bool Uncertain(long at) => Recent(at) is not { } old ||
         at - candidateAt < 700 && Math.Abs(old - candidate) > .14f;
+
+    public void ZoomDelivered(long at, float points, float calibratedSlope)
+    {
+        if (points == 0) return;
+        lastZoom = at;
+        if (Recent(at) is { } tilt) Scale.AdvanceZoom(at, points, tilt, calibratedSlope);
+        else Scale.InvalidateView();
+    }
+
+    // At close zoom a recent tilt and the measured response of this pan
+    // can still support a brief continuation without inventing a ring scale.
+    public bool CarryZoom(long at) => lastZoom >= 0 && at - lastZoom is >= 300 and <= LifetimeMs &&
+        !Uncertain(at) && (Scale.Projected || Scale.Recent(at) == 0);
 
     public void TiltChanged()
     {
         candidate = 0;
         nextProbe = 0;
         lastConfirmed = -1;
+        lastZoom = -1;
         Scale.InvalidateView();
     }
 
     public float? Recent(long at) =>
         lastConfirmed >= 0 && at - lastConfirmed is >= 0 and <= LifetimeMs ? confirmed : null;
 
-    public void ObserveIdle(byte[] image, long at)
+    public void ObserveIdle(byte[] image, long at, LivePitch? shadow = null)
     {
         if (at < nextProbe) return;
         nextProbe = at + 240;
         float? core = LiveGeometry.OrbitPitch(image);
         float? arcs = OrbitPerspective.Estimate(image, out var radii);
         if (core is float c && arcs is float a && Math.Abs(c - a) > .14f) return;
-        if ((core ?? arcs) is { } p) Observe(p, at);
-        if (arcs.HasValue && radii.Length >= 3) Scale.Observe(radii, at);
+        if ((core ?? arcs) is { } p)
+        {
+            Observe(p, at);
+            shadow?.Observe(p, at);
+        }
+        if (arcs.HasValue && radii.Length >= 3)
+        {
+            Scale.Observe(radii, at);
+            shadow?.Scale.Observe(radii, at);
+        }
     }
 
     public void ObserveMotion(SpatialSample sample, long at)
