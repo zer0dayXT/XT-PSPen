@@ -1,14 +1,16 @@
 # PSPen
 
-PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
+PSPen maps S Pen gestures to a temporary Android gamepad and PXPlay’s on-screen controls for Stellaris on PS5. PXPlay handles the console connection. This branch targets PXPlay on Android (`psplay.grill.com`).
 
 ## Tap to move
 
-### PSPen Geometry 10 · 0.59-geometry10
+### PSPen Geometry 11 · 0.60-geometry11
 
-Geometry 10 branches directly from `geometry-7`. The previous experiment is preserved at `geometry-9`. Sharpshooter remains a separate installation. Use one mapper at a time.
+Geometry 10 is preserved at `geometry-10`. Geometry 11 updates the same Android package. Sharpshooter remains a separate installation. Use one mapper at a time.
 
-Geometry 7 controls Live movement and confirms arrival. Geometry 8 and 9 predictions run in [shadow mode](camera_lab/geometry10/README.md) for comparison. They cannot extend a hold or confirm a selection.
+On the PS5 Pro profile, **Pad · Smooth** means both native sticks and analog zoom are active. Tap to aim or hover to pan. A side-button drag drives the right stick. Keep the PXPlay controller visible for the other buttons. To compare with Geometry 10, disable **Edit mappings → Map taps → Native analog sticks**, save and restart mapping. Smooth zoom stays independent.
+
+Geometry 11 uses a [measured response for each axis](camera_lab/geometry11/README.md) and a slower final approach. The Geometry 7 visual tracker still confirms arrival. Geometry 8 and 9 predictions run in [shadow mode](camera_lab/geometry10/README.md) for comparison. They cannot extend a hold or confirm a selection.
 
 On PS5 Pro, wait for **Smooth** on the active toolbar. Hold the S Pen button and draw clockwise to zoom in or counterclockwise to zoom out. Turn faster for more trigger pressure. At 25% per circle, try four steady turns in each direction. Lifting the pen or stopping rotation discards unsent movement. Very slow turns can feel uneven near the game's trigger threshold.
 
