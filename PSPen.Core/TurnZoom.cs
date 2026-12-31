@@ -97,7 +97,7 @@ public sealed class ZoomDial
     public int Requested { get => (int)Math.Clamp(Math.Round(target), 1, 100); set => target = Math.Clamp(value, 1, 100); }
     public double Estimated { get; set; } = 50;
     public int Percent => (int)Math.Round(Estimated);
-    public int Range(int sign) => Math.Clamp(sign > 0 ? InMs : OutMs, 500, 15000);
+    public int Range(int sign) => Math.Clamp(sign > 0 ? InMs : OutMs, ZoomHold.MinRange, 15000);
 
     public void Anchor() => target = Estimated;
 
@@ -137,6 +137,19 @@ public sealed class ZoomDial
 public static class ZoomHold
 {
     public const int IdleMs = 120;
+    public const int MinRange = 200;
+    // One short PXPlay contact per decision. On the SM-X930 the observed
+    // travel across Sol took about 26–28 R2 or 30–34 L2 short contacts.
+    public const int PulseMs = 17;
+    public const int ProInMs = 27 * PulseMs, ProOutMs = 32 * PulseMs;
+    public const int MinIntervalMs = 55;
+    public static bool Pulsed(ZoomDial dial, int sign) => dial.Range(sign) <= 700;
+
+    // Never queue a burst. The angle retains the fractional remainder
+    // after each UP. A new pulse requires another angular sample.
+    public static int Pulse(ZoomDial dial, int sign, long sinceStart) =>
+        sign != 0 && sinceStart >= MinIntervalMs && dial.RemainingMs(sign) > PulseMs / 2 ? PulseMs : 0;
+
     public static int Delay(ZoomDial dial, int sign, long elapsedMs)
     {
         long remaining = dial.RemainingMs(sign) - elapsedMs;

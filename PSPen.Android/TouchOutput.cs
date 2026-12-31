@@ -63,7 +63,10 @@ internal sealed class TouchOutput(Action<string> failure)
                 queue.RemoveFirst();
                 if (next.Delay > 0)
                 {
-                    long start = next.Phase == Phase.Move ? lastSentAt : SystemClock.UptimeMillis();
+                    // A one-frame zoom contact includes the DOWN binder call.
+                    // Keep the existing dwell semantics for all other buttons.
+                    long start = next.TimeFromDown ? downAt :
+                        next.Phase == Phase.Move ? lastSentAt : SystemClock.UptimeMillis();
                     while (version == generation)
                     {
                         if (next.UpdatedDelay != null) next.Delay = next.UpdatedDelay();

@@ -116,19 +116,20 @@ public sealed class Profiles
     public int CircleRevision { get; set; }
     public int ZoomTimingRevision { get; set; }
 
-    // The last confirmed full-out sweep on the Pro used 1222 ms of L2
-    // and 314 ms of R2. Treat the reverse time as provisional. Tune zoom
-    // can still measure and override each direction independently.
+    // Revision 1 used net time across reversals. The tablet sweeps show
+    // different gains in each direction and a dependence on contact length.
     public bool UpgradeZoomTiming(bool startAtMinimum)
     {
-        if (ZoomTimingRevision >= 1) return false;
-        ZoomTimingRevision = 1;
+        if (ZoomTimingRevision >= 2) return false;
+        int previous = ZoomTimingRevision;
+        ZoomTimingRevision = 2;
+        bool Replace(int ms) => previous == 0 ? ms == 3000 : ms == 908;
         foreach (var p in Items.Values.Where(p => p.UseAssignments && p.ProCamera))
         {
             var dial = p.Dial;
-            if (dial.InMs != 3000 && dial.OutMs != 3000) continue;
-            if (dial.InMs == 3000) dial.InMs = 908;
-            if (dial.OutMs == 3000) dial.OutMs = 908;
+            if (!Replace(dial.InMs) && !Replace(dial.OutMs)) continue;
+            if (Replace(dial.InMs)) dial.InMs = ZoomHold.ProInMs;
+            if (Replace(dial.OutMs)) dial.OutMs = ZoomHold.ProOutMs;
             p.Camera.LogScalePerPoint = 0;
             if (startAtMinimum && p == Active) dial.SetEstimate(p.Zoom, 1);
             dial.Anchor();

@@ -161,7 +161,7 @@ public sealed class CameraStats
         p.Dial.SetEstimate(p.Zoom, start + measured);
         // Correct the next turn, never send more input after release.
         int range = p.Dial.Range(Math.Sign(change));
-        int corrected = (int)Math.Clamp(Math.Round(range * (.75 + .25 / ratio)), 500, 15000);
+        int corrected = (int)Math.Clamp(Math.Round(range * (.75 + .25 / ratio)), ZoomHold.MinRange, 15000);
         if (change > 0) p.Dial.InMs = corrected;
         else p.Dial.OutMs = corrected;
         return true;

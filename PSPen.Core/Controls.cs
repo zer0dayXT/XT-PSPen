@@ -70,7 +70,7 @@ public sealed class Calibration
 
 public enum Phase { Down, Move, Up, Cancel }
 public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null,
-    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null);
+    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, bool TimeFromDown = false);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {

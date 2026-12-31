@@ -8,6 +8,8 @@ public partial class PenService
     readonly Handler zoomTimer = new(Looper.MainLooper!);
     int direction, heldTrigger, pendingTurn;
     long triggerStarted, lastTurn;
+    long lastPulse = -1000;
+    int angularSteps, pulseCount, inTime, outTime;
     bool waitingForUp;
 
     void Turn(Signal signal)
@@ -37,6 +39,7 @@ public partial class PenService
             profile.Dial.Anchor();
         }
         lastTurn = SystemClock.UptimeMillis();
+        angularSteps += signal.ZoomDelta;
         if (waitingForUp) { pendingTurn += signal.ZoomDelta; return; }
         profile.Dial.Request(profile.ZoomSteps(signal.ZoomDelta));
         DriveZoom();
@@ -45,6 +48,8 @@ public partial class PenService
 
     void FinishZoom()
     {
+        Android.Util.Log.Info("PSPen", $"Zoom turn steps={angularSteps} contacts={pulseCount} R2ms={inTime} L2ms={outTime} estimate={profile.Dial.Percent}%");
+        angularSteps = pulseCount = inTime = outTime = 0;
         profile.Dial.Anchor();
         SaveZoom();
     }
@@ -58,6 +63,18 @@ public partial class PenService
     {
         if (!mapping || direction == 0 || waitingForUp || blockedOutput) return;
         long now = SystemClock.UptimeMillis();
+        if (ZoomHold.Pulsed(profile.Dial, direction))
+        {
+            int duration = ZoomHold.Pulse(profile.Dial, direction, now - lastPulse);
+            if (duration == 0) return;
+            lastPulse = now;
+            controller!.Release();
+            SendToGame(new(Phase.Down, map.Position(direction > 0 ? Control.R2 : Control.L2)));
+            // Schedule UP immediately on the same worker as DOWN. At most
+            // one bounded pulse can be in flight when rotation ends.
+            if (!blockedOutput) SendZoomUp(direction, duration);
+            return;
+        }
         int ms = ZoomHold.Delay(profile.Dial, direction, heldTrigger == 0 ? 0 : now - triggerStarted);
         if (ms == 0) { ReleaseTrigger(); return; }
         if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
@@ -79,15 +96,23 @@ public partial class PenService
         if (heldTrigger == 0) return;
         int sign = heldTrigger;
         heldTrigger = 0;
+        SendZoomUp(sign, 0);
+    }
+
+    void SendZoomUp(int sign, int duration)
+    {
         if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
         waitingForUp = true;
         var owner = reader;
         int elapsed = 0;
-        SendToGame(new(Phase.Up, map.Position(sign > 0 ? Control.R2 : Control.L2),
+        SendToGame(new(Phase.Up, map.Position(sign > 0 ? Control.R2 : Control.L2), duration,
             Completed: () =>
             {
                 if (!mapping || reader != owner) return;
                 waitingForUp = false;
+                pulseCount++;
+                if (sign > 0) inTime += elapsed;
+                else outTime += elapsed;
                 double previousZoom = profile.Dial.Estimated;
                 profile.Dial.Delivered(profile.Zoom, sign, elapsed);
                 live?.ZoomDelivered(previousZoom, profile);
@@ -103,13 +128,15 @@ public partial class PenService
                     if (SystemClock.UptimeMillis() - lastTurn < ZoomHold.IdleMs) DriveZoom();
                 }
                 RefreshZoom();
-            }, Elapsed: ms => elapsed = ms));
+            }, Elapsed: ms => elapsed = ms, TimeFromDown: duration > 0));
     }
 
     void StopZoom()
     {
         zoomTimer.RemoveCallbacksAndMessages(null);
         heldTrigger = direction = pendingTurn = 0;
+        lastPulse = -1000;
+        angularSteps = pulseCount = inTime = outTime = 0;
         waitingForUp = false;
     }
 
@@ -159,6 +186,15 @@ public partial class PenService
             row.RemoveAllViews();
             row.AddView(Tool("At minimum · 1%", () => { Anchor(1); Menu(); }));
             row.AddView(Tool("At maximum · 100%", () => { Anchor(100); Menu(); }));
+            if (p.ProCamera)
+                row.AddView(Tool("Pro timing", () =>
+                {
+                    dial.InMs = ZoomHold.ProInMs;
+                    dial.OutMs = ZoomHold.ProOutMs;
+                    p.Camera.LogScalePerPoint = 0;
+                    Storage.SaveProfiles(this, profiles);
+                    Toast.MakeText(this, $"Restored R2 {dial.InMs} ms and L2 {dial.OutMs} ms.", ToastLength.Short)!.Show();
+                }));
             if (dial.Percent is 1 or 100)
             {
                 bool inward = dial.Percent == 1;
@@ -181,7 +217,7 @@ public partial class PenService
                 {
                     if (calibrator != row) return;
                     measuringRange = false;
-                    if (ms is >= 500 and <= 15000)
+                    if (ms is >= ZoomHold.MinRange and <= 15000)
                     {
                         if (inward) dial.InMs = ms;
                         else dial.OutMs = ms;

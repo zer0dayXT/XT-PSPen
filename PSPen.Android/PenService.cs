@@ -603,19 +603,20 @@ public partial class PenService : AccessibilityService
             if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && (profile.UsingMap || profile.Zoom.Enabled))
             {
                 var owner = reader;
+                int delivered = 0;
                 controller?.Press(signal.Control, () =>
                 {
                     if (reader != owner || !mapping) return;
                     if (profile.UsingMap)
                     {
                         double previousZoom = profile.Dial.Estimated;
-                        profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, 55);
+                        profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, delivered);
                         live?.ZoomDelivered(previousZoom, profile);
                         profile.Dial.Requested = profile.Dial.Percent;
                     }
                     else profile.Zoom.Step(signal.Control);
                     SaveZoom();
-                });
+                }, elapsed: ms => delivered = ms);
             }
             else if (signal.Control == Control.HoldTriangle)
                 controller?.Press(signal.Control, speedMs: profile.TriangleHoldMs,
