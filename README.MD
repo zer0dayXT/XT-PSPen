@@ -4,13 +4,15 @@ PSPen maps S Pen gestures to PXPlay’s on-screen controls for Stellaris on PS5.
 
 ## Tap to move
 
-### PSPen Geometry 10 · 0.58-geometry10
+### PSPen Geometry 10 · 0.59-geometry10
 
 Geometry 10 branches directly from `geometry-7`. The previous experiment is preserved at `geometry-9`. Sharpshooter remains a separate installation. Use one mapper at a time.
 
 Geometry 7 controls Live movement and confirms arrival. Geometry 8 and 9 predictions run in [shadow mode](camera_lab/geometry10/README.md) for comparison. They cannot extend a hold or confirm a selection.
 
-The [PS5 Pro zoom preset](camera_lab/geometry10/zoom.md) uses 17 ms pulses. A full sweep budgets 459 ms of R2 or 544 ms of L2 contact. Hold the S Pen button and draw a clockwise circle to zoom in or counterclockwise to zoom out. At 25% per circle, try four steady turns in each direction. Allow at least a second per turn. Lifting the pen or stopping rotation discards unsent movement.
+On PS5 Pro, wait for **Smooth** on the active toolbar. Hold the S Pen button and draw clockwise to zoom in or counterclockwise to zoom out. Turn faster for more trigger pressure. At 25% per circle, try four steady turns in each direction. Lifting the pen or stopping rotation discards unsent movement. Very slow turns can feel uneven near the game's trigger threshold.
+
+PSPen creates a [temporary analog gamepad](camera_lab/geometry10/analog.md) through Shizuku and removes it when you pause. The laptop can be disconnected while Shizuku is running. If the gamepad is unavailable, the toolbar shows **Zoom** and PSPen uses the [touch preset](camera_lab/geometry10/zoom.md). To use that preset manually, clear **Edit mappings → Zoom → Smooth zoom with analog triggers**. The R2 and L2 timing sliders apply only to touch zoom.
 
 The dial estimates zoom from delivered input. After using a controller or changing systems, pause PSPen and use **Tune zoom → At minimum** or **At maximum** when you can see that limit. **Pro timing** restores both calibrated times without changing the displayed position.
 
