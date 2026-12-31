@@ -317,7 +317,7 @@ public partial class PenService : AccessibilityService
             if (active.UsingMap && map.Ready(active.Bindings[Gesture.Hover]) && Calibration.IsStick(active.Bindings[Gesture.Hover]))
             {
                 float radius = map.Radii[active.Bindings[Gesture.Hover]] * map.Height;
-                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.Dial.Percent}%, " +
+                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.Dial.Percent}%, inMs={active.Dial.InMs} outMs={active.Dial.OutMs}, " +
                     $"stick radius {radius:F2} px, planned offset {radius * active.Drive.StickPercent / 100:F2} px, " +
                     $"{active.Rate.Source} {active.Rate.PixelsPerSecond(game.Width()):F1} px/s");
             }

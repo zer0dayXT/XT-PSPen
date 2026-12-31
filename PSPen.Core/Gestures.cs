@@ -114,6 +114,27 @@ public sealed class Profiles
     // Shared by all profiles, including copies made with Save as.
     public int CircleDiameterMm { get; set; } = 10;
     public int CircleRevision { get; set; }
+    public int ZoomTimingRevision { get; set; }
+
+    // The last confirmed full-out sweep on the Pro used 1222 ms of L2
+    // and 314 ms of R2. Treat the reverse time as provisional. Tune zoom
+    // can still measure and override each direction independently.
+    public bool UpgradeZoomTiming(bool startAtMinimum)
+    {
+        if (ZoomTimingRevision >= 1) return false;
+        ZoomTimingRevision = 1;
+        foreach (var p in Items.Values.Where(p => p.UseAssignments && p.ProCamera))
+        {
+            var dial = p.Dial;
+            if (dial.InMs != 3000 && dial.OutMs != 3000) continue;
+            if (dial.InMs == 3000) dial.InMs = 908;
+            if (dial.OutMs == 3000) dial.OutMs = 908;
+            p.Camera.LogScalePerPoint = 0;
+            if (startAtMinimum && p == Active) dial.SetEstimate(p.Zoom, 1);
+            dial.Anchor();
+        }
+        return true;
+    }
     public float CircleDiameterDp(float dpi, float density) =>
         Math.Clamp(CircleDiameterMm, 0, 60) / 25.4f *
         (dpi > 0 && density > 0 ? dpi / density : 160);

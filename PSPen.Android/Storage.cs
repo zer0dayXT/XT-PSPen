@@ -20,7 +20,12 @@ internal static class Storage
     internal static Profiles LoadProfiles(Context context)
     {
         var prefs = Prefs(context);
-        if (prefs.GetString(ProfileKey, null) is { } saved) return Profiles.Decode(saved);
+        if (prefs.GetString(ProfileKey, null) is { } saved)
+        {
+            var existing = Profiles.Decode(saved);
+            if (existing.UpgradeZoomTiming(startAtMinimum: true)) SaveProfiles(context, existing);
+            return existing;
+        }
         // Keep gesture bindings and sliders. Input positions, timing and
         // directional fits from a different controller do not transfer.
         var previous = prefs.GetString("profiles.tap1", null) ?? prefs.GetString("profiles.spen19", null);
@@ -35,6 +40,7 @@ internal static class Storage
             p.TapToMove = p.OfflineMap = true;
             if (p.UseAssignments) { p.MapSpeed = 40; p.ProCamera = true; }
         }
+        profiles.UpgradeZoomTiming(startAtMinimum: false);
         SaveProfiles(context, profiles);
         return profiles;
     }

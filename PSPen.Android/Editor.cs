@@ -270,8 +270,8 @@ public partial class MainActivity
                 p.Dial.Requested = v;
                 p.Dial.SetEstimate(p.Zoom, v);
             }, v => $"{v}%");
-            Slider("R2 · zoom in", 5, 150, p.Dial.InMs / 100, v => p.Dial.InMs = v * 100, v => $"{v / 10f:F1} s");
-            Slider("L2 · zoom out", 5, 150, p.Dial.OutMs / 100, v => p.Dial.OutMs = v * 100, v => $"{v / 10f:F1} s");
+            Slider("R2 · zoom in", 500, 15000, p.Dial.InMs, v => p.Dial.InMs = v, v => $"{v} ms");
+            Slider("L2 · zoom out", 500, 15000, p.Dial.OutMs, v => p.Dial.OutMs = v, v => $"{v} ms");
             Slider("Zoom per full circle", 5, 50, p.ZoomPerCircle, v => p.ZoomPerCircle = v, v => $"{v}%");
             Label(form, "Use Tune zoom in PXPlay to measure both trigger times. Turn more slowly if the estimate trails your request.", 14, Subtle);
             Label(form, "Camera timing", 20, Mint, true);
