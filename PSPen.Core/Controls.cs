@@ -70,7 +70,7 @@ public sealed class Calibration
 
 public enum Phase { Down, Move, Up, Cancel }
 public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null,
-    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null);
+    Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, Action<long>? Dispatched = null);
 
 public sealed class Controller(Calibration map, Action<Touch> send)
 {
@@ -119,14 +119,14 @@ public sealed class Controller(Calibration map, Action<Touch> send)
     // is separate from the requested time at full deflection.
     public const int SettleMs = 40;
     public void Pulse(Control key, Vector2 direction, int duration, Action<int> completed,
-        Func<int>? updatedDuration = null)
+        Func<int>? updatedDuration = null, Action<long>? deflected = null)
     {
         if (!Calibration.IsStick(key) || !map.Ready(key) || duration <= 0)
             throw new ArgumentException("A timed pan requires a calibrated stick and positive duration.");
         Release();
         var center = map.Position(key);
         Emit(Phase.Down, center);
-        Emit(Phase.Move, map.Deflect(key, direction), SettleMs);
+        send(new(Phase.Move, last = map.Deflect(key, direction), SettleMs, Dispatched: deflected));
         int elapsed = duration;
         send(new(Phase.Move, center, duration, Elapsed: ms => elapsed = ms, UpdatedDelay: updatedDuration));
         send(new(Phase.Up, center, Completed: () => completed(elapsed)));
