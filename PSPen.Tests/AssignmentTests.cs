@@ -20,9 +20,9 @@ public class AssignmentTests
     [Theory]
     [InlineData(1, false, Control.Cross)]
     [InlineData(2, false, Control.Circle)]
-    [InlineData(3, false, Control.Options)]
+    [InlineData(3, false, Control.R3)]
     [InlineData(1, true, Control.L3)]
-    [InlineData(2, true, Control.R3)]
+    [InlineData(2, true, Control.Options)]
     public void TapSequenceFiresOnlyLongestMatch(int count, bool button, Control key)
     {
         for (int i = 0; i < count; i++)
@@ -81,7 +81,7 @@ public class AssignmentTests
         List<Touch> touches = [];
         new Controller(map, touches.Add).Press(key);
         Assert.Equal(side ? 4 : 2, touches.Count);
-        Assert.Equal(new Touch(Phase.Down, p), touches[0]);
+        Assert.Equal(new Touch(Phase.Down, p, MinimumGap: side ? 0 : 85), touches[0]);
         Assert.Equal(new Touch(Phase.Up, p, duration), touches[1]);
     }
 
@@ -111,7 +111,9 @@ public class AssignmentTests
     [InlineData(38, 5, 12, Control.Off)]
     public void GlassLoopsAcceptSmallAndOverdrawnCirclesButRejectArcs(int x, int y, int steps, Control key)
     {
-        var pen = new AssignmentGestures(Profile.Assignments(), events.Add, circleDiameterDp: 0);
+        var legacy = Profile.Assignments();
+        legacy.ButtonZoom = true;
+        var pen = new AssignmentGestures(legacy, events.Add, circleDiameterDp: 0);
         Vector2 At(int i) => p + new Vector2(x * MathF.Cos(i * MathF.PI / 6),
             Math.Sign(steps) * y * MathF.Sin(i * MathF.PI / 6));
         pen.Begin(At(0), 0, false, screen);
@@ -217,7 +219,7 @@ public class AssignmentTests
         pen.Hover(Vector2.Zero, 0, true, screen);
         pen.Begin(p, 40, true, screen);
         pen.Finish(p, 80, false);
-        pen.Advance(340);
+        pen.Advance(430);
         Assert.Equal(Control.L3, Assert.Single(events).Control);
         pen.Hover(Vector2.Zero, 700, true, screen);
         pen.Hover(Vector2.Zero, 720, false, screen);

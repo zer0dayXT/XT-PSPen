@@ -16,14 +16,21 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
         message => Android.Util.Log.Info("PSPen", message), MinimumCircle(profiles));
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
+    long lastButtonAt = -1000;
+    public bool KeepTapFrame(Vector2 point, long now) =>
+        recognizer is AssignmentGestures pen && pen.KeepTapFrame(point, now);
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
     public bool SnapEnabled => HasHover && profile.SnapMs > 0;
     public bool UsesButtonInAir => SnapEnabled || (profile.UseAssignments && profile.Dial.Enabled);
     public bool PointToPan { get; } = profile.PointToPan;
     public void WaitForStick() => (recognizer as AssignmentGestures)?.WaitForStick();
-    public void SetMapTap(System.Action<Vector2, Vector2, long>? tap)
+    public void SetMapTap(System.Action<Vector2, Vector2, long>? tap, System.Action<Vector2, Vector2, long>? twice = null)
     {
-        if (recognizer is AssignmentGestures pen) pen.MapTap = tap;
+        if (recognizer is AssignmentGestures pen)
+        {
+            pen.MapTap = tap;
+            pen.MapDoubleTap = twice;
+        }
     }
     public void ConfigureMapHover(Func<bool> allowed)
     {
@@ -44,6 +51,17 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
     public void Read(MotionEvent e, Vector2 p, Vector2 size)
     {
         bool side = (e.ButtonState & MotionEventButtonState.StylusPrimary) != 0;
+        if (profile.UseAssignments)
+        {
+            // Samsung can omit the modifier on DOWN between a held-button
+            // hover exit and the first MOVE. Never carry it past a release.
+            if (e.ActionMasked == MotionEventActions.ButtonRelease ||
+                (!side && e.ActionMasked is MotionEventActions.HoverMove or MotionEventActions.HoverEnter))
+                lastButtonAt = -1000;
+            else if (side || e.ActionMasked == MotionEventActions.ButtonPress) lastButtonAt = e.EventTime;
+            else if (e.ActionMasked == MotionEventActions.Down && e.EventTime - lastButtonAt is >= 0 and <= 80)
+                side = true;
+        }
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down: recognizer.Begin(p, e.EventTime, side, size); break;
@@ -88,6 +106,7 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
 
     public void Cancel()
     {
+        lastButtonAt = -1000;
         timer.RemoveCallbacksAndMessages(null);
         ticking = false;
         recognizer.Cancel();

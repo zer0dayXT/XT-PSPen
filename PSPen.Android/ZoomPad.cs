@@ -11,7 +11,7 @@ namespace PSPen.Droid;
 internal sealed class ZoomPad
 {
     const string Register = """
-        {"id":1,"command":"register","name":"PSPen Zoom","vid":4802,"pid":2007,"bus":"usb","configuration":[{"type":"UI_SET_EVBIT","data":[1,3]},{"type":"UI_SET_KEYBIT","data":[304,305,307,308,310,311,314,315]},{"type":"UI_SET_ABSBIT","data":[0,1,2,5,9,10]}],"abs_info":[{"code":0,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":1,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":2,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":5,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":9,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":10,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}}]}
+        {"id":1,"command":"register","name":"PSPen Zoom","vid":4802,"pid":2007,"bus":"usb","configuration":[{"type":"UI_SET_EVBIT","data":[1,3]},{"type":"UI_SET_KEYBIT","data":[304,305,307,308,310,311,314,315,318]},{"type":"UI_SET_ABSBIT","data":[0,1,2,5,9,10]}],"abs_info":[{"code":0,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":1,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":2,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":5,"info":{"minimum":-32767,"maximum":32767,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":9,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}},{"code":10,"info":{"minimum":0,"maximum":255,"value":0,"flat":0,"fuzz":0,"resolution":0}}]}
         """;
 
     // Shizuku 13.1.5 ships this legacy process entry point without a public
@@ -53,6 +53,17 @@ internal sealed class ZoomPad
     readonly object gate = new();
     readonly AnalogZoom axis = new();
     StickAxes sticks;
+    long r3Until;
+    public bool ClickR3()
+    {
+        lock (gate)
+        {
+            if (!ready || closing) return false;
+            r3Until = SystemClock.UptimeMillis() + 90;
+            Monitor.Pulse(gate);
+            return true;
+        }
+    }
     long lastHeartbeat;
     public void Heartbeat()
     {
@@ -103,12 +114,12 @@ internal sealed class ZoomPad
         stream.Flush();
     }
 
-    static void Report(Stream stream, int signed, StickAxes axes = default)
+    static void Report(Stream stream, int signed, StickAxes axes = default, bool r3 = false)
     {
         int right = Math.Max(0, signed), left = Math.Max(0, -signed);
         Write(stream, $$"""
             {"id":1,"command":"updateTimeBase"}
-            {"id":1,"command":"inject","events":[3,0,{{axes.X}},3,1,{{axes.Y}},3,2,{{axes.Z}},3,5,{{axes.Rz}},3,9,{{right}},3,10,{{left}},0,0,0]}
+            {"id":1,"command":"inject","events":[3,0,{{axes.X}},3,1,{{axes.Y}},3,2,{{axes.Z}},3,5,{{axes.Rz}},3,9,{{right}},3,10,{{left}},1,318,{{(r3 ? 1 : 0)}},0,0,0]}
             """);
     }
 
@@ -132,11 +143,13 @@ internal sealed class ZoomPad
             long next = 0;
             int sent = 0, peak = 0, changes = 0;
             StickAxes previous = default;
+            bool r3Down = false;
             try
             {
                 while (true)
                 {
                     int level;
+                    bool r3;
                     StickAxes current;
                     lock (gate)
                     {
@@ -145,7 +158,8 @@ internal sealed class ZoomPad
                         if (sticks != default && now - lastHeartbeat > 400)
                             throw new IOException("Stick heartbeat expired");
                         current = sticks;
-                        if (current == previous && !stop && now < next)
+                        r3 = now < r3Until;
+                        if (current == previous && r3 == r3Down && !stop && now < next)
                         {
                             Monitor.Wait(gate, (int)(next - now));
                             continue;
@@ -153,14 +167,16 @@ internal sealed class ZoomPad
                         level = stop ? 0 : now < next ? sent : axis.Tick(now);
                         stop = false;
                         if (now >= next) next = now + 16;
-                        if (level == 0 && sent == 0 && current == previous)
+                        if (level == 0 && sent == 0 && current == previous && !r3 && !r3Down)
                         {
                             Monitor.Wait(gate, current == default ? 500 : 50);
                             continue;
                         }
                     }
-                    if (level == sent && current == previous) continue;
-                    Report(stream, level, current);
+                    if (level == sent && current == previous && r3 == r3Down) continue;
+                    Report(stream, level, current, r3);
+                    if (r3Down != r3) Android.Util.Log.Info("PSPen", $"Native R3 down={r3}");
+                    r3Down = r3;
                     if (previous != default && current == default)
                         Android.Util.Log.Info("PSPen", "Native sticks neutral");
                     previous = current;

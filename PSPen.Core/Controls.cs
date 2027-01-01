@@ -71,7 +71,7 @@ public sealed class Calibration
 public enum Phase { Down, Move, Up, Cancel }
 public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action? Completed = null,
     Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, bool TimeFromDown = false,
-    Control Axis = Control.Off, Vector2 Deflection = default);
+    Control Axis = Control.Off, Vector2 Deflection = default, int MinimumGap = 0);
 
 public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? nativeSticks = null)
 {
@@ -89,7 +89,10 @@ public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? 
         // Finish the simulated stick contact before starting the button.
         Release();
         var point = map.Position(key);
-        Emit(Phase.Down, point);
+        // Even back-to-back circles must leave a visible neutral interval.
+        if (key is Control.HoldTriangle or Control.Triangle)
+            send(new(Phase.Down, last = point, MinimumGap: 85));
+        else Emit(Phase.Down, point);
         send(new(Phase.Up, point, key switch
         {
             Control.HoldTriangle => Math.Clamp(speedMs, 300, 1200),

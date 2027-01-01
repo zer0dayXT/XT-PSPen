@@ -30,6 +30,8 @@ public sealed class Profile
     public int MapHoverSpeed { get; set; } = 14;
     public int RightStickPercent { get; set; } = 65;
     public int ZoomPerCircle { get; set; } = 50;
+    public bool ButtonZoom { get; set; }
+    [JsonIgnore] public bool PlainZoom => Dial.Enabled && !ButtonZoom;
     public int CameraHoldMs { get; set; } = 180;
     public int CameraTravelDp { get; set; } = 32;
     public int CameraDeadDp { get; set; } = 5;
@@ -121,15 +123,16 @@ public sealed class Profile
     public static Profile Assignments() => new()
     {
         UseAssignments = true,
+        CircleMm = 15,
         MapSpeed = 100,
         Bindings = new()
         {
             [Gesture.Tap] = Control.Cross, [Gesture.DoubleTap] = Control.Circle,
-            [Gesture.Hold] = Control.Square, [Gesture.TripleTap] = Control.Options,
+            [Gesture.Hold] = Control.Square, [Gesture.TripleTap] = Control.R3,
             [Gesture.Counterclockwise] = Control.Triangle, [Gesture.Clockwise] = Control.HoldTriangle,
             [Gesture.SideSwipeLeft] = Control.L1, [Gesture.SideSwipeRight] = Control.R1,
             [Gesture.SideSwipeDown] = Control.L2, [Gesture.SideSwipeUp] = Control.R2,
-            [Gesture.SideTap] = Control.L3, [Gesture.SideDoubleTap] = Control.R3,
+            [Gesture.SideTap] = Control.L3, [Gesture.SideDoubleTap] = Control.Options,
             [Gesture.Hover] = Control.LeftStick, [Gesture.SideDrag] = Control.RightStick,
             [Gesture.SwipeUp] = Control.Up, [Gesture.SwipeDown] = Control.Down,
             [Gesture.SwipeLeft] = Control.Left, [Gesture.SwipeRight] = Control.Right,
@@ -158,15 +161,23 @@ public sealed class Profiles
 
     public bool UpgradeControls()
     {
-        if (InputRevision >= 1) return false;
-        InputRevision = 1;
+        if (InputRevision >= 2) return false;
+        bool firstUpgrade = InputRevision == 0;
+        InputRevision = 2;
         foreach (var p in Items.Values.Where(p => p.Game == GameKind.Stellaris))
         {
+            p.CircleMm = 15;
+            p.ButtonZoom = false;
+            p.Dial.Enabled = true;
+            p.Bindings[Gesture.TripleTap] = Control.R3;
+            p.Bindings[Gesture.SideDoubleTap] = Control.Options;
+            p.Bindings[Gesture.Clockwise] = Control.HoldTriangle;
+            p.Bindings[Gesture.Counterclockwise] = Control.Triangle;
+            if (!firstUpgrade) continue;
             p.HoldToTurn = true;
             p.PanOnlyWhileMoving = false;
             p.PointToPan = true;
             p.ZoomPerCircle = 50;
-            p.CircleMm = CircleDiameterMm;
         }
         const string oldName = "Stellaris · S Pen 19";
         if (Items.TryGetValue(oldName, out var game) && game.UseAssignments &&

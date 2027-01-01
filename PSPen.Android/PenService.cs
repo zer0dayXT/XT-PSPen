@@ -568,6 +568,13 @@ public partial class PenService : AccessibilityService
         if (!mapping || signal.Control == Control.Off) return;
         observation = null;
         if ((signal.Deflection == null || signal.SnapMs > 0) && !RemoteFocused()) { Close(); return; }
+        if (signal.Gesture is Gesture.SideTap or Gesture.SideDoubleTap or Gesture.TripleTap)
+            Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
+        if (signal.Control == Control.R3 && NativeSticksActive)
+        {
+            controller?.Release();
+            if (output.Pad?.ClickR3() == true) return;
+        }
         if (!map.Ready(signal.Control))
         {
             if (missing != signal.Control)
@@ -674,7 +681,8 @@ public partial class PenService : AccessibilityService
                 taps.BeginFleetGesture();
                 ShowFleetState();
             }
-            if (live!=null) Interlocked.Exchange(ref live.PenDown,e.EventTime);
+            if (live != null && reader?.KeepTapFrame((p - new Vector2(game.Left, game.Top)) / Density, e.EventTime) != true)
+                Interlocked.Exchange(ref live.PenDown, e.EventTime);
             if (bar is HorizontalScrollView strip && strip.GetChildAt(0) is LinearLayout row)
             {
                 int[] location = new int[2];

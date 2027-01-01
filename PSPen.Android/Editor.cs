@@ -122,12 +122,14 @@ public partial class MainActivity
         instructions.Text = profiles.Active.UseAssignments
             ? $"Hover for {profiles.Active.HoverDelayMs / 1000.0:F1} s. {hover} Swipe anywhere for the D-pad.\n" +
               snap + (profiles.Active.Dial.Enabled
-                ? $"Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests {profiles.Active.ZoomPerCircle}%. Touchpad is on the toolbar.\n"
+                ? (profiles.Active.ButtonZoom ? "Hold the button and draw" : "Draw") +
+                    $" ↻ to zoom in or ↺ to zoom out. One turn requests {profiles.Active.ZoomPerCircle}%. Touchpad is on the toolbar.\n"
                 : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
               (profiles.Active.HoldToTurn
                 ? $"Hold still {profiles.Active.CameraHoldMs} ms, then drag for the right stick. Lift after a stationary long press for Square. "
                 : "Button + drag for the right stick. ") +
-              $"Button + flick left/right for L1/R1. Start a circle immediately for Triangle. After hover panning, lift and tap within {profiles.Active.HoverCrossMs / 1000f:F1} s for X."
+              (profiles.Active.PlainZoom ? "Button + ↻ for speed, button + ↺ to pause or resume. " : "Start a circle immediately for Triangle. ") +
+              $"Button + double tap for Options. Triple tap for R3. After hover panning, lift and tap within {profiles.Active.HoverCrossMs / 1000f:F1} s for X."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
             instructions.Text = $"Map auto or Map lock   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus.\n" + instructions.Text;
@@ -161,8 +163,8 @@ public partial class MainActivity
 
     static string NameOf(Gesture g, Profile p) => g switch
     {
-        Gesture.Clockwise => "↻ Clockwise circle",
-        Gesture.Counterclockwise => "↺ Counterclockwise circle",
+        Gesture.Clockwise => p.PlainZoom ? "Button + ↻ clockwise circle" : "↻ Clockwise circle",
+        Gesture.Counterclockwise => p.PlainZoom ? "Button + ↺ counterclockwise circle" : "↺ Counterclockwise circle",
         Gesture.SideClockwise => "Button + ↻ clockwise circle",
         Gesture.SideDoubleTap => "Button + double tap",
         Gesture.SideTap => "Button + tap",
@@ -221,9 +223,9 @@ public partial class MainActivity
         }
         Label(form, "Gestures", 20, Mint, true);
         Label(form, p.UseAssignments
-            ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. Triangle taps for 100 ms. Adjust HoldTriangle under Circles."
+            ? "Tap again within 240 ms, or 350 ms with the S Pen button held. Triple tap waits 240 ms before sending a single map tap. Set Triple tap to Off for immediate map taps."
             : "Swipes begin within 48 dp of an edge. Disable double tap for immediate single taps.", 14, Subtle);
-        foreach (var g in p.Inputs)
+        foreach (var g in p.Inputs.Where(g => !p.Dial.Enabled || g != Gesture.SideClockwise))
             Binding(NameOf(g,p), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c,
                 g == Gesture.Hover || p.UseAssignments && g == Gesture.SideDrag);
         Label(form, "Stick response", 20, Mint, true);
@@ -302,13 +304,16 @@ public partial class MainActivity
                 v => $"{v * 50} ms");
             Label(form, "One hold per clockwise circle. Shorten it if speed skips a step. Lengthen it if the game pauses instead.", 14, Subtle);
             Label(form, "Zoom", 20, Mint, true);
-            var rotate = new CheckBox(this) { Text = "Hold the button and circle to zoom", Checked = p.Dial.Enabled };
-            rotate.CheckedChange += (_, e) => p.Dial.Enabled = e.IsChecked;
+            var rotate = new CheckBox(this) { Text = "Circle to zoom", Checked = p.Dial.Enabled };
+            var modifier = new CheckBox(this) { Text = "Use previous layout · button for zoom, bare circles for time", Checked = p.ButtonZoom, Enabled = p.Dial.Enabled };
+            rotate.CheckedChange += (_, e) => p.Dial.Enabled = modifier.Enabled = e.IsChecked;
+            modifier.CheckedChange += (_, e) => p.ButtonZoom = e.IsChecked;
             form.AddView(rotate);
+            form.AddView(modifier);
             var smooth = new CheckBox(this) { Text = "Smooth zoom with analog triggers", Checked = p.Dial.Smooth };
             smooth.CheckedChange += (_, e) => p.Dial.Smooth = e.IsChecked;
             form.AddView(smooth);
-            Label(form, "Replaces L2/R2 swipes, trigger shortcuts and button + ↻. Turn off to restore them. Set the current zoom estimate and the time each trigger takes to cover the full range.", 14, Subtle);
+            Label(form, "Draw immediately on the glass to zoom. Hold the S Pen button and draw ↻ to change speed or ↺ to pause or resume. Disable circle zoom for trigger swipes and the touchpad circle.", 14, Subtle);
             Slider("System zoom estimate", 1, 100, p.Dial.Percent, v =>
             {
                 p.Dial.Requested = v;

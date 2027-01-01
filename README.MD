@@ -4,15 +4,15 @@ PSPen maps S Pen gestures to a temporary Android gamepad and PXPlay’s on-scree
 
 ## Tap to move
 
-### PSPen Geometry 12 · 0.61-geometry12
+### PSPen Geometry 12 · 0.62-geometry12
 
 Geometry 11 is preserved at `geometry-11`. Geometry 12 updates the same Android package. Sharpshooter remains a separate installation. Use one mapper at a time.
 
-On the PS5 Pro profile, **Pad · Smooth** means both native sticks and analog zoom are active. Tap to aim or hover to pan. For the right stick, hold the tip still on the glass for 180 ms, then drag without the button. The camera reaches its configured limit at 32 dp by default. Camera strokes stay on the stick until lift, even if you draw a circle. To use Triangle, start drawing immediately. Keep the PXPlay controller visible for the other buttons. To compare with Geometry 10, disable **Edit mappings → Stick response → Native analog sticks**, save and restart mapping. Smooth zoom stays independent.
+On the PS5 Pro profile, **Pad · Smooth** means both native sticks and analog zoom are active. Tap to aim or hover to pan. For the right stick, hold the tip still on the glass for 180 ms, then drag without the button. The camera reaches its configured limit at 32 dp by default. Camera strokes stay on the stick until lift, even if you draw a circle. For time controls, hold the S Pen button and draw a circle. Keep the PXPlay controller visible for the other buttons. To compare with Geometry 10, disable **Edit mappings → Stick response → Native analog sticks**, save and restart mapping. Smooth zoom stays independent.
 
 Geometry 12 keeps Geometry 11’s [measured response for each axis](camera_lab/geometry11/README.md) and a slower final approach. The Geometry 7 visual tracker still confirms arrival. Geometry 8 and 9 predictions run in [shadow mode](camera_lab/geometry10/README.md) for comparison. They cannot extend a hold or confirm a selection.
 
-On PS5 Pro, wait for **Smooth** on the active toolbar. Hold the S Pen button and draw clockwise to zoom in or counterclockwise to zoom out. Turn faster for more trigger pressure. At 50% per circle, try two steady turns in each direction. Lifting the pen or stopping rotation discards unsent movement. Very slow turns can feel uneven near the game's trigger threshold.
+On PS5 Pro, wait for **Smooth** on the active toolbar. Start drawing immediately on the glass without pressing the button. Draw clockwise to zoom in or counterclockwise to zoom out. Use circles at least 1.5 cm in diameter. Turn faster for more trigger pressure. At 50% per circle, try two steady turns in each direction. Lifting the pen or stopping rotation discards unsent movement. Very slow turns can feel uneven near the game's trigger threshold.
 
 PSPen creates a [temporary analog gamepad](camera_lab/geometry10/analog.md) through Shizuku and removes it when you pause. The laptop can be disconnected while Shizuku is running. If the gamepad is unavailable, the toolbar shows **Zoom** and PSPen uses the [touch preset](camera_lab/geometry10/zoom.md). To use that preset manually, clear **Edit mappings → Zoom → Smooth zoom with analog triggers**. The R2 and L2 timing sliders apply only to touch zoom.
 
@@ -45,8 +45,8 @@ You can also queue X during travel by tapping the same spot or the center again 
 | Camera → Camera hold | 180 ms | Wait this long before dragging to steer. |
 | Camera → Camera sensitivity | 100% | Changes how quickly a short drag reaches the stick limit. |
 | Camera → Camera dead zone / Camera full travel | 5 / 32 dp | Sets where the right stick starts and reaches the limit at 100% sensitivity. |
-| Camera → Right stick limit | 65% | Limits camera rotation. Button + double tap still clicks R3. |
-| Zoom → Zoom per full circle | 50% | Hold the pen button and draw clockwise to zoom in or counterclockwise to zoom out. |
+| Camera → Right stick limit | 65% | Limits camera rotation. Triple tap clicks R3. |
+| Zoom → Zoom per full circle | 50% | Draw clockwise to zoom in or counterclockwise to zoom out without the button. |
 
 Live reads 1920 × 1200 frames in RAM and refines feature positions around the tapped point. The [paired tablet benchmark](camera_lab/geometry3/README.md) measures tracking time and error independently of stick response.
 
@@ -143,14 +143,14 @@ When map taps are inactive the table below applies. You can gesture anywhere out
 | Tap | Cross | Select or confirm |
 | Double tap | Circle | Cancel or back |
 | Hold still for 460 ms, then lift | Square | Contextual shortcut |
-| Draw a counterclockwise circle ↺ | Triangle | Play, pause or reset a menu value |
-| Draw a clockwise circle ↻ | Hold Triangle (600 ms by default) | Change speed |
+| Button + counterclockwise circle ↺ | Triangle | Play, pause or reset a menu value |
+| Button + clockwise circle ↻ | Hold Triangle (600 ms by default) | One speed command per revolution |
 | Button + swipe left | L1 | Previous tab |
 | Button + swipe right | R1 | Next tab |
-| Button + counterclockwise turn ↺ | L2 | Zoom out |
-| Button + clockwise turn ↻ | R2 | Zoom in |
+| Counterclockwise circle ↺ | L2 | Zoom out |
+| Clockwise circle ↻ | R2 | Zoom in |
 | Button + tap | L3 | Focus camera |
-| Button + double tap | R3 | Toggle map |
+| Button + double tap | Options | Pause menu |
 | Hover off-center for 1.5 seconds | Left stick | Pan toward the pen at a fixed speed |
 | Hold still for 180 ms, then drag | Right stick | Rotate camera or modify values |
 | Swipe up | D-pad up | Resources or navigate up |
@@ -158,9 +158,9 @@ When map taps are inactive the table below applies. You can gesture anywhere out
 | Swipe left | D-pad left | Empire management or navigate left |
 | Swipe right | D-pad right | Outliner or navigate right |
 | Touchpad shortcut | Touchpad click | Cycle homeworlds |
-| Triple tap | Options | Pause menu |
+| Triple tap | R3 | Toggle map |
 
-- **Button** means the S Pen side button. Hold it before touching down and through the gesture. Tap repeatedly near the same spot within 240 ms between taps. PSPen waits for the next tap before sending a single or double tap.
+- **Button** means the S Pen side button. Hold it before touching down and through the gesture. Hold the button across both taps for Options, with up to 350 ms between taps. For R3, tap the same spot three times without the button, with up to 240 ms between taps. PSPen waits 240 ms to distinguish a triple tap before moving, selecting or exiting fleet commands. Set **Triple tap → Off** for immediate map taps.
 - **Pan toward pen while hovering** is enabled by default. The mint ring follows the pen tip over the game and diagnostic pad. It never intercepts touches. Stellaris keeps its own crosshairs in the middle. After the delay the camera pans toward the tip, even while the pen is stationary. Lift or return to the center to stop. The center stop area has a radius of at least 8 dp and grows with the dead zone.
 - The paused toolbar shows the current mode. Tap **Pan on move** to switch to **Pan continuously** or tap again to switch back. The same choice is available under **Edit mappings → Stick response → Pan only while moving the pen**. It defaults to off for Stellaris.
 - To restore the original hover behavior, turn off **Edit mappings → Stick response → Pan toward pen while hovering** and tap **Save**. The ring stays centered and moving the pen pans relative to its starting point. Holding still for 160 ms stops panning in this mode.
@@ -187,11 +187,11 @@ These are timing predictions. The model cannot determine the game’s actual zoo
 
 ### Circle dead zone and zoom · 0.35
 
-**Edit mappings → Circles → Circle dead zone** sets the minimum diameter for this profile. Adjust it from Off to 6.0 cm in 0.1 cm steps and tap **Save**. The default 1 cm is about 94 pixels across on the SM-X930. It applies to both directions, including time controls, button zoom in hover or on glass, and the optional touchpad gesture. Off keeps basic shape and noise checks. The stick dead zone is independent.
+**Edit mappings → Circles → Circle dead zone** sets the minimum diameter for this profile. Adjust it from Off to 6.0 cm in 0.1 cm steps and tap **Save**. The default 1.5 cm is about 141 pixels across on the SM-X930. It applies to both directions, including time controls, circle zoom and the optional touchpad gesture. Off keeps basic shape and noise checks. The stick dead zone is independent.
 
-Hold the side button and trace an arc in hover or on the glass. Clockwise zooms in and counterclockwise zooms out. The first distinct arc establishes the center and estimated diameter. Its angle counts toward the request. A full turn requests **50%** of the calibrated range by default. Adjust **Zoom per full circle** from 5% to 50% to taste. The 1–100% estimate can drift, so continued rotation still sends trigger input at either displayed limit. Reverse to change direction.
+Draw on the glass without the button. Hold the button while circling to change game time instead. **Use previous layout** restores button zoom and unmodified time circles. Clockwise zooms in and counterclockwise zooms out. The first distinct arc establishes the center and estimated diameter. Its angle counts toward the request. A full turn requests **50%** of the calibrated range by default. Adjust **Zoom per full circle** from 5% to 50% to taste. The 1–100% estimate can drift, so continued rotation still sends trigger input at either displayed limit. Reverse to change direction.
 
-The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. Continued rotation extends a trigger press while more time is needed. The separate per-circle time cap from 0.33 no longer applies. **Tune zoom** sets the full range in each direction. Release the button or stop rotating for 120 ms to stop input. A fast turn can outrun the game. With a three-second range, allow about two seconds per full circle including initial recognition. PSPen discards unfinished movement on release. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Hold the button and circle to zoom** in Edit mappings.
+The toolbar might show **Zoom ≈54% → 57%**. The first number estimates zoom from the trigger time delivered. The second is your request. Continued rotation extends a trigger press while more time is needed. The separate per-circle time cap from 0.33 no longer applies. **Tune zoom** sets the full range in each direction. Lift the tip or stop rotating for 120 ms to stop input. A fast turn can outrun the game. With a three-second range, allow about two seconds per full circle including initial recognition. PSPen discards unfinished movement on release. To restore the original trigger shortcuts, zoom swipes and button + ↻ touchpad binding, disable **Circle to zoom** in Edit mappings.
 
 #### Set the zoom range once
 
@@ -263,7 +263,7 @@ For a new measurement, PSPen divides the target's distance from the crosshairs b
 
 - **Repair** appears if saved centers overlap. Follow its shorter list to redo the affected targets, including nearby positions if several targets are clustered. **Skip** keeps an individual target. Check the dots and stick rings at the end, then press **Save**. Both calibration modes edit a temporary copy. **Cancel** or leaving PXPlay discards unsaved changes.
 - Sensitivity, dead zone and travel apply only to stick movement. After saving, return to full-screen PXPlay and press **▶ PSPen**. If the diagnostic pad shows **Tap → Cross** but the game ignores taps, **Pause** and choose **Check layout** with PXPlay’s controls visible. Compare the mint dots with the actual button centers and the rings with stick travel. This view swallows touches without editing the layout. Press **Done** to return, or choose **Calibrate** to correct shifted targets. Use **Skip** for targets that already match.
-- PSPen handles one simulated contact at a time. Avoid mixing finger presses and active drags. A short hold produces one button press. L3, R3 and the touchpad click use double taps. Grey shortcuts need calibration.
+- PSPen handles one simulated contact at a time. Avoid mixing finger presses and active drags. A short hold produces one button press. R3 uses a native right-stick click when the gamepad is available. The touch fallback for R3, L3 and the touchpad uses double taps. Grey shortcuts need calibration.
 - On Samsung, with snap enabled, PSPen temporarily suspends **Open Air command with Pen button** while the PSPen diagnostics window has focus or mapping is running in PXPlay. This is a tablet setting. PSPen restores it on pause or exit and leaves a previously disabled shortcut alone. If PSPen or Shizuku stops unexpectedly, restore Shizuku access, reopen PSPen, then return Home to finish restoring the setting. To check manually, look under **Settings → Advanced features → S Pen → Air command**.
 - If the toolbar is missing, verify full-screen landscape and the connections in PSPen. After an APK update, Samsung may leave Accessibility enabled but disconnected. Toggle PSPen off and back on under Installed apps. Restart Shizuku after reboot. USB is only needed for development or when you choose USB startup.
 - If the controller moves or changes, recalibrate. Display rotation, size and window bounds are checked before reusing a layout. Canceling a partly calibrated stick keeps the previous setting.

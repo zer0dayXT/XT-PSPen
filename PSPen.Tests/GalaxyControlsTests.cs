@@ -56,13 +56,13 @@ public class GalaxyControlsTests
     [Theory]
     [InlineData(1, Control.HoldTriangle)]
     [InlineData(-1, Control.Triangle)]
-    public void MovingImmediatelyKeepsTimeCircles(int sign, Control button)
+    public void ButtonCirclesControlTime(int sign, Control button)
     {
         List<Signal> events = [];
         var pen = new AssignmentGestures(Profile.Assignments(), events.Add);
         Vector2 At(int i) => Tip + new Vector2(MathF.Cos(i * MathF.Tau / 50), sign * MathF.Sin(i * MathF.Tau / 50)) * 48;
-        pen.Begin(At(0), 0, false, Size);
-        for (int i = 1; i <= 50; i++) pen.Move(At(i), i * 20, false);
+        pen.Begin(At(0), 0, true, Size);
+        for (int i = 1; i <= 50; i++) pen.Move(At(i), i * 20, true);
         pen.Finish(At(50), 1020, false);
         Assert.Equal(button, Assert.Single(events).Control);
     }
@@ -90,10 +90,12 @@ public class GalaxyControlsTests
         pen.ProximityChanged();
         pen.Begin(Tip, 6500 + elapsed, false, Size);
         pen.Finish(Tip, 6560 + elapsed, false);
+        pen.Advance(6800 + elapsed);
         Assert.Equal(selects ? 1 : 0, events.Count(e => e.Control == Control.Cross));
         Assert.Equal(selects ? 0 : 1, moves);
         pen.Begin(Tip, 9000, false, Size);
         pen.Finish(Tip, 9050, false);
+        pen.Advance(9290);
         Assert.Equal(selects ? 1 : 2, moves);
     }
 
@@ -117,6 +119,7 @@ public class GalaxyControlsTests
         pen.HoverExit(3550);
         pen.Begin(Tip, 3701, false, Size);
         pen.Finish(Tip, 3720, false);
+        pen.Advance(3960);
         Assert.Equal(1, moves);
         Assert.DoesNotContain(events, e => e.Control == Control.Cross);
     }

@@ -128,7 +128,7 @@ public partial class PenService
             if (!fleetCommands) reader?.Cancel();
             tapActive = active;
             if (live != null) live.OnMap = active;
-            reader?.SetMapTap(active ? OnMapTap : null);
+            reader?.SetMapTap(active ? OnMapTap : null, active ? OnMapDoubleTap : null);
             Android.Util.Log.Info("PSPen", $"Tap navigation active={active} manual={manualMap}");
         }
         if (tapButton == null) return;
@@ -152,12 +152,14 @@ public partial class PenService
     }
 
     void OnMapTap(Vector2 point, Vector2 size, long at) => Navigate(point, size, at, false);
+    void OnMapDoubleTap(Vector2 point, Vector2 size, long at) => Navigate(point, size, at, false, confirm: true);
 
-    void Navigate(Vector2 point, Vector2 size, long at, bool fleet)
+    void Navigate(Vector2 point, Vector2 size, long at, bool fleet, bool confirm = false)
     {
         if (!mapping || fleet != fleetCommands || !tapActive || !RemoteFocused() || !Authorized || Frame != map.WindowFrame)
         { CancelMapMove(); return; }
         var action = taps.Tap(profile, point, at, fleet ? size / 2 : null);
+        if (confirm && action == TapAction.Move) taps.Tap(profile, point, at);
         if (fleet) ShowFleetState();
         Android.Util.Log.Info("PSPen", fleet ? $"Fleet tap {action} · {taps.Pending}" :
             $"Map tap {action}, {(BlockedCapture ? "approximate" : "visual")}");

@@ -87,10 +87,11 @@ public class MapTapTests
     }
 
     [Fact]
-    public void PlainTapRoutesImmediatelyWhileMenuGesturesAndSwipesStillWork()
+    public void DisablingTripleTapRestoresImmediateMapTap()
     {
         List<Signal> events = [];
         List<Vector2> points = [];
+        profile.Bindings[Gesture.TripleTap] = Control.Off;
         var pen = new AssignmentGestures(profile, events.Add) { MapTap = (p, _, _) => points.Add(p) };
         var size = new Vector2(1000, 800);
         pen.Hover(location, 0, false, size);

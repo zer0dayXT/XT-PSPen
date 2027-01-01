@@ -4,9 +4,9 @@ namespace PSPen.Core;
 
 // All points are in display dp. Android screen Y increases downwards.
 public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null,
-    Action<string>? trace = null, float circleDiameterDp = 10 * 160 / 25.4f) : IPenGestures
+    Action<string>? trace = null, float circleDiameterDp = 15 * 160 / 25.4f) : IPenGestures
 {
-    const int TapGap = 240, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
+    const int TapGap = 240, SideGap = 350, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
     const int Slop = 10, SwipeDistance = 26;
     readonly List<Vector2> path = [];
     bool down, side, consumed, moved, dragging, tapSide;
@@ -30,6 +30,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     long pressedAt;
     bool airButton;
     public Action<Vector2, Vector2, long>? MapTap { get; set; }
+    public Action<Vector2, Vector2, long>? MapDoubleTap { get; set; }
+    (Vector2 Point, Vector2 Size, long At, bool Cross)? mapDestination;
+    public bool KeepTapFrame(Vector2 point, long now) => mapDestination != null &&
+        now < tapDeadline && Vector2.Distance(lastTap, point) <= Math.Min(32, profile.SelectRadiusDp);
     // Keep the original down point and time while the first tap waits for
     // a possible Circle. Never infer a destination from the later hover.
     public Action<Vector2, Vector2, long>? FleetTap { get; set; }
@@ -44,7 +48,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     }
     Vector2 tapSize;
     bool beganOnMap;
-    bool cameraCandidate, crossOnTap;
+    bool cameraCandidate, crossOnTap, timeFired;
+    bool TripleEnabled => profile.Bindings[Gesture.TripleTap] != Control.Off;
     long selectUntil;
     bool CameraEnabled => profile.HoldToTurn && Calibration.IsStick(profile.Bindings[Gesture.SideDrag]);
     int CameraThreshold => Math.Clamp(profile.CameraDeadDp, 2, 20);
@@ -104,6 +109,17 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         taps = 0;
         var target = destination;
         destination = null;
+        var map = mapDestination;
+        mapDestination = null;
+        if (map is { } m && g is Gesture.Tap or Gesture.DoubleTap)
+        {
+            if (!expired || Fleet || MapTap == null) return;
+            if (m.Cross) emit(new(Gesture.Tap, Control.Cross));
+            else if (g == Gesture.DoubleTap && MapDoubleTap != null &&
+                began - m.At <= profile.SelectWindowMs) MapDoubleTap(m.Point, m.Size, m.At);
+            else MapTap(m.Point, m.Size, m.At);
+            return;
+        }
         if (g == Gesture.Tap && target is { } t)
         {
             // Only the timer can start travel. An interrupting stroke,
@@ -123,17 +139,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         selectUntil = 0;
         cameraCandidate = !button && CameraEnabled;
         Leave();
-        if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
+        // A Samsung BUTTON_PRESS can follow DOWN. Resolve the modifier at
+        // tip-up instead of firing L3 early when the second DOWN lacks it.
+        if (now >= tapDeadline) Flush(now, expired: true);
+        else if (mapDestination != null ? !KeepTapFrame(p, now) :
+            Vector2.Distance(lastTap, p) > (tapSide ? 48 : 32)) Flush(now);
         down = true;
         beganOnMap = MapTap != null && !Fleet;
         tapSize = size;
         began = now;
         side = button;
-        consumed = moved = dragging = false;
+        timeFired = consumed = moved = dragging = false;
         length = 0;
         path.Clear();
         path.Add(p);
-        if (button) Rotate(p, now);
+        if (button == profile.ButtonZoom) Rotate(p, now);
     }
 
     void Sample(Vector2 p, long now, bool button)
@@ -164,20 +184,28 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             {
                 taps = 0;
                 destination = null;
+                mapDestination = null;
                 dragging = true;
                 trace?.Invoke($"Camera drag after {now - began} ms");
                 Stick(Gesture.SideDrag, p - path[0]);
                 return;
             }
         }
-        if (button) Rotate(p, now);
+        side |= button;
+        if (turn.Locked && button != profile.ButtonZoom)
+        {
+            EndTurn();
+            consumed = true;
+            return;
+        }
+        if (side == profile.ButtonZoom && button == profile.ButtonZoom) Rotate(p, now);
         if (turn.Locked)
         {
             Flush(now);
-            if (!button) { EndTurn(); consumed = true; }
             return;
         }
         Sample(p, now, button);
+        if (profile.PlainZoom && side && moved) CheckTimeCircle(path, now, false);
         Advance(now);
     }
 
@@ -206,7 +234,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         // Reserve quick strokes for shoulder buttons. Curved strokes need to
         // close before they can be classified, so don't start a stick on arcs.
-        if (!profile.HoldToTurn && side && moved && !turn.Curving && now - began >= SwipeWindow() && Straight(.98f))
+        if (!profile.HoldToTurn && side && moved && !timeFired && !turn.Curving && now - began >= SwipeWindow() && Straight(.98f))
         {
             if (Calibration.IsStick(profile.Bindings[Gesture.SideDrag]))
             {
@@ -271,7 +299,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 if (!side) Fire(Gesture.Hold, now);
                 return;
             }
-            if (!side && beganOnMap)
+            if (!side && beganOnMap && !TripleEnabled)
             {
                 if (crossOnTap) emit(new(Gesture.Tap, Control.Cross));
                 else MapTap?.Invoke(path[0], tapSize, now);
@@ -279,14 +307,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             if (side != tapSide) Flush(now);
             tapSide = side;
+            if (!side && beganOnMap && taps == 0)
+                mapDestination = (path[0], tapSize, began, crossOnTap);
             if (!crossOnTap && Fleet && !side && FleetTap != null && taps == 0)
                 destination = (path[0], tapSize, began);
             lastTap = p;
-            tapDeadline = now + TapGap;
-            if (++taps == (side || Fleet ? 2 : 3)) Flush(now);
+            tapDeadline = now + (side ? SideGap : TapGap);
+            if (++taps == (side || !TripleEnabled ? 2 : 3)) Flush(now);
             return;
         }
-        if (Circle() is bool clockwise)
+        if (profile.PlainZoom && side)
+        {
+            CheckTimeCircle(path, now, true);
+            if (timeFired) return;
+        }
+        if (!profile.PlainZoom && Circle(path) is bool clockwise)
         {
             if (!side || (clockwise && !profile.Dial.Enabled))
                 Fire(side ? Gesture.SideClockwise : clockwise ? Gesture.Clockwise : Gesture.Counterclockwise, now);
@@ -312,7 +347,23 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                              : (side ? Gesture.SideSwipeDown : Gesture.SwipeDown), now);
     }
 
-    bool? Circle()
+    // Finish a turn once. Start the next winding at this same point so
+    // overdraw cannot repeat the press and a second full turn can.
+    void CheckTimeCircle(List<Vector2> points, long now, bool finishing)
+    {
+        if (points.Count < 6) return;
+        // Check every return near the start, even in a sparsely sampled loop.
+        // Skipping samples loses part of the next revolution on fast turns.
+        if (!finishing && Vector2.Distance(points[0], points[^1]) > Math.Max(32, circleDiameterDp)) return;
+        if (Circle(points, finishing ? .90f : .985f) is not { } clockwise) return;
+        timeFired = true;
+        Fire(clockwise ? Gesture.Clockwise : Gesture.Counterclockwise, now);
+        var last = points[^1];
+        points.Clear();
+        points.Add(last);
+    }
+
+    bool? Circle(List<Vector2> path, float turns = 0)
     {
         if (path.Count < 6) return null;
         var min = path[0];
@@ -320,7 +371,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         foreach (var p in path) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         var size = max - min;
         var diameter = Math.Max(size.X, size.Y);
-        if (diameter < Math.Max(16, circleDiameterDp) || Math.Min(size.X, size.Y) < diameter * .35f) return null;
+        if (diameter + .001f < Math.Max(16, circleDiameterDp) || Math.Min(size.X, size.Y) < diameter * .35f) return null;
 
         // Measure signed progress around an ellipse. A pen can lift short of
         // the start or run past it. Neither requires an exact endpoint match.
@@ -340,7 +391,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             total += Math.Abs(angle);
             a = b;
         }
-        if (interior * 5 > path.Count || Math.Abs(turn) < 4.75f || Math.Abs(turn) < .68f * total)
+        if (interior * 5 > path.Count || Math.Abs(turn) < Math.Max(4.75f, turns * MathF.Tau) || Math.Abs(turn) < .68f * total)
             return null;
         return turn > 0;
     }
@@ -349,7 +400,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (down)
         {
-            if (!button && turn.Locked) { EndTurn(); consumed = true; }
+            if (button && !dragging) { side = true; cameraCandidate = false; }
+            if (turn.Locked && button != profile.ButtonZoom) { EndTurn(); consumed = true; }
             return;
         }
         if (!profile.Dial.Enabled && !Calibration.IsStick(profile.Bindings[Gesture.Hover]))
@@ -370,13 +422,20 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 if (!Fleet && MapTap == null && profile.SnapMs > 0 && Calibration.IsStick(profile.Bindings[Gesture.Hover]) && size.X > 0 && size.Y > 0)
                     snapTarget = p - size / 2;
             }
-            Rotate(p, now);
+            if (profile.PlainZoom)
+            {
+                if (airPath.Count == 0 || Vector2.DistanceSquared(airPath[^1], p) >= 4) airPath.Add(p);
+                if (airPath.Count > 512) airPath.RemoveRange(0, 256);
+                CheckTimeCircle(airPath, now, false);
+            }
+            else Rotate(p, now);
             return;
         }
         if (airButton)
         {
             airButton = false;
-            if (turn.Locked || turn.TracedArc || now - pressedAt > HoldMs)
+            if (profile.PlainZoom) CheckTimeCircle(airPath, now, true);
+            if (timeFired || airPath.Count > 6 || turn.Locked || turn.TracedArc || now - pressedAt > HoldMs)
             {
                 hoverPoint = p;
                 StopSnap(now);
@@ -535,12 +594,15 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         ProximityChanged();
     }
 
+    readonly List<Vector2> airPath = [];
     public void Leave() => Leave(false);
     void Leave(bool cancel)
     {
         EndTurn();
         turn.Reset();
         airButton = false;
+        airPath.Clear();
+        timeFired = false;
         if (snapEnd != 0) feedback.Clear("snap canceled");
         if (hovering) emit(new(Gesture.Hover, profile.Bindings[Gesture.Hover], End: true, Cancel: cancel));
         anchor = null;
@@ -561,6 +623,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         selectUntil = 0;
         crossOnTap = cameraCandidate = false;
         destination = null;
+        mapDestination = null;
         taps = 0;
     }
 }

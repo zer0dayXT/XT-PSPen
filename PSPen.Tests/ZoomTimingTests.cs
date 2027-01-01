@@ -9,6 +9,7 @@ public class ZoomTimingTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         profiles.UpgradeZoomTiming(true);
+        profiles.Active.ButtonZoom = true;
         profiles.Active.ZoomPerCircle = 25; // Retain the four-turn touch calibration test.
         return profiles.Active;
     }

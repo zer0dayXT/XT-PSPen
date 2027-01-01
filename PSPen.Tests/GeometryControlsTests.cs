@@ -246,6 +246,7 @@ public class GeometryControlsTests
         pen.Begin(Tip, 680, false, Screen);
         Assert.True(output.Last().End);
         pen.Finish(Tip, 720, false);
+        pen.Advance(960);
         Assert.True(busy);
         pen.Hover(Tip, 1000, false, Screen);
         Assert.Equal(2, output.Count);

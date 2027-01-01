@@ -64,6 +64,8 @@ internal sealed class TouchOutput(Action<string> failure)
                 version = generation;
                 next = queue.First.Value;
                 queue.RemoveFirst();
+                if (next.MinimumGap > 0 && lastPhase == Phase.Up)
+                    next.Delay = (int)Math.Max(0, next.MinimumGap - (SystemClock.UptimeMillis() - lastSentAt));
                 if (next.Delay > 0)
                 {
                     // A one-frame zoom contact includes the DOWN binder call.

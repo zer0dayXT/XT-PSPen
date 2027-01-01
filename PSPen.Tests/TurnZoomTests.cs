@@ -5,6 +5,13 @@ namespace PSPen.Tests;
 
 public class TurnZoomTests
 {
+    // The optional button-zoom layout still accepts circles in hover.
+    static Profile ButtonLayout()
+    {
+        var p = Profile.Assignments();
+        p.ButtonZoom = true;
+        return p;
+    }
     static readonly Vector2 Screen = new(1040, 780);
     static Vector2 Point(int i, int direction = 1) =>
         new Vector2(220, 220) + new Vector2(62 * MathF.Cos(i * MathF.Tau / 60),
@@ -19,7 +26,7 @@ public class TurnZoomTests
     public void OneRevolutionDuringContactOrHoverIs50Points(bool contact, int sign, int period)
     {
         List<Signal> events = [];
-        var pen = new AssignmentGestures(Profile.Assignments(), events.Add);
+        var pen = new AssignmentGestures(ButtonLayout(), events.Add);
         if (contact) pen.Begin(Point(0), 0, true, Screen);
         else pen.Hover(Point(0), 0, true, Screen);
         for (int i = 1; i <= 60; i++)
@@ -75,7 +82,7 @@ public class TurnZoomTests
         foreach (float diameter in new[] { min * .45f, min - 1, min, min + 5 })
         {
             if (hover && (!button || !dial)) continue;
-            var profile = Profile.Assignments();
+            var profile = ButtonLayout();
             profile.Dial.Enabled = dial;
             List<Signal> events = [];
             var pen = new AssignmentGestures(profile, events.Add, circleDiameterDp: min);
@@ -101,7 +108,7 @@ public class TurnZoomTests
     public void PartialAndMultipleTurnsFollowTheArc(int sign)
     {
         int points = 0;
-        var pen = new AssignmentGestures(Profile.Assignments(), e => points += e.ZoomDelta);
+        var pen = new AssignmentGestures(ButtonLayout(), e => points += e.ZoomDelta);
         for (int i = 0; i <= 120; i++)
         {
             var a = i * MathF.Tau / 60;
@@ -116,7 +123,7 @@ public class TurnZoomTests
     {
         foreach (int sign in new[] { -1, 1 })
         {
-            var profile = Profile.Assignments();
+            var profile = ButtonLayout();
             var dial = profile.Dial;
             dial.Estimated = sign > 0 ? 13.42 : 86.58;
             dial.InMs = 2634;
@@ -144,7 +151,7 @@ public class TurnZoomTests
     public void IdleThenReversalAndReleaseStopWithoutFiringTapOrStick()
     {
         List<Signal> events = [];
-        var pen = new AssignmentGestures(Profile.Assignments(), events.Add);
+        var pen = new AssignmentGestures(ButtonLayout(), events.Add);
         pen.Begin(Point(0), 0, true, Screen);
         for (int i = 1; i <= 30; i++) pen.Move(Point(i), 20 * i, true);
         pen.Advance(730);
@@ -163,7 +170,7 @@ public class TurnZoomTests
     public void StraightButtonSwipeAndLongAirHoldDoNotZoomOrSnap()
     {
         List<Signal> events = [];
-        var pen = new AssignmentGestures(Profile.Assignments(), events.Add);
+        var pen = new AssignmentGestures(ButtonLayout(), events.Add);
         pen.Begin(Point(0), 0, true, Screen);
         for (int i = 1; i <= 20; i++) pen.Move(Point(0) + new Vector2(0, 4 * i), 10 * i, true);
         pen.Finish(Point(0) + new Vector2(0, 80), 220, false);

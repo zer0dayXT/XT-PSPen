@@ -13,7 +13,6 @@ public static class GamePresets
         var p = Profile.Assignments();
         p.Dial.InMs = ZoomHold.ProInMs;
         p.Dial.OutMs = ZoomHold.ProOutMs;
-        p.CircleMm = 10;
         return p;
     }
 
