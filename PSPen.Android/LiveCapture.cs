@@ -114,7 +114,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 12 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422

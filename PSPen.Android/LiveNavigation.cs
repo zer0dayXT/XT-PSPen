@@ -62,7 +62,7 @@ public partial class PenService
 
     void RequestLive()
     {
-        if (mapping || !RemoteFocused()) return;
+        if (live != null || !RemoteFocused()) return;
         profile = Storage.LoadProfiles(this).Active;
         if (!Authorized || !HasLiveLayout())
         {
@@ -74,9 +74,11 @@ public partial class PenService
 
     internal bool StartLive(LiveCapture source)
     {
-        if (Current != this || mapping || bar == null || !RemoteFocused() || !Authorized) return false;
+        if (Current != this || live != null || !streamReady || hidden || calibrator != null || !RemoteFocused() || !Authorized) return false;
         profile = Storage.LoadProfiles(this).Active;
         if (!HasLiveLayout()) return false;
+        if (mapping) Pause();
+        toolsOpen = false;
         liveLearning = Storage.LoadLearning(this);
         shadowMemory = Storage.LoadShadow(this);
         // Galaxy tracking must never train the persistent system-view model.
@@ -191,7 +193,7 @@ public partial class PenService
             Android.Util.Log.Warn("PSPen", $"Shadow disabled for this tap: {ex.Message}");
         }
         var overlay = pointer as HoverPointer;
-        overlay?.ShowTracking(sample, drive, fps);
+        if (profile.ShowTracking) overlay?.ShowTracking(sample, drive, fps);
         if (drive.Phase == DrivePhase.Aligned)
         {
             live.Journey = null;

@@ -231,18 +231,7 @@ public partial class PenService
         waitingForUp = false;
     }
 
-    readonly Handler rangeTimer = new(Looper.MainLooper!);
-    bool measuringRange;
-
-    void CancelRange()
-    {
-        rangeTimer.RemoveCallbacksAndMessages(null);
-        if (measuringRange) output.Cancel();
-        measuringRange = false;
-    }
-
-    // Explicit, one-time endpoint calibration also works on secure surfaces.
-    // The trigger is held only between Start and Stop, with a hard timeout.
+    // Anchor the estimate only. No simulated trigger presses from setup.
     void TuneZoom()
     {
         if (!Authorized || !RemoteFocused() || !map.Ready(Control.R2) || !map.Ready(Control.L2))
@@ -262,7 +251,7 @@ public partial class PenService
 
         void Done()
         {
-            CancelRange();
+
             Remove(ref calibrator);
             ShowBar();
         }
@@ -285,62 +274,7 @@ public partial class PenService
                 }));
             row.AddView(Tool("At minimum · 1%", () => { Anchor(1); Menu(); }));
             row.AddView(Tool("At maximum · 100%", () => { Anchor(100); Menu(); }));
-            if (p.ProCamera)
-                row.AddView(Tool("Pro timing", () =>
-                {
-                    if (p.GalaxyActive)
-                    {
-                        p.Galaxy.TimingPercent = 100;
-                        p.Galaxy.RestoreTiming();
-                    }
-                    else
-                    {
-                        dial.InMs = ZoomHold.ProInMs;
-                        dial.OutMs = ZoomHold.ProOutMs;
-                    }
-                    p.CurrentCamera.LogScalePerPoint = 0;
-                    Storage.SaveProfiles(this, profiles);
-                    Toast.MakeText(this, $"Restored R2 {dial.InMs} ms and L2 {dial.OutMs} ms.", ToastLength.Short)!.Show();
-                }));
-            if (dial.Percent is 1 or 100)
-            {
-                bool inward = dial.Percent == 1;
-                row.AddView(Tool(inward ? "Start R2 from min" : "Start L2 from max", () => Start(inward)));
-            }
             row.AddView(Tool($"Done · {(p.GalaxyActive ? "Galaxy" : "System")} {dial.Percent}%", Done));
-        }
-        void Start(bool inward)
-        {
-            if (!RemoteFocused() || !Authorized || Frame != map.WindowFrame) { Close(); return; }
-            var point = map.Position(inward ? Control.R2 : Control.L2);
-            row.RemoveAllViews();
-            row.AddView(Tool(inward ? "Stop at maximum" : "Stop at minimum", () =>
-            {
-                if (!measuringRange) return;
-                rangeTimer.RemoveCallbacksAndMessages(null);
-                row.RemoveAllViews();
-                int ms = 0;
-                SendToGame(new(Phase.Up, point, Completed: () =>
-                {
-                    if (calibrator != row) return;
-                    measuringRange = false;
-                    if (ms is >= ZoomHold.MinRange and <= 15000)
-                    {
-                        if (inward) dial.InMs = ms;
-                        else dial.OutMs = ms;
-                        p.CurrentCamera.LogScalePerPoint = 0;
-                        Anchor(inward ? 100 : 1);
-                        Toast.MakeText(this, $"Saved {ms / 1000f:F2} s", ToastLength.Short)!.Show();
-                    }
-                    else Toast.MakeText(this, "Range too short. Check the starting point.", ToastLength.Short)!.Show();
-                    Menu();
-                }, Elapsed: elapsed => ms = elapsed));
-            }));
-            row.AddView(Tool("Cancel", Done));
-            blockedOutput = false;
-            measuringRange = true;
-            SendToGame(new(Phase.Down, point));
-            rangeTimer.PostDelayed(Done, 15000);
         }
         Menu();
     }

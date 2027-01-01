@@ -2,250 +2,338 @@ using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
-using Rikka.Shizuku;
 using PSPen.Core;
-using System.Numerics;
+using Rikka.Shizuku;
+using LP = Android.Widget.LinearLayout.LayoutParams;
 
 namespace PSPen.Droid;
 
 [Activity(Name = "com.zer0dayxt.pspen.geometry.MainActivity", MainLauncher = true, Exported = true)]
 public partial class MainActivity : Activity
 {
-    static readonly Color Ink = Color.ParseColor("#0B1321"), Panel = Color.ParseColor("#152337"),
-        Mint = Color.ParseColor("#67E5C1"), Subtle = Color.ParseColor("#ADC1D9"), White = Color.White;
-    LinearLayout body = null!;
-    TextView status = null!, telemetry = null!;
+    static Color C(string value) => Color.ParseColor(value);
+    static readonly Color Ink = C("#080F1D"), White = C("#F3F7FF"), Muted = C("#A5B6CE"), Edge = C("#26344B");
     readonly Handler ui = new(Looper.MainLooper!);
-    TouchOutput? probe;
+    Profiles bank = null!;
+    Profile P => bank.Active;
+    SpaceTheme ThemeStyle => SpaceTheme.For(P.Theme);
+    Color Accent => C(ThemeStyle.Accent);
     int D(float dp) => (int)(dp * Resources!.DisplayMetrics!.Density + .5f);
-
-    LinearLayout Stack(bool row = false) => new(this) { Orientation = row ? Orientation.Horizontal : Orientation.Vertical };
-    GradientDrawable Shape(Color fill, int radius = 16)
-    {
-        var shape = new GradientDrawable();
-        shape.SetColor(fill);
-        shape.SetCornerRadius(D(radius));
-        return shape;
-    }
-
-    TextView Label(LinearLayout parent, string text, int size = 16, Color? color = null, bool bold = false)
-    {
-        var label = new TextView(this) { Text = text, TextSize = size };
-        label.SetTextColor(color ?? White);
-        if (bold) label.SetTypeface(Typeface.Default, TypefaceStyle.Bold);
-        label.SetPadding(0, D(5), 0, D(7));
-        parent.AddView(label);
-        return label;
-    }
-
-    LinearLayout Card(LinearLayout parent)
-    {
-        var card = Stack();
-        card.Background = Shape(Panel);
-        card.SetPadding(D(22), D(16), D(22), D(20));
-        parent.AddView(card, new LinearLayout.LayoutParams(-1, -2) { BottomMargin = D(16) });
-        return card;
-    }
-
-    Button ActionButton(LinearLayout parent, string text, Action run, bool primary = false)
-    {
-        var button = new Button(this) { Text = text, TextSize = 15, Background = Shape(primary ? Mint : Color.ParseColor("#263D58"), 12) };
-        button.SetAllCaps(false);
-        button.SetTextColor(primary ? Ink : White);
-        button.SetPadding(D(16), 0, D(16), 0);
-        button.Click += (_, _) => run();
-        var lp = parent.Orientation == Orientation.Horizontal ? new LinearLayout.LayoutParams(0, D(50), 1) : new LinearLayout.LayoutParams(-1, D(50));
-        lp.TopMargin = D(8);
-        lp.RightMargin = D(8);
-        parent.AddView(button, lp);
-        return button;
-    }
+    bool Wide => Resources!.Configuration!.ScreenWidthDp >= 1030;
+    bool Sidebar => Resources!.Configuration!.ScreenWidthDp >= 800;
+    int Margin => Wide ? 48 : 22;
+    Symbol page = Symbol.Home;
+    TextView? connection;
+    PenReader? preview;
+    bool resumed;
+    string? lastStatus;
+    static string Percent(int value) => $"{value}%";
+    static string Ms(int value) => $"{value} ms";
+    static string Dp(int value) => $"{value} dp";
+    static string Seconds(int value) => $"{value / 1000f:0.##} s";
+    static string Factor(int value) => $"{value / 100f:0.0#}×";
 
     protected override void OnCreate(Bundle? state)
     {
         base.OnCreate(state);
-        var scroll = new ScrollView(this) { FillViewport = true };
-        scroll.SetBackgroundColor(Ink);
-        body = Stack();
-        bool wide = Resources!.Configuration!.ScreenWidthDp >= 1200;
-        int margin = D(wide ? 64 : 24);
-        body.SetPadding(margin, D(46), margin, D(58));
-        scroll.AddView(body);
-        SetContentView(scroll);
-        Label(body, "S PEN    /    PXPLAY", 13, Mint, true);
-        Label(body, "PSPen Geometry 12", 36, White, true).SetPadding(0, 0, 0, D(22));
-        var columns = Stack(wide);
-        var primary = Stack();
-        var secondary = Stack();
-        body.AddView(columns);
-        columns.AddView(primary, wide ? new LinearLayout.LayoutParams(0, -2, 1) { RightMargin = D(20) } : new LinearLayout.LayoutParams(-1, -2));
-        columns.AddView(secondary, wide ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2));
-        var setup = Card(primary);
-        Label(setup, "Connections", 22, White, true);
-        Label(setup, "Use one controller at a time. In Accessibility, turn off PSPen and enable PSPen Geometry 12. In PXPlay, tap Live and share PXPlay only.", 16, Mint);
-        status = Label(setup, "", 16, Subtle);
-        var row = Stack(Resources.Configuration.ScreenWidthDp >= 570);
-        setup.AddView(row);
-        ActionButton(row, "Authorize Shizuku", () =>
-        {
-            if (!PenService.Connected || ShizukuClient.ShouldShowRequestPermissionRationale())
-                Launch("moe.shizuku.privileged.api");
-            else if (!PenService.Authorized) ShizukuClient.RequestPermission(42);
-            else Toast.MakeText(this, "Already authorized", ToastLength.Short)!.Show();
-        });
-        ActionButton(row, "Accessibility", () => StartActivity(new Intent(Android.Provider.Settings.ActionAccessibilitySettings)));
-        ActionButton(row, "Notifications", () => RequestPermissions([Android.Manifest.Permission.PostNotifications], 1));
-        ActionButton(setup, "Open PXPlay", () => Launch(PenService.Remote), true);
-        ProfileCard(primary);
-        var diagnostics = Card(secondary);
-        Label(diagnostics, "Pen diagnostics", 22, White, true);
-        telemetry = Label(diagnostics, "Draw here with the S Pen. This test stays inside PSPen.", 16, Subtle);
-        recognized = Label(diagnostics, "Gesture preview", 16, Mint);
-        var pad = new HoverPointer(this) { Background = Shape(Ink) };
-        int downs = 0, moves = 0, ups = 0, cancels = 0;
-        Vector2? testOffset = null;
-        Vector2 testOrigin = default;
-        var counts = Label(diagnostics, "No test contacts yet", 14, Mint);
-        ActionButton(diagnostics, "Test touch delivery", () =>
-        {
-            if (!PenService.Authorized || !HasWindowFocus)
-            {
-                counts.Text = "Authorize Shizuku to run this test.";
-                return;
-            }
-            var visible = new Rect();
-            if (!pad.GetLocalVisibleRect(visible) || visible.Height() < D(30))
-            {
-                counts.Text = "Scroll until the test area is visible.";
-                return;
-            }
-            int[] xy = new int[2];
-            pad.GetLocationOnScreen(xy);
-            downs = moves = ups = cancels = 0;
-            probe?.Cancel();
-            var test = probe = new TouchOutput(message => counts.Text = message);
-            testOffset = null;
-            var point = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
-            test.Send(new(Phase.Down, point));
-            for (int i = 1; i <= 4; i++)
-                ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Move, point += new Vector2(D(12), 0))); }, i * 120);
-            ui.PostDelayed(() => { if (probe == test) test.Send(new(Phase.Up, point)); }, 670);
-        });
-        void Preview(MotionEvent e)
-        {
-            if (e.GetToolType(0) == MotionEventToolType.Stylus)
-            {
-                pad.ShowRing(preview?.HasHover == true &&
-                    e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove,
-                    preview?.PointToPan == true ? e : null);
-                var density = Resources!.DisplayMetrics!.Density;
-                preview?.Read(e, new Vector2(e.GetX(), e.GetY()) / density, new Vector2(pad.Width, pad.Height) / density);
-            }
-            telemetry.Text = $"{e.GetToolType(0)}   •   {e.ActionMasked}      X {e.RawX:F0}   Y {e.RawY:F0}      Pressure {e.GetPressure(0):F2}      Button {e.ButtonState}";
-        }
-        pad.Hover += (_, args) =>
-        {
-            if (args.Event?.GetToolType(0) != MotionEventToolType.Stylus) return;
-            Preview(args.Event);
-            args.Handled = true;
-        };
-        pad.GenericMotion += (_, args) =>
-        {
-            if (args.Event?.GetToolType(0) != MotionEventToolType.Stylus ||
-                args.Event.ActionMasked is not (MotionEventActions.ButtonPress or MotionEventActions.ButtonRelease)) return;
-            Preview(args.Event);
-            args.Handled = true;
-        };
-        pad.Touch += (_, args) =>
-        {
-            var e = args.Event!;
-            Preview(e);
-            if (testOffset is { } expected && e.ActionMasked == MotionEventActions.Move)
-            {
-                var observed = new Vector2(e.RawX, e.RawY) - testOrigin;
-                if (observed.Length() > 1)
-                {
-                    Android.Util.Log.Info("PSPen", $"Pad diagonal expected {expected.X:F3},{expected.Y:F3} received {observed.X:F3},{observed.Y:F3}");
-                    testOffset = null;
-                }
-            }
-            switch (e.ActionMasked)
-            {
-                case MotionEventActions.Down: downs++; break;
-                case MotionEventActions.Move: moves++; break;
-                case MotionEventActions.Up: ups++; break;
-                case MotionEventActions.Cancel: cancels++; break;
-            }
-            counts.Text = $"Down {downs}    Move {moves}    Up {ups}    Cancel {cancels}";
-            args.Handled = true;
-            pad.Parent?.RequestDisallowInterceptTouchEvent(true);
-        };
-        diagnostics.AddView(pad, new LinearLayout.LayoutParams(-1, D(248)));
-        ActionButton(diagnostics, "Test snap timing", () =>
-        {
-            var visible = new Rect();
-            if (!PenService.Authorized || !HasWindowFocus || !pad.GetLocalVisibleRect(visible) ||
-                visible.Width() < D(100) || visible.Height() < D(30))
-            {
-                counts.Text = "Check Shizuku and scroll until the pad is visible.";
-                return;
-            }
-            int[] xy = new int[2];
-            pad.GetLocationOnScreen(xy);
-            var center = new Vector2(xy[0] + visible.CenterX(), xy[1] + visible.CenterY());
-            var map = new Calibration { Width = Resources!.DisplayMetrics!.WidthPixels, Height = Resources.DisplayMetrics.HeightPixels };
-            map.Place(Control.LeftStick, center);
-            if (!map.SetRadius(Control.LeftStick, center + new Vector2(visible.Width() / 4, 0))) return;
-            downs = moves = ups = cancels = 0;
-            probe?.Cancel();
-            var test = probe = new TouchOutput(message => counts.Text = message);
-            var stick = new Controller(map, test.Send);
-            testOrigin = center;
-            testOffset = new Vector2(12.375f, -9.625f);
-            var diagonal = testOffset.Value / (map.Radii[Control.LeftStick] * map.Height);
-            stick.Pulse(Control.LeftStick, diagonal, 320, _ =>
-            {
-                testOffset = null;
-                if (probe == test && HasWindowFocus) stick.Pulse(Control.LeftStick, -Vector2.UnitX, 40, _ => { });
-            });
-        });
+        if (state != null) page = (Symbol)state.GetInt("page");
     }
 
-    void Launch(string package)
+    protected override void OnSaveInstanceState(Bundle state)
     {
-        if (PackageManager!.GetLaunchIntentForPackage(package) is { } intent) StartActivity(intent);
-        else Toast.MakeText(this, "App unavailable", ToastLength.Short)!.Show();
+        state.PutInt("page", (int)page);
+        base.OnSaveInstanceState(state);
     }
 
     protected override void OnResume()
     {
         base.OnResume();
-        LoadPreview();
-        Refresh();
+        resumed = true;
+        bank = Storage.LoadProfiles(this);
+        Render();
+        CheckConnection();
+    }
+
+    protected override void OnPause()
+    {
+        resumed = false;
+        preview?.Cancel();
+        AirCommand.Preview(false);
+        ui.RemoveCallbacksAndMessages(null);
+        base.OnPause();
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);
-        AirCommand.Preview(hasFocus && preview?.UsesButtonInAir == true);
+        AirCommand.Preview(resumed && hasFocus && preview?.UsesButtonInAir == true);
     }
 
-    protected override void OnPause()
+    void Save() => Storage.SaveProfiles(this, bank);
+    void Message(string text) => Toast.MakeText(this, text, ToastLength.Short)!.Show();
+    void Launch(string package)
     {
-        AirCommand.Preview(false);
-        probe?.Cancel();
+        if (PackageManager!.GetLaunchIntentForPackage(package) is { } intent) StartActivity(intent);
+        else Message("This app is unavailable.");
+    }
+
+    string Status() => PenService.Current == null ? "Enable accessibility" :
+        !PenService.Connected ? "Start Shizuku" : !PenService.Authorized ? "Authorize Shizuku" : "Ready for PXPlay";
+
+    void CheckConnection()
+    {
+        if (!resumed) return;
+        var current = Status();
+        if (lastStatus != current && page == Symbol.Setup) Render();
+        if (connection != null)
+        {
+            connection.Text = "●   " + current;
+            connection.SetTextColor(current == "Ready for PXPlay" ? C("#79E3BA") : C("#FFCC8F"));
+        }
+        lastStatus = current;
+        ui.PostDelayed(CheckConnection, 1800);
+    }
+
+    LinearLayout Stack(bool row = false) => new(this) { Orientation = row ? Orientation.Horizontal : Orientation.Vertical };
+    GradientDrawable Shape(Color fill, int radius = 16, Color? stroke = null)
+    {
+        var shape = new GradientDrawable();
+        shape.SetColor(fill);
+        shape.SetCornerRadius(D(radius));
+        if (stroke.HasValue) shape.SetStroke(D(1), stroke.Value);
+        return shape;
+    }
+
+    TextView Text(string text, int size = 16, Color? color = null, bool bold = false)
+    {
+        var t = new TextView(this) { Text = text, TextSize = size, Gravity = GravityFlags.CenterVertical };
+        t.SetTextColor(color ?? White);
+        t.SetTypeface(Typeface.Create(bold ? "sans-serif-medium" : "sans-serif", TypefaceStyle.Normal), TypefaceStyle.Normal);
+        return t;
+    }
+
+    TextView Label(LinearLayout parent, string text, int size = 16, Color? color = null, bool bold = false, int top = 0)
+    {
+        var t = Text(text, size, color, bold);
+        parent.AddView(t, new LP(-1, -2) { TopMargin = D(top) });
+        return t;
+    }
+
+    void Gap(LinearLayout parent, int size) => parent.AddView(new View(this), new LP(1, D(size)));
+    void Line(LinearLayout parent)
+    {
+        var line = new View(this);
+        line.SetBackgroundColor(Edge);
+        parent.AddView(line, new LP(-1, D(1)) { TopMargin = D(6), BottomMargin = D(6) });
+    }
+    void Icon(LinearLayout row, Symbol symbol, Color color, int size = 22, int space = 12)
+        => row.AddView(new Glyph(this, symbol, color), new LP(D(size), D(size)) { RightMargin = D(space) });
+
+    void Interactive(View v, Action click, string description)
+    {
+        v.Clickable = v.Focusable = true;
+        v.ContentDescription = description;
+        v.Foreground = new RippleDrawable(Android.Content.Res.ColorStateList.ValueOf(Color.Argb(44, 160, 194, 240)),
+            null, Shape(Color.White, 12));
+        v.Click += (_, _) => click();
+    }
+
+    LinearLayout Row(LinearLayout parent, int height = 50)
+    {
+        var row = Stack(true);
+        row.SetGravity(GravityFlags.CenterVertical);
+        parent.AddView(row, new LP(-1, height < 0 ? -2 : D(height)));
+        return row;
+    }
+
+    LinearLayout Card(LinearLayout parent, string title, Symbol symbol, string? note = null)
+    {
+        var card = Stack();
+        card.Background = Shape(C("#111D30"), 20, Edge);
+        card.SetPadding(D(24), D(18), D(24), D(22));
+        parent.AddView(card, new LP(-1, -2) { BottomMargin = D(20) });
+        var row = Row(card, 38);
+        Icon(row, symbol, Accent);
+        row.AddView(Text(title, 20, White, true), new LP(0, -2, 1));
+        if (note != null) Label(card, note, 14, Muted, top: 6);
+        Gap(card, 10);
+        return card;
+    }
+
+    (LinearLayout Left, LinearLayout Right) Columns(LinearLayout parent)
+    {
+        var row = Stack(Wide);
+        parent.AddView(row, new LP(-1, -2));
+        var left = Stack();
+        var right = Stack();
+        row.AddView(left, Wide ? new LP(0, -2, 1) { RightMargin = D(10) } : new LP(-1, -2));
+        row.AddView(right, Wide ? new LP(0, -2, 1) { LeftMargin = D(10) } : new LP(-1, -2));
+        return (left, right);
+    }
+
+    void ButtonRow(LinearLayout parent, string name, Action click, Symbol? icon = null, bool primary = false)
+    {
+        var btn = Stack(true);
+        btn.SetGravity(GravityFlags.Center);
+        btn.SetPadding(D(20), 0, D(20), 0);
+        btn.Background = Shape(primary ? Accent : C("#203049"), 13);
+        btn.AddView(Text(name, 16, primary ? Ink : White, true));
+        if (icon is { } symbol)
+            btn.AddView(new Glyph(this, symbol, primary ? Ink : White), new LP(D(20), D(20)) { LeftMargin = D(15) });
+        Interactive(btn, click, name);
+        parent.AddView(btn, new LP(primary ? -2 : -1, D(50)) { TopMargin = D(12) });
+    }
+
+    void Link(LinearLayout parent, string title, string value, Action click)
+    {
+        var row = Row(parent, 52);
+        row.AddView(Text(title, 16), new LP(0, -2, 1));
+        var text = Text(value, 15, Accent, true);
+        text.SetMaxWidth(D(190));
+        row.AddView(text);
+        Icon(row, Symbol.Arrow, Muted, 17, 0);
+        Interactive(row, click, $"{title}, {value}");
+    }
+
+    void Choose(string title, string[] choices, Action<string> select)
+    {
+        new AlertDialog.Builder(this)!.SetTitle(title)!.SetItems(choices, (_, e) => select(choices[e.Which]))!
+            .SetNegativeButton("Cancel", (_, _) => { })!.Show();
+    }
+
+    (Symbol Icon, string Label)[] Pages() => P.UseAssignments ?
+        [(Symbol.Home,"Overview"),(Symbol.Movement,"Movement"),(Symbol.Pen,"Pen gestures"),
+         (Symbol.Clock,"Zoom & time"),(Symbol.Theme,"Appearance"),(Symbol.Setup,"Setup")] :
+        [(Symbol.Home,"Overview"),(Symbol.Movement,"Movement"),(Symbol.Pen,"Pen gestures"),
+         (Symbol.Theme,"Appearance"),(Symbol.Setup,"Setup")];
+
+    void Go(Symbol where) { page = where; Render(); }
+
+    void Render()
+    {
         preview?.Cancel();
-        probe = null;
-        ui.RemoveCallbacksAndMessages(null);
-        base.OnPause();
+        preview = null;
+        AirCommand.Preview(false);
+        lastStatus = Status();
+        connection = null;
+        var root = Stack(Sidebar);
+        root.SetBackgroundColor(Ink);
+        if (Sidebar)
+        {
+            var rail = new ScrollView(this) { FillViewport = true, VerticalScrollBarEnabled = false };
+            rail.SetBackgroundColor(C("#0C1626"));
+            var nav = Stack();
+            nav.SetPadding(D(18), D(52), D(18), D(52));
+            rail.AddView(nav);
+            root.AddView(rail, new LP(D(Wide ? 252 : 208), -1));
+            var brand = Row(nav, 55);
+            brand.SetPadding(D(11), 0, 0, 0);
+            Icon(brand, Symbol.Orbit, Accent, 39, 10);
+            brand.AddView(Text("PSPen", 26, White, true));
+            Gap(nav, 30);
+            var active = Row(nav, 58);
+            active.SetPadding(D(14),0,D(14),0);
+            active.Background = Shape(C("#141F34"), 13, Edge);
+            Icon(active, Symbol.Profile, Muted, 20);
+            var name = Text(bank.Selected, 16, White, true);
+            name.SetSingleLine();
+            name.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+            active.AddView(name, new LP(0,-2,1));
+            Icon(active, Symbol.Chevron, Muted, 19, 0);
+            Interactive(active, ProfilesMenu, "Switch profile");
+            Gap(nav, 32);
+            foreach (var item in Pages())
+            {
+                var tab = Row(nav, 54);
+                bool selected = page == item.Icon;
+                if (selected) tab.Background = Shape(C(ThemeStyle.Shade), 13, Color.Argb(65, Accent.R, Accent.G, Accent.B));
+                var fg = selected ? Accent : Muted;
+                tab.SetPadding(D(16), 0, 0, 0);
+                Icon(tab, item.Icon, fg, 22, 14);
+                tab.AddView(Text(item.Label, 16, fg, selected));
+                Interactive(tab, () => Go(item.Icon), item.Label);
+                Gap(nav, 7);
+            }
+            nav.AddView(new View(this), new LP(-1, 0, 1));
+            Gap(nav, 24);
+            Line(nav);
+            connection = Label(nav, "●   " + lastStatus, 14, lastStatus == "Ready for PXPlay" ? C("#79E3BA") : C("#FFCC8F"), true, 10);
+            connection.SetPadding(D(12), D(10), 0, D(10));
+            Interactive(connection, () => Go(Symbol.Setup), "Connections");
+        }
+        else
+        {
+            var nav = Row(root, 94);
+            nav.SetPadding(D(18),D(28),D(18),0);
+            Icon(nav, Symbol.Orbit, Accent, 29);
+            var menu = Text("PSPen   ▾", 19, White, true);
+            nav.AddView(menu, new LP(0, -1, 1));
+            Interactive(menu, () => Choose("PSPen", Pages().Select(p => p.Label).ToArray(),
+                label => Go(Pages().First(p => p.Label == label).Icon)), "Navigation");
+            var profile = Text(bank.Selected + "   ▾", 16, Accent);
+            nav.AddView(profile, new LP(-2,-1));
+            Interactive(profile, ProfilesMenu, "Switch profile");
+        }
+        var scroller = new ScrollView(this) { FillViewport = true, VerticalScrollBarEnabled = false };
+        var body = Stack();
+        scroller.AddView(body);
+        root.AddView(scroller, Sidebar ? new LP(0,-1,1) : new LP(-1,0,1));
+        var content = Stack();
+        content.SetPadding(D(Margin),0,D(Margin),D(64));
+        if (page == Symbol.Home) Home(body, content);
+        else
+        {
+            Gap(content, Sidebar ? 64 : 14);
+            Label(content, bank.Selected.ToUpperInvariant(), 13, Accent, true).LetterSpacing = .15f;
+            Label(content, Pages().First(p => p.Icon == page).Label, 34, White, true, 8);
+            Gap(content, 28);
+            switch (page)
+            {
+                case Symbol.Movement: Movement(content); break;
+                case Symbol.Pen: GesturesPage(content); break;
+                case Symbol.Clock: ZoomPage(content); break;
+                case Symbol.Theme: Appearance(content); break;
+                case Symbol.Setup: Setup(content); break;
+            }
+        }
+        body.AddView(content);
+        SetContentView(root);
     }
 
-    void Refresh()
+    void ProfilesMenu()
     {
-        var bridge = PenService.Authorized ? "ready" : PenService.Connected ? "authorization needed" : "start server in Shizuku";
-        var service = PenService.Current == null ? "turn PSPen on or restart it in Installed apps" : "ready";
-        var notify = CheckSelfPermission(Android.Manifest.Permission.PostNotifications) == Android.Content.PM.Permission.Granted;
-        status.Text = $"Shizuku  ·  {bridge}\nAccessibility  ·  {service}\nNotifications  ·  {(notify ? "on" : "off")}";
-        ui.PostDelayed(Refresh, 1000);
+        var keys = bank.Items.Keys.ToArray();
+        Choose("Game profiles", [..keys, "＋  New profile", "＋  Duplicate current"], name =>
+        {
+            if (bank.Items.ContainsKey(name))
+            {
+                bank.Selected = name;
+                Save();
+                Go(Symbol.Home);
+                return;
+            }
+            if (name.EndsWith("current")) NewProfile(P.Game, true);
+            else Choose("Control layout", ["Stellaris", "Standard gamepad"],
+                choice => NewProfile(choice == "Stellaris" ? GameKind.Stellaris : GameKind.Standard, false));
+        });
+    }
+
+    void NewProfile(GameKind game, bool copy)
+    {
+        var name = new EditText(this) { Hint = "Game or profile name" };
+        name.SetSingleLine();
+        new AlertDialog.Builder(this)!.SetTitle(copy ? "Duplicate profile" : "New profile")!.SetView(name)!
+            .SetPositiveButton("Create", (_, _) =>
+            {
+                var source = copy ? Profiles.Decode(bank.Encode()).Active : null;
+                if (!bank.AddGame(name.Text ?? "", game))
+                {
+                    Message("Use a unique name of 1–32 characters.");
+                    return;
+                }
+                if (source != null) bank.Items[bank.Selected] = source;
+                Save();
+                Go(Symbol.Home);
+            })!.SetNegativeButton("Cancel", (_, _) => { })!.Show();
     }
 }

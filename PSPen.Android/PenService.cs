@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 12",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -36,7 +36,7 @@ public partial class PenService : AccessibilityService
     Calibration map = new();
     Controller? controller;
     View? bar, calibrator, pointer;
-    bool mapping, scheduled, radius, needsFullscreen, hidden, dockBottom, promptLow, blockedOutput;
+    bool mapping, scheduled, radius, needsFullscreen, hidden, promptLow, blockedOutput;
     readonly Rect game = new();
     string Frame => $"{game.Left},{game.Top},{game.Right},{game.Bottom}";
     readonly Handler monitor = new(Looper.MainLooper!);
@@ -99,7 +99,7 @@ public partial class PenService : AccessibilityService
                 if (hidden) return;
                 monitor.PostDelayed(Schedule, 500);
                 var bounds = wm.MaximumWindowMetrics.Bounds;
-                if (bar == null && calibrator == null)
+                if (!streamReady && calibrator == null)
                 {
                     map = Storage.LoadMap(this);
                     if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame))
@@ -111,10 +111,19 @@ public partial class PenService : AccessibilityService
                         Storage.SaveMap(this, map);
                     }
                     Android.Util.Log.Info("PSPen", $"PXPlay stream {Frame}, rotation {Rotation}, {map.Targets.Count} targets");
+                    streamReady = true;
+                    profile = Storage.LoadProfiles(this).Active;
+                    ConfigureCorner();
+                    autoPending = profile.AutoStart && map.Targets.Count > 0;
                     ShowBar();
                 }
                 else if (!map.Matches(bounds.Width(), bounds.Height(), Rotation, Frame)) { Close(); Schedule(); }
-                else if ((mapping || measuringRange) && !Authorized) StopWithMessage("Shizuku disconnected.");
+                else if (mapping && !Authorized) StopWithMessage("Shizuku disconnected.");
+                if (autoPending && !mapping && calibrator == null && Authorized)
+                {
+                    autoPending = false;
+                    Toggle();
+                }
             }
             catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); Close(); }
         });
@@ -156,9 +165,8 @@ public partial class PenService : AccessibilityService
     void Close()
     {
         monitor.RemoveCallbacksAndMessages(null);
-        EndStickCheck();
-        EndTuning();
-        CancelRange();
+        streamReady = autoPending = toolsOpen = false;
+        ClearCorner();
         if (mapping) Pause();
         Remove(ref calibrator);
         Remove(ref bar);
@@ -194,12 +202,14 @@ public partial class PenService : AccessibilityService
 
     void StopWithMessage(string message)
     {
+        hidden = true;
         Close();
         Toast.MakeText(this, message, ToastLength.Long)!.Show();
     }
 
     void Toggle()
     {
+        autoPending = false;
         if (mapping) Pause();
         else
         {
@@ -207,9 +217,9 @@ public partial class PenService : AccessibilityService
             if (!Authorized) { StopWithMessage("Authorize PSPen in Shizuku first."); return; }
             if (map.Targets.Count == 0) { StartCalibration(); return; }
             blockedOutput = false;
-            controller = new Controller(map, SendToGame, () => NativeSticksActive);
             session = Storage.LoadProfiles(this);
             profile = session.Active;
+            controller = new Controller(map, SendToGame, () => NativeSticksActive, profile);
             output.Game = profile.Game;
             reader = new PenReader(profile, Dispatch, session, SaveZoom);
             reader.ConfigureMapHover(() => mapping && pan == null && !stickBusy && !blockedOutput);
@@ -252,7 +262,7 @@ public partial class PenService : AccessibilityService
                 ui.Post(() =>
                 {
                     if (mapping) Toggle();
-                    Toast.MakeText(this, blocked ? "Move the toolbar with ↕ before starting." : "Check the window size and recalibrate.", ToastLength.Long)!.Show();
+                    Toast.MakeText(this, blocked ? "Hide the toolbar before starting." : "Check the window size and recalibrate.", ToastLength.Long)!.Show();
                 });
                 return;
             }
@@ -283,9 +293,11 @@ public partial class PenService : AccessibilityService
             button.SetMinWidth(Math.Max(D(52), (int)Math.Ceiling(button.Paint!.MeasureText(name)) + D(28)));
         }
         button.SetTextColor(Color.White);
-        button.SetBackgroundColor(Color.ParseColor("#EA17304A"));
+        button.SetBackgroundColor(Color.ParseColor("#F20D1629"));
+        if (name is "Resume" or "Pause" or "Pause Live" || name.StartsWith("Live "))
+            button.SetTextColor(Color.ParseColor("#8ADFFF"));
         // Locate only PSPen's diagnostic controls for screen-free testing.
-        if (name is "Check frames" or "Check layout" or "Test stick" or "Done" or "Tune snap" or "Tune aim" or "Start test" or "Reposition" or "Cancel")
+        if (name is "Hide" or "Settings" or "Pause" or "Resume" or "Done" or "Cancel")
             ui.PostDelayed(() =>
             {
                 using var bounds = new Rect();
@@ -296,7 +308,7 @@ public partial class PenService : AccessibilityService
             }, 600);
         button.Click += (_, _) =>
         {
-            try { action(); }
+            try { RefreshTimeout(); action(); }
             catch (Exception ex) { Android.Util.Log.Error("PSPen", ex.ToString()); StopWithMessage("Reopen PXPlay to reconnect PSPen."); }
         };
         return button;
@@ -304,68 +316,23 @@ public partial class PenService : AccessibilityService
 
     void ShowBar()
     {
-        EndStickCheck();
         Remove(ref bar);
         zoomLabel = null;
         tapButton = null;
         fleetButton = null;
+        ClearCorner();
+        if (!streamReady || calibrator != null) return;
+        if (!toolsOpen) { Standby(); return; }
+        RefreshTimeout();
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 12", Toggle));
-        row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
+        row.AddView(Tool(mapping ? (live != null ? "Pause Live" : "Pause") : "Resume", Toggle));
+        if (live == null && profile.UseAssignments && profile.ProCamera && profile.TapToMove)
+            row.AddView(Tool($"Live {profile.LiveSpeedPercent / 100f:0.##}×", RequestLive));
         if (!mapping)
         {
-            static string SpeedLabel(Profile p) => p.UseAssignments ? $"Standard {p.MapSpeed}%" : $"Stick {p.Sensitivity}%";
-            var active = Storage.LoadProfiles(this).Active;
-            if (active.UsingMap && map.Ready(active.Bindings[Gesture.Hover]) && Calibration.IsStick(active.Bindings[Gesture.Hover]))
-            {
-                float radius = map.Radii[active.Bindings[Gesture.Hover]] * map.Height;
-                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.CurrentDial.Percent}%, inMs={active.CurrentDial.InMs} outMs={active.CurrentDial.OutMs}, " +
-                    $"stick radius {radius:F2} px, planned offset {radius * active.Drive.StickPercent / 100:F2} px, " +
-                    $"{active.Rate.Source} {active.Rate.PixelsPerSecond(game.Width()):F1} px/s");
-            }
-            var sensitivity = Tool(SpeedLabel(active), () => { });
-            sensitivity.Clickable = false;
-            void Adjust(bool increase)
-            {
-                Storage.AdjustSpeed(this, increase);
-                ShowBar();
-            }
-            row.AddView(Tool("−", () => Adjust(false)));
-            row.AddView(sensitivity);
-            row.AddView(Tool("+", () => Adjust(true)));
-            if (active.UseAssignments && active.ProCamera && active.UsingMap && active.TapToMove)
-                row.AddView(Tool($"Live {active.LiveSpeedPercent/100f:F1}×", RequestLive));
-            if (active.UsingMap && active.TapToMove)
-                row.AddView(Tool(active.ProCamera ? "PS5 Pro" : "PS5", () =>
-                {
-                    var bank = Storage.LoadProfiles(this);
-                    bank.Active.ProCamera = !bank.Active.ProCamera;
-                    Storage.SaveProfiles(this, bank);
-                    ShowBar();
-                }));
-            if (active.UseAssignments && active.PointToPan && Calibration.IsStick(active.Bindings[Gesture.Hover]))
-                row.AddView(Tool(active.PanOnlyWhileMoving ? "Pan on move" : "Pan continuously", () =>
-                {
-                    var bank = Storage.LoadProfiles(this);
-                    bank.Active.PanOnlyWhileMoving = !bank.Active.PanOnlyWhileMoving;
-                    Storage.SaveProfiles(this, bank);
-                    ShowBar();
-                }));
-            if (active.UseAssignments && active.SnapMs > 0 && Calibration.IsStick(active.Bindings[Gesture.Hover]))
-            {
-                row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", () => TuneSnap()));
-                if (active.UsingMap)
-                    row.AddView(Tool(active.CurrentRates.AimFor(active) == null ? "Tune aim" : "Aim ✓", () => TuneSnap(true)));
-            }
-            if (active.UseAssignments && active.Dial.Enabled)
-                row.AddView(Tool("Tune zoom", TuneZoom));
-            var suspects = map.SuspectTargets();
-            if (suspects.Length > 0) row.AddView(Tool($"Repair {suspects.Length}", () =>
-                BeginCalibration(steps.Where(suspects.Contains).ToArray())));
-            row.AddView(Tool("Calibrate", StartCalibration));
-            if (map.Targets.Count != 0) row.AddView(Tool("Check layout", CheckLayout));
-            if (active.UsingMap && active.TapToMove) row.AddView(Tool("Check frames", CheckFrames));
-            row.AddView(Tool("×", StopSession));
+            if (profile.UseAssignments && profile.Dial.Enabled)
+                row.AddView(Tool("Zoom limits", TuneZoom));
+            row.AddView(Tool("Controller layout", CheckLayout));
         }
         else
         {
@@ -419,6 +386,8 @@ public partial class PenService : AccessibilityService
                 row.AddView(button);
             }
         }
+        row.AddView(Tool("Settings", OpenSettings));
+        row.AddView(Tool("Hide", HideTools));
         // Samsung can cap wrap-content overlay windows at 580 dp, giving
         // buttons near the end of the row zero width. Size the window to
         // the actual row and allow scrolling on narrower displays.
@@ -427,7 +396,7 @@ public partial class PenService : AccessibilityService
         strip.AddView(row, new FrameLayout.LayoutParams(-2, -2));
         bar = strip;
         var lp = Layout(Math.Min(game.Width(), row.MeasuredWidth), -2);
-        lp.Y = dockBottom ? game.Bottom - D(104) : Math.Max(D(42), game.Top + D(8));
+        lp.Y = Math.Max(D(42), game.Top + D(8));
         wm.AddView(strip, lp);
     }
 
@@ -520,7 +489,7 @@ public partial class PenService : AccessibilityService
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
             string zoomMode = (NativeSticksActive ? "Pad · " : "") + (SmoothZoom ? "Smooth" : "Zoom") +
                 (profile.GalaxyActive ? $" Galaxy {profile.Galaxy.Size}" : " System");
-            if (live!=null) return $"{zoomMode} ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
+            if (live!=null) return $"{zoomMode} ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:0.##}×";
             if (TapExperiment && !BlockedCapture)
                 return $"{zoomMode} ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
             return $"{zoomMode} ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
@@ -568,7 +537,7 @@ public partial class PenService : AccessibilityService
         if (!mapping || signal.Control == Control.Off) return;
         observation = null;
         if ((signal.Deflection == null || signal.SnapMs > 0) && !RemoteFocused()) { Close(); return; }
-        if (signal.Gesture is Gesture.SideTap or Gesture.SideDoubleTap or Gesture.TripleTap)
+        if (signal.Gesture is Gesture.SideTap or Gesture.SideDoubleTap or Gesture.TripleTap or Gesture.Hold or Gesture.LongHold)
             Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
         if (signal.Control == Control.R3 && NativeSticksActive)
         {
@@ -649,6 +618,7 @@ public partial class PenService : AccessibilityService
         if (e == null || !mapping || e.GetToolType(0) != MotionEventToolType.Stylus) return;
         if (e.ActionMasked == MotionEventActions.Cancel) CancelMapMove();
         var p = new Vector2(e.RawX, e.RawY);
+        if (CornerInput(e, p)) return;
         bool hover = e.ActionMasked is MotionEventActions.HoverEnter or MotionEventActions.HoverMove;
         if (hover || e.ActionMasked is MotionEventActions.ButtonPress or MotionEventActions.ButtonRelease)
         {
