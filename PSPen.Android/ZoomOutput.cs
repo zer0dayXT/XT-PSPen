@@ -26,8 +26,7 @@ public partial class PenService
         benchTouch = false;
         testIndex = 0;
 #endif
-        if (!profile.UseAssignments || !profile.ProCamera ||
-            !(profile.Dial.Enabled && profile.Dial.Smooth || profile.NativeSticks)) return;
+        if (!(profile.UseAssignments && profile.Dial.Enabled && profile.Dial.Smooth || profile.NativeSticks)) return;
         var pad = zoomPad = new ZoomPad();
         void KeepAlive()
         {
@@ -64,8 +63,8 @@ public partial class PenService
         if (zoomPad == null) return;
         double total = zoomPad.Travel;
         if (total == observedTravel) return;
-        double before = profile.Dial.Estimated;
-        profile.Dial.Travel(profile.Zoom, total - observedTravel);
+        double before = profile.CurrentDial.Estimated;
+        profile.CurrentDial.Travel(profile.CurrentZoom, total - observedTravel);
         observedTravel = total;
         live?.ZoomDelivered(before, profile);
     }
@@ -77,9 +76,9 @@ public partial class PenService
         analogTurn = false;
         direction = 0;
         FinishWatch(0);
-        Android.Util.Log.Info("PSPen", $"Smooth turn steps={angularSteps} estimate={profile.Dial.Percent}%");
+        Android.Util.Log.Info("PSPen", $"Smooth turn steps={angularSteps} estimate={profile.CurrentDial.Percent}%");
         angularSteps = 0;
-        profile.Dial.Anchor();
+        profile.CurrentDial.Anchor();
         if (mapping) SaveZoom();
     }
 
@@ -115,16 +114,16 @@ public partial class PenService
             if (heldTrigger != 0) ReleaseTrigger();
             direction = sign;
             pendingTurn = 0;
-            profile.Dial.Anchor();
+            profile.CurrentDial.Anchor();
         }
         lastTurn = SystemClock.UptimeMillis();
         angularSteps += signal.ZoomDelta;
         if (waitingForUp) { pendingTurn += signal.ZoomDelta; return; }
-        profile.Dial.Request(profile.ZoomSteps(signal.ZoomDelta));
+        profile.CurrentDial.Request(profile.ZoomSteps(signal.ZoomDelta));
         if (analogTurn)
         {
             if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
-            zoomPad!.Turn(profile.ZoomSteps(signal.ZoomDelta));
+            zoomPad!.Turn(profile.ZoomSteps(signal.ZoomDelta), profile.ZoomScale);
         }
         else DriveZoom();
         RefreshZoom();
@@ -132,9 +131,9 @@ public partial class PenService
 
     void FinishZoom()
     {
-        Android.Util.Log.Info("PSPen", $"Zoom turn steps={angularSteps} contacts={pulseCount} R2ms={inTime} L2ms={outTime} estimate={profile.Dial.Percent}%");
+        Android.Util.Log.Info("PSPen", $"Zoom turn steps={angularSteps} contacts={pulseCount} R2ms={inTime} L2ms={outTime} estimate={profile.CurrentDial.Percent}%");
         angularSteps = pulseCount = inTime = outTime = 0;
-        profile.Dial.Anchor();
+        profile.CurrentDial.Anchor();
         SaveZoom();
     }
 
@@ -147,9 +146,9 @@ public partial class PenService
     {
         if (!mapping || direction == 0 || waitingForUp || blockedOutput) return;
         long now = SystemClock.UptimeMillis();
-        if (ZoomHold.Pulsed(profile.Dial, direction))
+        if (ZoomHold.Pulsed(profile.CurrentDial, direction))
         {
-            int duration = ZoomHold.Pulse(profile.Dial, direction, now - lastPulse);
+            int duration = ZoomHold.Pulse(profile.CurrentDial, direction, now - lastPulse);
             if (duration == 0) return;
             lastPulse = now;
             controller!.Release();
@@ -159,7 +158,7 @@ public partial class PenService
             if (!blockedOutput) SendZoomUp(direction, duration);
             return;
         }
-        int ms = ZoomHold.Delay(profile.Dial, direction, heldTrigger == 0 ? 0 : now - triggerStarted);
+        int ms = ZoomHold.Delay(profile.CurrentDial, direction, heldTrigger == 0 ? 0 : now - triggerStarted);
         if (ms == 0) { ReleaseTrigger(); return; }
         if (live is { } capture) Interlocked.Exchange(ref capture.ZoomChanged, 1);
         if (heldTrigger == 0)
@@ -197,8 +196,8 @@ public partial class PenService
                 pulseCount++;
                 if (sign > 0) inTime += elapsed;
                 else outTime += elapsed;
-                double previousZoom = profile.Dial.Estimated;
-                profile.Dial.Delivered(profile.Zoom, sign, elapsed);
+                double previousZoom = profile.CurrentDial.Estimated;
+                profile.CurrentDial.Delivered(profile.CurrentZoom, sign, elapsed);
                 live?.ZoomDelivered(previousZoom, profile);
                 Android.Util.Log.Info("PSPen", $"Zoom {(sign > 0 ? "R2" : "L2")} sent {elapsed} ms, {ZoomText()}");
                 if (direction == 0) { FinishZoom(); return; }
@@ -206,8 +205,8 @@ public partial class PenService
                 // Anchor the new arc to the actual delivery, not a stale estimate.
                 if (pendingTurn != 0)
                 {
-                    if (direction != sign) profile.Dial.Anchor();
-                    profile.Dial.Request(profile.ZoomSteps(pendingTurn));
+                    if (direction != sign) profile.CurrentDial.Anchor();
+                    profile.CurrentDial.Request(profile.ZoomSteps(pendingTurn));
                     pendingTurn = 0;
                     if (SystemClock.UptimeMillis() - lastTurn < ZoomHold.IdleMs) DriveZoom();
                 }
@@ -253,7 +252,7 @@ public partial class PenService
         }
         var profiles = Storage.LoadProfiles(this);
         var p = profiles.Active;
-        var dial = p.Dial;
+        var dial = p.CurrentDial;
         Remove(ref bar);
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         calibrator = row;
@@ -269,21 +268,37 @@ public partial class PenService
         }
         void Anchor(int value)
         {
-            dial.SetEstimate(p.Zoom, value);
+            dial.SetEstimate(p.CurrentZoom, value);
             dial.Requested = value;
             Storage.SaveProfiles(this, profiles);
         }
         void Menu()
         {
             row.RemoveAllViews();
+            if (p.GalaxyActive)
+                row.AddView(Tool($"Size · {p.Galaxy.Size} ↻", () =>
+                {
+                    p.Galaxy.Size = (GalaxySize)(((int)p.Galaxy.Size + 1) % Enum.GetValues<GalaxySize>().Length);
+                    p.Galaxy.RestoreTiming();
+                    Storage.SaveProfiles(this, profiles);
+                    Menu();
+                }));
             row.AddView(Tool("At minimum · 1%", () => { Anchor(1); Menu(); }));
             row.AddView(Tool("At maximum · 100%", () => { Anchor(100); Menu(); }));
             if (p.ProCamera)
                 row.AddView(Tool("Pro timing", () =>
                 {
-                    dial.InMs = ZoomHold.ProInMs;
-                    dial.OutMs = ZoomHold.ProOutMs;
-                    p.Camera.LogScalePerPoint = 0;
+                    if (p.GalaxyActive)
+                    {
+                        p.Galaxy.TimingPercent = 100;
+                        p.Galaxy.RestoreTiming();
+                    }
+                    else
+                    {
+                        dial.InMs = ZoomHold.ProInMs;
+                        dial.OutMs = ZoomHold.ProOutMs;
+                    }
+                    p.CurrentCamera.LogScalePerPoint = 0;
                     Storage.SaveProfiles(this, profiles);
                     Toast.MakeText(this, $"Restored R2 {dial.InMs} ms and L2 {dial.OutMs} ms.", ToastLength.Short)!.Show();
                 }));
@@ -292,7 +307,7 @@ public partial class PenService
                 bool inward = dial.Percent == 1;
                 row.AddView(Tool(inward ? "Start R2 from min" : "Start L2 from max", () => Start(inward)));
             }
-            row.AddView(Tool($"Done · {dial.Percent}%", Done));
+            row.AddView(Tool($"Done · {(p.GalaxyActive ? "Galaxy" : "System")} {dial.Percent}%", Done));
         }
         void Start(bool inward)
         {
@@ -313,7 +328,7 @@ public partial class PenService
                     {
                         if (inward) dial.InMs = ms;
                         else dial.OutMs = ms;
-                        p.Camera.LogScalePerPoint = 0;
+                        p.CurrentCamera.LogScalePerPoint = 0;
                         Anchor(inward ? 100 : 1);
                         Toast.MakeText(this, $"Saved {ms / 1000f:F2} s", ToastLength.Short)!.Show();
                     }

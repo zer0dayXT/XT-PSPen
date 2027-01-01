@@ -23,6 +23,9 @@ public partial class PenService
     LiveCapture? live;
     LiveLearning liveLearning = new();
     TravelMemory shadowMemory = new();
+    LiveLearning galaxyLearning = new();
+    TravelMemory galaxyShadow = new();
+    LiveLearning ActiveLearning => profile.GalaxyActive ? galaxyLearning : liveLearning;
     int savedShadow;
     int savedSamples;
 
@@ -76,6 +79,9 @@ public partial class PenService
         if (!HasLiveLayout()) return false;
         liveLearning = Storage.LoadLearning(this);
         shadowMemory = Storage.LoadShadow(this);
+        // Galaxy tracking must never train the persistent system-view model.
+        galaxyLearning = new();
+        galaxyShadow = new();
         savedShadow = shadowMemory.Samples;
         savedSamples = liveLearning.Samples;
         Android.Util.Log.Info("PSPen", $"Live hybrid loaded {savedSamples} observations active=G7 shadow=G8+G9 learned={savedShadow}");
@@ -118,11 +124,12 @@ public partial class PenService
             proPitchAt > 0 && at - proPitchAt < 5000 ? (recentProPitch, "recent") : (SystemProjection.ProDefault.Pitch, "default");
         long down = Interlocked.Exchange(ref live.PenDown, 0);
         var target = new LiveJourney(tap, down > 0 && at - down is >= 0 and < 550 ? down : at,
-            pitch, source == "default", profile.LiveSpeedPercent, liveLearning, profile.Dial.Percent, shadowMemory, NativeSticksActive);
+            pitch, source == "default", profile.LiveSpeedPercent, ActiveLearning, profile.CurrentDial.Percent,
+            profile.GalaxyActive ? galaxyShadow : shadowMemory, NativeSticksActive);
         tracking = true;
         pan = new TapPan(tap / 1480, true);
         live.Journey = target;
-        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.Dial.Percent} nativeSticks={NativeSticksActive}");
+        Android.Util.Log.Info("PSPen", $"Live tap {tap}, pitch {pitch:F2} ({source}) zoomEstimate={profile.CurrentDial.Percent} nativeSticks={NativeSticksActive}");
         void Watchdog()
         {
             if (live?.Journey != target) return;
@@ -156,7 +163,7 @@ public partial class PenService
                 ? $"hybrid weight5={servo.PlaneWeight:F2} g4Stop={servo.Geometry4Stop} g5Stop={servo.Geometry5Stop}" : "ema";
             string comparison = servo.ForecastPairs == 0 ? "" :
                 $" pairs={servo.ForecastPairs} g4Mean={servo.Geometry4Error / servo.ForecastPairs:F2} g5Mean={servo.Geometry5Error / servo.ForecastPairs:F2} g6Mean={servo.Geometry6Error / servo.ForecastPairs:F2}";
-            comparison += $" learned={liveLearning.Samples} limit={servo.SpeedLimit:F3} poseUncertain={sample.PoseUncertain} ringScale={sample.RelativeScale:F2}";
+            comparison += $" learned={ActiveLearning.Samples} limit={servo.SpeedLimit:F3} poseUncertain={sample.PoseUncertain} ringScale={sample.RelativeScale:F2}";
             if (servo.Plan is { } plan)
                 comparison += $" nav={(plan.VideoFallback ? "video" : "model")} planMs={plan.InitialMs} leftMs={plan.RemainingMs} gain={plan.Gain:F2} updates={plan.Updates} innovationPx={plan.Innovation:F1}";
             Android.Util.Log.Info("PSPen", $"Live {drive.Phase} {sample.Target} stop {drive.Stop} v={drive.Velocity} stick={drive.Stick} matches={sample.Features.Length} confidence={sample.Confidence:F2} key={sample.Keys} age={now - at} fps={fps} reference={(sample.Orbit ? "arc" : "points")} k={sample.Gradient:F6} pitch={servo.ProjectedPitch:F2} plane={sample.PlaneTravel:F1} waiting={sample.WaitingForMap} arcCheck={sample.ArcConfirmed} fine={sample.FineMatches} speedModel={model} planeUpdates={servo.PlaneUpdates} relocks={servo.Relocalizations}{comparison}");

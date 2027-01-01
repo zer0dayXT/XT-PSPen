@@ -29,10 +29,48 @@ public sealed class Profile
     public bool NativeSticks { get; set; } = true;
     public int MapHoverSpeed { get; set; } = 14;
     public int RightStickPercent { get; set; } = 65;
-    public int ZoomPerCircle { get; set; } = 25;
+    public int ZoomPerCircle { get; set; } = 50;
+    public int CameraHoldMs { get; set; } = 180;
+    public int CameraTravelDp { get; set; } = 32;
+    public int CameraDeadDp { get; set; } = 5;
+    public int HoverCrossMs { get; set; } = 2000;
+    public int CameraSensitivity { get; set; } = 100;
+    public bool HoldToTurn { get; set; } = true;
+    public int? CircleMm { get; set; }
+    public GalaxySettings Galaxy { get; set; } = new();
+    [JsonIgnore] public bool GalaxyActive => UseAssignments && Galaxy.Active;
+    [JsonIgnore] public ZoomDial CurrentDial => GalaxyActive ? Galaxy.Dial : Dial;
+    [JsonIgnore] public SnapZoom CurrentZoom
+    {
+        get => GalaxyActive ? Galaxy.Zoom : Zoom;
+        set { if (GalaxyActive) Galaxy.Zoom = value; else Zoom = value; }
+    }
+    [JsonIgnore] public CameraMap CurrentRates
+    {
+        get => GalaxyActive ? Galaxy.Rates : Rates;
+        set { if (GalaxyActive) Galaxy.Rates = value; else Rates = value; }
+    }
+    [JsonIgnore] public CameraStats CurrentCamera
+    {
+        get => GalaxyActive ? Galaxy.Camera : Camera;
+        set { if (GalaxyActive) Galaxy.Camera = value; else Camera = value; }
+    }
+    [JsonIgnore] public ZoomScale ZoomScale => GalaxyActive ? Galaxy.Scale : ZoomScale.System;
+    [JsonIgnore] public GameKind Game => UseAssignments ? GameKind.Stellaris : GameKind.Standard;
 
     public double ZoomSteps(int steps) => steps * Math.Clamp(ZoomPerCircle, 5, 50) / 50d;
     public Vector2 CameraDrag(Vector2 input) => input * (Math.Clamp(RightStickPercent, 15, 100) / 100f);
+
+    public Vector2 CameraAxis(Vector2 delta)
+    {
+        float distance = delta.Length();
+        int dead = Math.Clamp(CameraDeadDp, 2, 20);
+        if (distance <= dead) return default;
+        float gain = (distance - dead) * Math.Clamp(CameraSensitivity, 25, 300) /
+            (100f * Math.Max(1, CameraTravelDp - dead));
+        return new Vector2(InvertX ? -delta.X : delta.X, InvertY ? -delta.Y : delta.Y) *
+            (Math.Min(1, gain) / distance);
+    }
 
     public void AdjustSpeed(bool increase)
     {
@@ -59,21 +97,21 @@ public sealed class Profile
     public bool OfflineMap { get; set; } = true;
     public CameraMap Rates { get; set; } = new();
     [JsonIgnore] public bool UsingMap => UseAssignments && OfflineMap;
-    [JsonIgnore] public CameraDrive Drive => Rates.Plan(Bindings[Gesture.Hover], Dial.Percent, MapSpeed,
+    [JsonIgnore] public CameraDrive Drive => CurrentRates.Plan(Bindings[Gesture.Hover], CurrentDial.Percent, MapSpeed,
         SnapMs > 0 ? SnapMs : 600);
     [JsonIgnore] public CameraRate Rate => Drive.Rate;
-    [JsonIgnore] public CameraRate CalibrationRate => Rates.Lookup(Bindings[Gesture.Hover], Dial.Percent, MapSpeed, SnapMs);
+    [JsonIgnore] public CameraRate CalibrationRate => CurrentRates.Lookup(Bindings[Gesture.Hover], CurrentDial.Percent, MapSpeed, SnapMs);
     public bool AnalyzeMap { get; set; } = true;
     public CameraStats Camera { get; set; } = new();
     [JsonPropertyName("TravelFit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnapTravel? OldFit { get; set; }
-    [JsonIgnore] public SnapTravel? TravelFit { get => Zoom.Current(this); set => Zoom.Store(this, value); }
+    [JsonIgnore] public SnapTravel? TravelFit { get => CurrentZoom.Current(this); set => CurrentZoom.Store(this, value); }
     [JsonIgnore] public bool Tuned => SnapMs > 0 && (UsingMap ? CalibrationRate.Source == RateSource.Measured : TravelFit != null);
-    public int SnapDuration(float distance) => UsingMap ? Rate.Duration(distance) : Zoom.Duration(this, distance);
+    public int SnapDuration(float distance) => UsingMap ? Rate.Duration(distance) : CurrentZoom.Duration(this, distance);
     internal int ManualDuration(float distance) =>
         Math.Clamp((int)MathF.Round(SnapMs * distance), SnapTravel.MinimumMs, SnapTravel.LimitMs);
     public bool PointToPan { get; set; } = true;
-    public bool PanOnlyWhileMoving { get; set; } = true;
+    public bool PanOnlyWhileMoving { get; set; }
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
     public bool UseAssignments { get; set; }
@@ -112,10 +150,47 @@ public sealed class Profile
 
 public sealed class Profiles
 {
-    // Shared by all profiles, including copies made with Save as.
+    // Fallback for profiles saved before circle diameter became profile-specific.
     public int CircleDiameterMm { get; set; } = 10;
     public int CircleRevision { get; set; }
     public int ZoomTimingRevision { get; set; }
+    public int InputRevision { get; set; }
+
+    public bool UpgradeControls()
+    {
+        if (InputRevision >= 1) return false;
+        InputRevision = 1;
+        foreach (var p in Items.Values.Where(p => p.Game == GameKind.Stellaris))
+        {
+            p.HoldToTurn = true;
+            p.PanOnlyWhileMoving = false;
+            p.PointToPan = true;
+            p.ZoomPerCircle = 50;
+            p.CircleMm = CircleDiameterMm;
+        }
+        const string oldName = "Stellaris · S Pen 19";
+        if (Items.TryGetValue(oldName, out var game) && game.UseAssignments &&
+            Items.TryGetValue("Stellaris", out var classic) && !classic.UseAssignments)
+        {
+            string key = "Classic controls";
+            for (int i = 2; Items.ContainsKey(key); i++) key = $"Classic controls ({i})";
+            Items[key] = classic;
+            Items["Stellaris"] = game;
+            Items.Remove(oldName);
+            if (Selected == "Stellaris") Selected = key;
+            else if (Selected == oldName) Selected = "Stellaris";
+        }
+        return true;
+    }
+
+    public bool AddGame(string name, GameKind game)
+    {
+        name = name.Trim();
+        if (name.Length is 0 or > 32 || Items.ContainsKey(name)) return false;
+        Items.Add(name, GamePresets.Create(game));
+        Selected = name;
+        return true;
+    }
 
     // Revision 1 used net time across reversals. The tablet sweeps show
     // different gains in each direction and a dependence on contact length.
@@ -138,7 +213,7 @@ public sealed class Profiles
         return true;
     }
     public float CircleDiameterDp(float dpi, float density) =>
-        Math.Clamp(CircleDiameterMm, 0, 60) / 25.4f *
+        Math.Clamp(Active.CircleMm ?? CircleDiameterMm, 0, 60) / 25.4f *
         (dpi > 0 && density > 0 ? dpi / density : 160);
     public string Selected { get; set; } = "Stellaris";
     public Dictionary<string, Profile> Items { get; set; } = new() { ["Stellaris"] = new() };

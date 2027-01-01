@@ -16,6 +16,32 @@ public partial class PenService
     long proPitchAt;
     string scanStatus = "";
     Observation? observation;
+    ViewDetector viewDetector = new();
+
+    internal void ObserveView(MapView view, LiveCapture? source = null)
+    {
+        if (!mapping || source != live || !profile.UseAssignments || profile.Galaxy.Mode != MapView.Auto) return;
+        var stable = viewDetector.Observe(view);
+        if (stable == MapView.Auto || direction != 0 || analogTurn || heldTrigger != 0 || waitingForUp) return;
+        bool galaxy = stable == MapView.Galaxy;
+        if (galaxy == profile.GalaxyActive) return;
+        CancelMapMove();
+        reader?.Cancel();
+        profile.Galaxy.LastGalaxy = galaxy;
+        profile.CurrentDial.Anchor();
+        previousFrame = null;
+        observation = null;
+        systemView = null;
+        proPitchAt = 0;
+        if (live != null)
+        {
+            live.Galaxy = galaxy;
+            Interlocked.Exchange(ref live.LatestProbe, null);
+            Interlocked.Exchange(ref live.TiltChanged, 1);
+        }
+        SaveZoom();
+        Android.Util.Log.Info("PSPen", $"HUD view={stable} size={profile.Galaxy.Size} zoom={profile.CurrentDial.Percent}");
+    }
 
     void CheckFrames()
     {
@@ -35,11 +61,12 @@ public partial class PenService
     }
 
     static byte[] ReadFrame(Android.Hardware.HardwareBuffer buffer, ColorSpace space, int width, out bool cursor,
-        out SystemProjection? projection, out byte[]? detail, out bool fleet, bool estimate, bool pro)
+        out SystemProjection? projection, out byte[]? detail, out bool fleet, out MapView hud, bool estimate, bool pro)
     {
         using var original = Bitmap.WrapHardwareBuffer(buffer, space)!;
         cursor = false;
         fleet = false;
+        hud = MapView.Auto;
         if (width == TapWidth)
         {
             int side = Math.Clamp((int)Math.Round(original.Width * MapCursor.Crop / 2960d),
@@ -51,12 +78,13 @@ public partial class PenService
         int height = original.Height * width / original.Width;
         // A second filtering pass preserves thin orbit lines, stars and
         // text edges that would otherwise flicker with subpixel movement.
-        int sampleHeight = width == TapWidth && original.Width == 2960 && original.Height == 1848 ? 600 : 2 * height;
+        bool tablet = original.Width == 2960 && original.Height == 1848;
+        int sampleHeight = tablet ? 600 : 2 * height;
         // A single bilinear downscale from 2960 to 960 can skip the thin
         // Sol orbits entirely. Filter once before sampling the detector frame.
         using var filtered = estimate && pro && sampleHeight == 600 && original.Width == 2960
             ? Bitmap.CreateScaledBitmap(original, 1440, 900, true) : null;
-        using var half = Bitmap.CreateScaledBitmap(filtered ?? original, 2 * width, sampleHeight, true);
+        using var half = Bitmap.CreateScaledBitmap(filtered ?? original, tablet ? 960 : 2 * width, sampleHeight, true);
         projection = null;
         detail = null;
         if (half.Width == 960 && half.Height == 600)
@@ -65,6 +93,7 @@ public partial class PenService
             var pixels = new int[960 * 600];
             rgb.GetPixels(pixels, 0, 960, 0, 0, 960, 600);
             fleet = FleetPanel.Visible(pixels);
+            hud = ViewDetector.Read(pixels);
             if (estimate)
             {
                 detail = SystemProjection.Gray(pixels);
@@ -104,7 +133,8 @@ public partial class PenService
                 bool pro = Storage.LoadProfiles(owner).Active.ProCamera;
                 var (frame, motion, cursor) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, out _, out _, true, pro);
+                    var gray = ReadFrame(buffer, space, TapWidth, out bool visible, out var pose, out _, out _, out var hud, true, pro);
+                    Android.Util.Log.Info("PSPen", $"HUD check view={hud}");
                     if (pose is { } p)
                         Android.Util.Log.Info("PSPen", $"System check · {p.Camera} · pitch ratio {p.Pitch:F2} · radius {p.Radius:F1} · reference {p.Star} · score {p.Confidence:F2}");
                     else if (pro) Android.Util.Log.Info("PSPen", "System check · PS5 Pro · no orbit detected · default pitch 0.76");
@@ -145,7 +175,10 @@ public partial class PenService
     void StartScans()
     {
         StopScans();
-        if (!TapExperiment && (!profile.UseAssignments || profile.UsingMap || !profile.AnalyzeMap)) return;
+        viewDetector = new();
+        if (live != null) live.Galaxy = profile.GalaxyActive;
+        if (!TapExperiment && (!profile.UseAssignments || (profile.UsingMap || !profile.AnalyzeMap) &&
+            (profile.Galaxy.Mode != MapView.Auto || !profile.Dial.Enabled))) return;
         scanStatus = "Scanning";
         scanFailures = 0;
         ScheduleScan(0);
@@ -218,7 +251,8 @@ public partial class PenService
             if (owner.epoch != token || !owner.mapping) return;
             byte[]? before = owner.previousFrame;
             bool experiment = owner.TapExperiment;
-            int width = experiment ? TapWidth : ScanWidth;
+            bool hudOnly = !experiment && (owner.profile.UsingMap || !owner.profile.AnalyzeMap);
+            int width = experiment || hudOnly ? TapWidth : ScanWidth;
             var measured = experiment && at > owner.deflectedAt + 100 ? owner.reference : null;
             var move = owner.cameraMove;
             bool settling = move != null && !owner.stickBusy && at - owner.releasedAt >= 500;
@@ -227,21 +261,23 @@ public partial class PenService
             try
             {
                 bool estimate = experiment && (owner.live != null || owner.profile.MapSpeed == 40);
-                var (frame, motion, cursor, view, detail, landing, fleet) = await Task.Run(() =>
+                var (frame, motion, cursor, view, detail, landing, fleet, hud) = await Task.Run(() =>
                 {
-                    var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, out var fine, out bool ship, estimate, owner.profile.ProCamera);
+                    var gray = ReadFrame(buffer, space, width, out bool visible, out var pose, out var fine, out bool ship, out var detected, estimate, owner.profile.ProCamera);
                     int height = gray.Length / width;
                     var motion = move != null ? null : experiment ? measured?.Measure(gray, width, expected)
                         : before == null ? null : MapMotion.Compare(before, gray, width, height);
                     var result = settling && fine != null ? move?.Measure(fine, pose) : null;
-                    return (gray, motion, visible, pose, fine, result, ship);
+                    return (gray, motion, visible, pose, fine, result, ship, detected);
                 });
                 owner.ui.Post(() =>
                 {
                     if (owner.epoch != token || !owner.mapping) return;
+                    owner.ObserveView(hud);
+                    if (hudOnly) { owner.ScheduleScan(480); return; }
                     owner.previousFrame = frame;
-                    owner.systemView = view;
-                    if (view is { Camera: CameraProfile.Sol, Supported: true, Radius: > 0 } observed)
+                    owner.systemView = owner.profile.GalaxyActive ? null : view;
+                    if (!owner.profile.GalaxyActive && view is { Camera: CameraProfile.Sol, Supported: true, Radius: > 0 } observed)
                     {
                         owner.recentProPitch = observed.Pitch;
                         owner.proPitchAt = at;
@@ -262,7 +298,7 @@ public partial class PenService
     {
         long now = SystemClock.UptimeMillis();
         observation = TapExperiment || previousFrame == null || now - frameAt > 800 ? null :
-            new Observation(now, target, profile.Dial.Estimated);
+            new Observation(now, target, profile.CurrentDial.Estimated);
     }
 
     void FinishWatch(int heldMs)
@@ -303,7 +339,7 @@ public partial class PenService
         if (at > o.End + 1800) { observation = null; return; }
         if (moving || o.FirstMotion == 0) return;
         observation = null;
-        var stats = profile.Camera;
+        var stats = profile.CurrentCamera;
         if (o.Zooming)
         {
             if (o.Shift.Length() > 10 || !stats.LearnScale(profile, o.InitialZoom, o.Scale)) return;

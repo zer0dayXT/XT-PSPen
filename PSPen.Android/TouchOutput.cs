@@ -17,6 +17,7 @@ internal sealed class TouchOutput(Action<string> failure)
     Vector2? active;
     ShizukuBinderWrapper? input;
     internal ZoomPad? Pad { get; set; }
+    internal GameKind Game { get; set; }
 
     public void Send(Touch sample)
     {
@@ -104,7 +105,7 @@ internal sealed class TouchOutput(Action<string> failure)
                             if (next.Deflection == default) continue;
                             throw new IOException("Gamepad unavailable");
                         }
-                        pad.Stick(StickAxes.From(next.Axis, next.Deflection));
+                        pad.Stick(StickAxes.From(next.Axis, next.Deflection, Game));
                     }
                 }
                 else Deliver(next);

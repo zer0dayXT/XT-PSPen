@@ -51,7 +51,7 @@ public sealed class CameraMap
         double strength = p.Drive.StickPercent;
         return Samples.Where(s => s.Stick == stick && s.Speed is >= 1 and <= 100 &&
             s.Zoom is >= 1 and <= 100 && s.Aim?.Usable(p) == true)
-            .MinBy(s => Math.Pow((s.Zoom - p.Dial.Percent) / 50d, 2) +
+            .MinBy(s => Math.Pow((s.Zoom - p.CurrentDial.Percent) / 50d, 2) +
                 Math.Pow(Math.Log2(s.Speed / strength), 2));
     }
 

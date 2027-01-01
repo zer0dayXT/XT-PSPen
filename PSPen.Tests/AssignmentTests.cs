@@ -12,6 +12,7 @@ public class AssignmentTests
     {
         var profile = Profile.Assignments();
         profile.Dial.Enabled = false; // Original swipe and touchpad bindings.
+        profile.HoldToTurn = false; // Original side-button camera option.
         profile.PanOnlyWhileMoving = false;
         pen = new(profile, events.Add);
     }
@@ -293,6 +294,7 @@ public class AssignmentTests
     public void StillPenCanAimBeforeAndAfterSnapAndMovingRestartsOnlyAfterCooldown()
     {
         var profile = Profile.Assignments();
+        profile.PanOnlyWhileMoving = true;
         profile.HoverDelayMs = 1000;
         var reader = new AssignmentGestures(profile, events.Add);
         var right = p + new Vector2(200, 0);
@@ -531,6 +533,7 @@ public class AssignmentTests
     public void FixedHoverCapsAtFullTiltAndKeepsButtonDragProportional()
     {
         var profile = Profile.Assignments();
+        profile.HoldToTurn = false;
         profile.Sensitivity = 150;
         var reader = new AssignmentGestures(profile, events.Add);
         reader.Hover(p, 0, false);

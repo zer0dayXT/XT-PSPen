@@ -28,7 +28,7 @@ internal static class Storage
         if (prefs.GetString(ProfileKey, null) is { } saved)
         {
             var existing = Profiles.Decode(saved);
-            if (existing.UpgradeZoomTiming(startAtMinimum: true)) SaveProfiles(context, existing);
+            if (existing.UpgradeZoomTiming(startAtMinimum: true) | existing.UpgradeControls()) SaveProfiles(context, existing);
             return existing;
         }
         // Keep gesture bindings and sliders. Input positions, timing and
@@ -46,6 +46,7 @@ internal static class Storage
             if (p.UseAssignments) { p.MapSpeed = 40; p.ProCamera = true; }
         }
         profiles.UpgradeZoomTiming(startAtMinimum: false);
+        profiles.UpgradeControls();
         SaveProfiles(context, profiles);
         return profiles;
     }

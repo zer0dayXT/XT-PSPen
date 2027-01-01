@@ -74,13 +74,13 @@ internal sealed class ZoomPad
 
     public void Start(Action<bool> status) => Task.Run(() => Run(status));
 
-    public void Turn(double points)
+    public void Turn(double points, ZoomScale scale)
     {
         lock (gate)
         {
             if (!ready || closing) return;
             stop = false;
-            axis.Turn(points, SystemClock.UptimeMillis());
+            axis.Turn(points, SystemClock.UptimeMillis(), scale);
             Monitor.Pulse(gate);
         }
     }

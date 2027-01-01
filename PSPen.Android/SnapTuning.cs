@@ -70,12 +70,12 @@ public partial class PenService
 
         void Save(SnapTravel sample, DirectionalAim? aim = null)
         {
-            if (p.UsingMap) p.Rates.Record(p.Dial.Percent, sample, aim);
+            if (p.UsingMap) p.CurrentRates.Record(p.CurrentDial.Percent, sample, aim);
             else p.TravelFit = sample;
             Storage.SaveProfiles(this, profiles);
             var saved = Storage.LoadProfiles(this).Active;
-            bool verified = aim == null || saved.Rates.Samples.Any(s => s.Stick == key && s.Speed == p.MapSpeed &&
-                s.Zoom == p.Dial.Percent && s.Aim == aim);
+            bool verified = aim == null || saved.CurrentRates.Samples.Any(s => s.Stick == key && s.Speed == p.MapSpeed &&
+                s.Zoom == p.CurrentDial.Percent && s.Aim == aim);
             if (!verified || !saved.Tuned || (p.UsingMap ? saved.CalibrationRate != p.CalibrationRate : saved.TravelFit != sample))
             {
                 Toast.MakeText(this, "Couldn't verify the measurement. Retry or cancel.", ToastLength.Long)!.Show();
@@ -83,7 +83,7 @@ public partial class PenService
             }
             Android.Util.Log.Info("PSPen", $"Snap saved at {p.MapSpeed}%, {p.SnapDuration(1)} ms to edge");
             if (aim != null) Android.Util.Log.Info("PSPen", $"Saved directional calibration {aim}");
-            Toast.MakeText(this, $"{(aim == null ? "Speed" : "Aim and speed")} saved at zoom ≈{p.Dial.Percent}%, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
+            Toast.MakeText(this, $"{(aim == null ? "Speed" : "Aim and speed")} saved at zoom ≈{p.CurrentDial.Percent}%, speed {p.MapSpeed}%. Press ▶ PSPen.", ToastLength.Short)!.Show();
             Finish();
         }
 
@@ -192,7 +192,7 @@ public partial class PenService
                     else
                     {
                         title = $"{pixels * 1000 / sentMs:F0} px/s   ·   {pixels:F0} px in {sentMs} ms";
-                        detail = $"Map {p.MapSpeed}%   ·   Zoom ≈{p.Dial.Percent}%\nSave only if both rings mark the same star before and after the pan.";
+                        detail = $"Map {p.MapSpeed}%   ·   Zoom ≈{p.CurrentDial.Percent}%\nSave only if both rings mark the same star before and after the pan.";
                         Add("Save speed", () => Save(sample), true);
                     }
                     Add("Retry", Setup);

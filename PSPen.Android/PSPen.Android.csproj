@@ -8,8 +8,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.zer0dayxt.pspen.geometry</ApplicationId>
-    <ApplicationVersion>60</ApplicationVersion>
-    <ApplicationDisplayVersion>0.60-geometry11</ApplicationDisplayVersion>
+    <ApplicationVersion>61</ApplicationVersion>
+    <ApplicationDisplayVersion>0.61-geometry12</ApplicationDisplayVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidPackageFormats>apk</AndroidPackageFormats>

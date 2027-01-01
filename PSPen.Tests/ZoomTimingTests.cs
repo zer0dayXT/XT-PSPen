@@ -9,6 +9,7 @@ public class ZoomTimingTests
         var profiles = new Profiles();
         profiles.AddAssignments();
         profiles.UpgradeZoomTiming(true);
+        profiles.Active.ZoomPerCircle = 25; // Retain the four-turn touch calibration test.
         return profiles.Active;
     }
 
@@ -116,6 +117,7 @@ public class ZoomTimingTests
         bank.ZoomTimingRevision = 1;
         p.Dial.InMs = p.Dial.OutMs = 908;
         p.Dial.Estimated = 70;
+        p.ZoomPerCircle = 25;
         Assert.True(bank.UpgradeZoomTiming(true));
         Assert.Equal(1, p.Dial.Percent);
         Assert.Equal(1, p.Dial.Requested);

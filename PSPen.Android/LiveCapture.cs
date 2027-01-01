@@ -52,14 +52,16 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
     volatile bool running, closing;
     internal volatile LiveJourney? Journey;
     internal volatile bool OnMap;
+    internal volatile bool Galaxy;
     internal int TiltChanged;
     internal int ZoomChanged;
     int shadowMilliPoints;
     volatile float shadowSlope;
     internal void ZoomDelivered(double previous, Profile profile)
     {
+        if (profile.GalaxyActive) return;
         shadowSlope = (float)profile.Camera.LogScalePerPoint;
-        Interlocked.Add(ref shadowMilliPoints, (int)Math.Round((profile.Dial.Estimated - previous) * 1000));
+        Interlocked.Add(ref shadowMilliPoints, (int)Math.Round((profile.CurrentDial.Estimated - previous) * 1000));
     }
     readonly OrbitLibrary shadowSystems = new();
     LivePitch? shadowPitch;
@@ -112,7 +114,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
             if (intent?.Action == "stop") { End(); return StartCommandResult.NotSticky; }
             var note = new Notification.Builder(this, channel).SetSmallIcon(Resource.Drawable.pen)!
-                .SetContentTitle("PSPen Geometry 11 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
+                .SetContentTitle("PSPen Geometry 12 · Live map tracking")!.SetContentText("Frames stay in memory. Tap to stop.")!
                 .SetOngoing(true)!.SetContentIntent(stop)!.Build();
             StartForeground(75, note, Android.Content.PM.ForegroundService.TypeMediaProjection);
 #pragma warning disable CA1422
@@ -181,6 +183,12 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 rgba = pixels;
             }
             CheckFleet(rgba, stride);
+            if (frames % 6 == 0)
+            {
+                var hud = ViewDetector.Read(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(rgba),
+                    stride / 4, W / SpatialTracker.Width, rgba: true);
+                main.Post(() => PenService.Current?.ObserveView(hud, this));
+            }
             slot = (slot + 1) % history.Length;
             var current = history[slot];
             current.Read(rgba, stride);
@@ -207,7 +215,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             }
             // Brief reticle occlusions should not erase a good measurement.
             // A deliberate right-stick tilt invalidates the old view immediately.
-            if (at - lastMap > 1600) pitch = shadowPitch = null;
+            if (Galaxy || at - lastMap > 1600) pitch = shadowPitch = null;
             if (Interlocked.Exchange(ref TiltChanged, 0) != 0)
             {
                 pitch?.TiltChanged();
@@ -220,7 +228,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 pitch?.Scale.InvalidateView();
                 zoomChangedAt = at;
             }
-            if (OnMap)
+            if (OnMap && !Galaxy)
             {
                 lastMap = at;
                 pitch ??= new LivePitch(Systems);
@@ -233,7 +241,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
             }
             if (Journey is not { } target)
             {
-                if (OnMap && at - zoomChangedAt >= 180) pitch?.ObserveIdle(current.Gray, at, shadowPitch);
+                if (OnMap && !Galaxy && at - zoomChangedAt >= 180) pitch?.ObserveIdle(current.Gray, at, shadowPitch);
                 return;
             }
             if (target.Tracker == null)
@@ -248,10 +256,10 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                     main.Post(() => PenService.Current?.FailLive(target, "No recent tap frame"));
                     return;
                 }
-                var recent = pitch?.Recent(at);
+                var recent = Galaxy ? null : pitch?.Recent(at);
                 var origin = pinned == target.TapTime ? pressed : history[best];
                 target.Tracker = new SpatialTracker(origin.Gray, target.Tap, target.Pitch, recent, origin.Fine);
-                if ((target.Tracker.OrbitPitch ?? target.Tracker.ArcPitch) is { } measured)
+                if (!Galaxy && (target.Tracker.OrbitPitch ?? target.Tracker.ArcPitch) is { } measured)
                 {
                     pitch?.Observe(measured, at);
                     shadowPitch?.Observe(measured, at);
@@ -259,7 +267,7 @@ public sealed class LiveCapture : Service, ImageReader.IOnImageAvailableListener
                 string seed = target.Tracker.SeedConflict ? "stabilized" : target.Tracker.OrbitPitch != null ? "rings" :
                     target.Tracker.ArcPitch != null ? "arcs" :
                     recent != null ? "history" : target.DefaultPitch ? "default" : "probe";
-                Android.Util.Log.Info("PSPen", $"Geometry 11 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
+                Android.Util.Log.Info("PSPen", $"Geometry 12 origin · {target.Tracker.Count} points · k={target.Tracker.Gradient:F6} seed={seed} capture={W}x{H} direct={address != IntPtr.Zero} patterns={Systems.Count} matched={pitch?.Scale.Recognized} scale={pitch?.Scale.Recent(at):F2}");
             }
             var sample = target.Tracker.Observe(current.Gray, current.Fine);
             pitch?.ObserveMotion(sample, at);

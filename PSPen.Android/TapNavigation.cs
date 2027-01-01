@@ -203,7 +203,7 @@ public partial class PenService
             !profile.InvertX && !profile.InvertY && profile.Bindings[Gesture.Hover] == Control.LeftStick &&
             map.Width == 2960 && map.Height == 1848 &&
             Math.Abs(map.Radii[Control.LeftStick] * map.Height - 188) < 1 &&
-            profile.Rates.AimFor(profile) == null && Math.Abs(profile.Drive.StickPercent - 40) < .01;
+            profile.CurrentRates.AimFor(profile) == null && Math.Abs(profile.Drive.StickPercent - 40) < .01;
         var view = systemView;
         if (profile.ProCamera && view is not { Supported: true })
         {

@@ -121,7 +121,7 @@ public sealed class PanResponse
 
     public Vector2 For(Profile profile, Vector2 target)
     {
-        var next = (profile.Bindings[Gesture.Hover], profile.MapSpeed, profile.Dial.Percent);
+        var next = (profile.Bindings[Gesture.Hover], profile.MapSpeed, profile.CurrentDial.Percent);
         if (key != next) { key = next; positive = negative = speed = Vector2.One; }
         return speed * new Vector2(target.X < 0 ? negative.X : positive.X, target.Y < 0 ? negative.Y : positive.Y);
     }
@@ -193,7 +193,7 @@ public sealed class TapPan
             return calibrated;
         }
         var drive = profile.Drive;
-        var aim = profile.Rates.AimFor(profile)?.Aim;
+        var aim = profile.CurrentRates.AimFor(profile)?.Aim;
         var command = aim?.Correct(target) ?? target;
         double ms = drive.Rate.Milliseconds(command.Length());
         if (visual && aim == null)

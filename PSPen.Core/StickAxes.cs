@@ -20,7 +20,7 @@ public readonly record struct StickAxes(int X, int Y, int Z, int Rz)
         return MathF.CopySign(Math.Max(Floor, Math.Abs(value)), value) + Bias;
     }
 
-    public static StickAxes From(Control key, Vector2 deflection)
+    public static StickAxes From(Control key, Vector2 deflection, GameKind game = GameKind.Stellaris)
     {
         float length = deflection.Length();
         if (!float.IsFinite(length) || length == 0) return default;
@@ -30,6 +30,11 @@ public readonly record struct StickAxes(int X, int Y, int Z, int Rz)
             return new(0, 0, Encode(right.X), Encode(right.Y));
         }
         if (key != Control.LeftStick) return default;
+        if (game == GameKind.Standard)
+        {
+            var raw = deflection / Math.Max(1, length);
+            return new(Encode(raw.X), Encode(raw.Y), 0, 0);
+        }
         // Match the touch path's travel at Live powers. Keep manual input
         // monotonic and leave headroom for the rest of the physical throw.
         float power = length <= .23f ? length * Gain :

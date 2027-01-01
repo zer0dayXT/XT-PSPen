@@ -29,6 +29,25 @@ public partial class MainActivity
             });
         });
         ActionButton(row, "Edit mappings", () => Edit(Storage.LoadProfiles(this)), true);
+        ActionButton(card, "New game profile", () =>
+            Choose("Choose game rules", ["Stellaris", "Standard gamepad"], choice =>
+            {
+                var name = new EditText(this) { Hint = "Game or profile name" };
+                name.SetSingleLine();
+                new AlertDialog.Builder(this)!.SetTitle(choice)!.SetView(name)!
+                    .SetPositiveButton("Create", (_, _) =>
+                    {
+                        var bank = Storage.LoadProfiles(this);
+                        var game = choice == "Stellaris" ? GameKind.Stellaris : GameKind.Standard;
+                        if (!bank.AddGame(name.Text ?? "", game))
+                        {
+                            Toast.MakeText(this, "Use a unique name of 1–32 characters.", ToastLength.Long)!.Show();
+                            return;
+                        }
+                        Save(bank);
+                        Edit(bank);
+                    })!.SetNegativeButton("Cancel", (_, _) => { })!.Show();
+            }));
         ActionButton(card, "Explore camera map", ShowCameraMap);
     }
 
@@ -47,13 +66,13 @@ public partial class MainActivity
         int width = Storage.LoadMap(this).Width;
         if (width <= 0) width = Resources!.DisplayMetrics!.WidthPixels;
         var stick = p.Bindings[Gesture.Hover];
-        int zoom = p.Dial.Percent, speed = p.MapSpeed, pixels = width / 4;
-        Label(body, $"{stick}   ·   {p.Rates.Samples.Count(s => s.Stick == stick)} measured cells of 10,000", 16, Mint);
+        int zoom = p.CurrentDial.Percent, speed = p.MapSpeed, pixels = width / 4;
+        Label(body, $"{stick}   ·   {p.CurrentRates.Samples.Count(s => s.Stick == stick)} measured cells of 10,000", 16, Mint);
         Label(body, "Preview only. Model values assume proportional stick response. Use Tune snap to add a landmark measurement.", 14, Subtle);
         var readout = Label(body, "", 18, White, true);
         void RefreshRate()
         {
-            var drive = p.Rates.Plan(stick, zoom, speed, p.SnapMs);
+            var drive = p.CurrentRates.Plan(stick, zoom, speed, p.SnapMs);
             var rate = drive.Rate;
             double distance = pixels * 2.0 / width;
             string limit = rate.Milliseconds(distance) > SnapTravel.ConfirmedLimitMs ? " (limited)" : "";
@@ -96,7 +115,7 @@ public partial class MainActivity
         string snap = profiles.Active.UseAssignments && profiles.Active.SnapMs > 0 && Calibration.IsStick(profiles.Active.Bindings[Gesture.Hover])
             ? "Click in the air for one pan. Hold still, then tap to select at the crosshairs. " +
               (profiles.Active.UsingMap ? "Offline camera map active. " :
-                profiles.Active.Zoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
+                profiles.Active.CurrentZoom.Enabled ? "Snap adapts to L2/R2 zoom and quick corrections. " :
                 profiles.Active.Tuned ? "Snap tuned for this speed. " : "Use Tune snap on the paused toolbar. ") : "";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
             snap = "Fleet ✓ or Fleet on · Tap to aim. Tap the same spot or the center again for X. Hold for Square. A quick double tap anywhere exits with Circle.\n";
@@ -105,7 +124,10 @@ public partial class MainActivity
               snap + (profiles.Active.Dial.Enabled
                 ? $"Hold the button and circle ↻ to zoom in or ↺ to zoom out. One turn requests {profiles.Active.ZoomPerCircle}%. Touchpad is on the toolbar.\n"
                 : "Button + flick up/down for R2/L2. Button + ↻ for the touchpad.\n") +
-              "Button + flick left/right for L1/R1 or drag for the right stick. Draw ↺ to pause or resume, ↻ for speed."
+              (profiles.Active.HoldToTurn
+                ? $"Hold still {profiles.Active.CameraHoldMs} ms, then drag for the right stick. Lift after a stationary long press for Square. "
+                : "Button + drag for the right stick. ") +
+              $"Button + flick left/right for L1/R1. Start a circle immediately for Triangle. After hover panning, lift and tap within {profiles.Active.HoverCrossMs / 1000f:F1} s for X."
             : "Drag to pan. Start swipes within 48 dp of an edge. See Edit mappings for all bindings.";
         if (profiles.Active.UsingMap && profiles.Active.TapToMove)
             instructions.Text = $"Map auto or Map lock   ·   Tap to move. Tap near the original spot within {profiles.Active.SelectWindowMs / 1000f:F1} s for Cross. Switch to Map off for menus.\n" + instructions.Text;
@@ -114,13 +136,13 @@ public partial class MainActivity
         {
             if (signal.Gesture == Gesture.ZoomTurn)
             {
-                profiles.Active.Dial.Request(profiles.Active.ZoomSteps(signal.ZoomDelta), preview: true);
-                recognized.Text = $"Zoom request {profiles.Active.Dial.Requested}%   {(signal.End ? "stopped" : signal.Control)}";
+                profiles.Active.CurrentDial.Request(profiles.Active.ZoomSteps(signal.ZoomDelta), preview: true);
+                recognized.Text = $"Zoom request {profiles.Active.CurrentDial.Requested}%   {(signal.End ? "stopped" : signal.Control)}";
                 return;
             }
             var action = signal.End ? "released" : signal.SnapMs > 0 ? $"Snap {signal.SnapMs} ms" :
                 signal.Deflection is { } v ? $"X {v.X:F2}   Y {v.Y:F2}" : "";
-            recognized.Text = $"{NameOf(signal.Gesture)}   →   {signal.Control}   {action}";
+            recognized.Text = $"{NameOf(signal.Gesture, profiles.Active)}   →   {signal.Control}   {action}";
         }, profiles);
         AirCommand.Preview(HasWindowFocus && preview.UsesButtonInAir);
     }
@@ -137,14 +159,14 @@ public partial class MainActivity
             .SetNegativeButton("Cancel", (_, _) => { })!.Show();
     }
 
-    static string NameOf(Gesture g) => g switch
+    static string NameOf(Gesture g, Profile p) => g switch
     {
         Gesture.Clockwise => "↻ Clockwise circle",
         Gesture.Counterclockwise => "↺ Counterclockwise circle",
         Gesture.SideClockwise => "Button + ↻ clockwise circle",
         Gesture.SideDoubleTap => "Button + double tap",
         Gesture.SideTap => "Button + tap",
-        Gesture.SideDrag => "Button + drag",
+        Gesture.SideDrag => p.UseAssignments && p.HoldToTurn ? "Hold, then drag" : "Button + drag",
         Gesture.DoubleTap => "Double tap",
         Gesture.TripleTap => "Triple tap",
         Gesture.Hold => "Long press",
@@ -158,7 +180,7 @@ public partial class MainActivity
         var form = Stack();
         form.SetPadding(D(20), D(8), D(20), D(32));
         scroll.AddView(form);
-        var dialog = new AlertDialog.Builder(this)!.SetTitle(profiles.Selected)!.SetView(scroll)!
+        var dialog = new AlertDialog.Builder(this)!.SetTitle($"{profiles.Selected} · {p.Game} rules")!.SetView(scroll)!
             .SetPositiveButton("Save", (_, _) => Save(profiles))!
             .SetNegativeButton("Cancel", (_, _) => { })!
             .SetNeutralButton("Save as…", (_, _) =>
@@ -176,7 +198,6 @@ public partial class MainActivity
                             return;
                         }
                         var fresh = Storage.LoadProfiles(this);
-                        fresh.CircleDiameterMm = profiles.CircleDiameterMm;
                         fresh.Items[key] = p;
                         fresh.Selected = key;
                         Save(fresh);
@@ -203,7 +224,8 @@ public partial class MainActivity
             ? "Button means the S Pen side button. Tap again within 240 ms. Long press for 460 ms. Triangle taps for 100 ms. Adjust HoldTriangle under Circles."
             : "Swipes begin within 48 dp of an edge. Disable double tap for immediate single taps.", 14, Subtle);
         foreach (var g in p.Inputs)
-            Binding(NameOf(g), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c, g == Gesture.Hover);
+            Binding(NameOf(g,p), p.Bindings[g], g is Gesture.Drag or Gesture.SideDrag, c => p.Bindings[g] = c,
+                g == Gesture.Hover || p.UseAssignments && g == Gesture.SideDrag);
         Label(form, "Stick response", 20, Mint, true);
         Label(form, p.UseAssignments
             ? "Live tap speed controls long moves. Hover speed is independent. Standard mode uses the offline map. Pause and resume mapping after editing."
@@ -216,6 +238,9 @@ public partial class MainActivity
             slider.ProgressChanged += (_, e) => { text.Text = Caption(e.Progress + min); update(e.Progress + min); };
             form.AddView(slider, new LinearLayout.LayoutParams(-1, D(48)));
         }
+        var sticks = new CheckBox(this) { Text = "Native analog sticks", Checked = p.NativeSticks };
+        sticks.CheckedChange += (_, e) => p.NativeSticks = e.IsChecked;
+        form.AddView(sticks);
         if (p.UseAssignments)
         {
             Label(form, "Map taps", 20, Mint, true);
@@ -235,9 +260,6 @@ public partial class MainActivity
             point.CheckedChange += (_, e) => motion.Enabled = e.IsChecked;
             form.AddView(motion);
             Label(form, "Turn off the second option for continuous panning. Turn off the first to pan relative to where the pen started.", 14, Subtle);
-            var sticks = new CheckBox(this) { Text = "Native analog sticks · PS5 Pro", Checked = p.NativeSticks };
-            sticks.CheckedChange += (_, e) => p.NativeSticks = e.IsChecked;
-            form.AddView(sticks);
             Label(form, "Pad on the toolbar means both sticks use the Shizuku gamepad. Turn this off to use Geometry 10 touch sticks. Smooth zoom is independent.", 14, Subtle);
             Slider("Live tap speed", 5, 20, p.LiveSpeedPercent / 10, v => p.LiveSpeedPercent = v * 10, v => $"{v / 10f:F1}×");
             Label(form, "Live slows down when tracking weakens. It learns which prediction works best on this tablet. Only numeric summaries are saved.", 14, Subtle);
@@ -257,14 +279,25 @@ public partial class MainActivity
                         Toast.MakeText(this, "Live learning reset", ToastLength.Short)!.Show();
                     })!.Show());
             Slider("Hover speed on map", 0, 100, p.MapHoverSpeed, v => p.MapHoverSpeed = v, v => v == 0 ? "Off" : $"{v}% stick");
+            Slider("Tap for X after leaving hover", 0, 50, p.HoverCrossMs / 100, v => p.HoverCrossMs = v * 100,
+                v => v == 0 ? "Off" : $"{v / 10f:F1} s");
+            Label(form, "Camera · right stick", 20, Mint, true);
+            var hold = new CheckBox(this) { Text = "Hold tip still, then drag without a button", Checked = p.HoldToTurn };
+            hold.CheckedChange += (_, e) => p.HoldToTurn = e.IsChecked;
+            form.AddView(hold);
+            Label(form, "Keep the tip still to arm the camera. Once dragging, loops stay on the stick. A stationary long press sends Square on release. Turn this off for button + drag.", 14, Subtle);
+            Slider("Camera hold", 4, 30, p.CameraHoldMs / 20, v => p.CameraHoldMs = v * 20, v => $"{v * 20} ms");
+            Slider("Camera sensitivity", 25, 300, p.CameraSensitivity, v => p.CameraSensitivity = v, v => $"{v}%");
+            Slider("Camera dead zone", 2, 12, p.CameraDeadDp, v => p.CameraDeadDp = v, v => $"{v} dp");
+            Slider("Camera full travel", 14, 100, p.CameraTravelDp, v => p.CameraTravelDp = v, v => $"{v} dp");
             Slider("Right stick limit", 15, 100, p.RightStickPercent, v => p.RightStickPercent = v, v => $"{v}%");
             Slider("Standard map speed", 1, 100, p.MapSpeed, v => p.MapSpeed = v, v => $"{v}%");
             Slider("Hover delay", 0, 50, p.HoverDelayMs / 100, v => p.HoverDelayMs = v * 100,
                 v => v == 0 ? "Immediate" : $"{v / 10.0:F1} s");
             Label(form, "Circles", 20, Mint, true);
-            Slider("Circle dead zone", 0, 60, profiles.CircleDiameterMm, v => profiles.CircleDiameterMm = v,
+            Slider("Circle dead zone", 0, 60, p.CircleMm ?? profiles.CircleDiameterMm, v => p.CircleMm = v,
                 v => v == 0 ? "Off" : $"{v / 10f:F1} cm");
-            Label(form, "Minimum diameter for both directions across all profiles. Applies to time controls, touchpad and button zoom, including hover.", 14, Subtle);
+            Label(form, "Minimum diameter for both directions in this profile. Applies to time controls, touchpad and button zoom, including hover.", 14, Subtle);
             Slider("Triangle speed hold", 6, 24, p.TriangleHoldMs / 50, v => p.TriangleHoldMs = v * 50,
                 v => $"{v * 50} ms");
             Label(form, "One hold per clockwise circle. Shorten it if speed skips a step. Lengthen it if the game pauses instead.", 14, Subtle);
@@ -276,7 +309,7 @@ public partial class MainActivity
             smooth.CheckedChange += (_, e) => p.Dial.Smooth = e.IsChecked;
             form.AddView(smooth);
             Label(form, "Replaces L2/R2 swipes, trigger shortcuts and button + ↻. Turn off to restore them. Set the current zoom estimate and the time each trigger takes to cover the full range.", 14, Subtle);
-            Slider("Zoom estimate", 1, 100, p.Dial.Percent, v =>
+            Slider("System zoom estimate", 1, 100, p.Dial.Percent, v =>
             {
                 p.Dial.Requested = v;
                 p.Dial.SetEstimate(p.Zoom, v);
@@ -284,39 +317,58 @@ public partial class MainActivity
             Slider("R2 · zoom in", ZoomHold.MinRange, 15000, p.Dial.InMs, v => p.Dial.InMs = v, v => $"{v} ms");
             Slider("L2 · zoom out", ZoomHold.MinRange, 15000, p.Dial.OutMs, v => p.Dial.OutMs = v, v => $"{v} ms");
             Slider("Zoom per full circle", 5, 50, p.ZoomPerCircle, v => p.ZoomPerCircle = v, v => $"{v}%");
+            Label(form, "Galaxy zoom", 20, Mint, true);
+            var galaxy = p.Galaxy;
+            Slider("View", 0, 2, (int)galaxy.Mode, v => galaxy.Mode = (MapView)v, v => ((MapView)v).ToString());
+            Slider("Galaxy size", 0, 4, (int)galaxy.Size, v =>
+            {
+                galaxy.Size = (GalaxySize)v;
+                galaxy.RestoreTiming();
+            }, v => ((GalaxySize)v).ToString());
+            Slider("Galaxy trigger time", 50, 180, galaxy.TimingPercent, v =>
+            {
+                galaxy.TimingPercent = v;
+                galaxy.RestoreTiming();
+            }, v => $"{v}%");
+            Slider("Galaxy zoom estimate", 1, 100, galaxy.Dial.Percent, v =>
+            {
+                galaxy.Dial.SetEstimate(galaxy.Zoom, v);
+                galaxy.Dial.Anchor();
+            }, v => $"{v}%");
+            Label(form, "Auto reads the empire or system HUD. Set the galaxy size once per profile. Increase trigger time if a circle covers too little of the galaxy zoom range.", 14, Subtle);
             Label(form, "Smooth uses a temporary Shizuku gamepad while mapping. Turn it off to use touch zoom. R2 and L2 times apply to touch zoom only. Use Tune zoom to sync the dial at either limit.", 14, Subtle);
             Label(form, "Camera timing", 20, Mint, true);
             var offline = new CheckBox(this) { Text = "Use offline camera map", Checked = p.OfflineMap };
             form.AddView(offline);
             Label(form, "Uses saved Tune snap entries and estimates other cells. Map taps can use screen feedback without saving frames. Normal clicks never train the grid.", 14, Subtle);
-            Slider("Relative speed at maximum zoom", 5, 80, p.Rates.ZoomRatioPercent / 5,
-                v => p.Rates.ZoomRatioPercent = v * 5, v => $"{v * 5}% of minimum zoom");
+            Slider("Relative speed at maximum zoom", 5, 80, p.CurrentRates.ZoomRatioPercent / 5,
+                v => p.CurrentRates.ZoomRatioPercent = v * 5, v => $"{v * 5}% of minimum zoom");
             ActionButton(form, "Clear offline measurements", () =>
             {
-                p.Rates = new CameraMap { ZoomRatioPercent = p.Rates.ZoomRatioPercent };
+                p.CurrentRates = new CameraMap { ZoomRatioPercent = p.CurrentRates.ZoomRatioPercent };
                 Toast.MakeText(this, "Save to clear offline measurements.", ToastLength.Short)!.Show();
             });
             var analyze = new CheckBox(this) { Text = "Analyze PXPlay map movement", Checked = p.AnalyzeMap, Enabled = !p.OfflineMap };
             analyze.CheckedChange += (_, e) => p.AnalyzeMap = e.IsChecked;
             form.AddView(analyze);
             Label(form, "Compares frames only while mapping. Frames stay in memory. Protected windows use timing estimates only.", 14, Subtle);
-            var stats = p.Camera;
+            var stats = p.CurrentCamera;
             if (stats.Samples > 0)
                 Label(form, $"Last pan {stats.Displacement:F0} px · peak {stats.PeakSpeed:F0} px/s · +{stats.Acceleration:F0}/−{stats.Deceleration:F0} px/s²\n" +
                     $"First visible response {stats.LatencyMs:F0} ms · jitter {stats.JitterMs:F0} ms · {stats.Samples} samples", 14, Mint);
-            var adaptive = new CheckBox(this) { Text = "Legacy zoom and click learning", Checked = p.Zoom.Enabled, Enabled = !p.OfflineMap };
+            var adaptive = new CheckBox(this) { Text = "Legacy zoom and click learning", Checked = p.CurrentZoom.Enabled, Enabled = !p.OfflineMap };
             offline.CheckedChange += (_, e) =>
             {
                 p.OfflineMap = e.IsChecked;
                 analyze.Enabled = adaptive.Enabled = !e.IsChecked;
             };
-            adaptive.CheckedChange += (_, e) => p.Zoom.Enabled = e.IsChecked;
+            adaptive.CheckedChange += (_, e) => p.CurrentZoom.Enabled = e.IsChecked;
             form.AddView(adaptive);
             Label(form, "Legacy mode can mistake two different stars for one correction. Use the offline map for independent clicks.", 14, Subtle);
             ActionButton(form, "Reset zoom estimates", () =>
             {
-                p.Zoom = new SnapZoom { Enabled = adaptive.Checked };
-                p.Camera = new();
+                p.CurrentZoom = new SnapZoom { Enabled = adaptive.Checked };
+                p.CurrentCamera = new();
                 Toast.MakeText(this, "Save to reset the zoom counter and measurements.", ToastLength.Short)!.Show();
             });
             Slider("Base snap duration", 0, 40, p.SnapMs / 50, v => { p.SnapMs = v * 50; if (!p.OfflineMap) p.TravelFit = null; },
@@ -338,9 +390,9 @@ public partial class MainActivity
             var slot = i;
             Binding($"Slot {i + 1}", p.Shortcuts[i], false, c => p.Shortcuts[slot] = c);
         }
-        ActionButton(form, "Restore Stellaris defaults", () =>
+        ActionButton(form, $"Restore {p.Game} defaults", () =>
         {
-            profiles.Items[profiles.Selected] = p.UseAssignments ? Profile.Assignments() : new();
+            profiles.Items[profiles.Selected] = GamePresets.Create(p.Game);
             if (profiles.Active is { UseAssignments: true, ProCamera: true } restored)
             {
                 restored.Dial.InMs = ZoomHold.ProInMs;

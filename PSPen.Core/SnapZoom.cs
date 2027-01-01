@@ -120,7 +120,7 @@ public sealed class SnapFeedback
         int ms = duration;
         duration = 0;
         bool Skip(string reason) { Clear(reason); return false; }
-        if (!p.Zoom.Enabled) return Skip("disabled");
+        if (!p.CurrentZoom.Enabled) return Skip("disabled");
         if (now - ended is < 150 or > 5000) return Skip($"outside window ({now - ended} ms)");
         float distance = previous.Length();
         if (distance < .04f || current.Length() < .012f) return Skip("inside center tolerance");
@@ -142,7 +142,7 @@ public sealed class SnapFeedback
         var aim = prior?.Aim ?? default;
         if (nearTarget && Math.Abs(lateral) > .008f)
             aim = aim.Learn(direction, error);
-        var sample = new Observation(p.Zoom.Level, p.MapSpeed, p.Bindings[Gesture.Hover], displacement.Length(), ms);
+        var sample = new Observation(p.CurrentZoom.Level, p.MapSpeed, p.Bindings[Gesture.Hover], displacement.Length(), ms);
         var last = candidate;
         candidate = sample.Shift >= .03f && Math.Abs(error) <= 23 ? sample : null;
         SnapTravel next;

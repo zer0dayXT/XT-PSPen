@@ -12,9 +12,8 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
         return profiles.CircleDiameterDp((metrics.Xdpi + metrics.Ydpi) / 2, metrics.Density);
     }
 
-    readonly IPenGestures recognizer = profile.UseAssignments
-        ? new AssignmentGestures(profile, emit, learned, learned == null ? null :
-            message => Android.Util.Log.Info("PSPen", message), MinimumCircle(profiles)) : new Gestures(profile, emit);
+    readonly IPenGestures recognizer = GamePresets.Recognizer(profile, emit, learned, learned == null ? null :
+        message => Android.Util.Log.Info("PSPen", message), MinimumCircle(profiles));
     readonly Handler timer = new(Looper.MainLooper!);
     bool ticking;
     public bool HasHover { get; } = profile.UseAssignments && Calibration.IsStick(profile.Bindings[Gesture.Hover]);
@@ -68,7 +67,10 @@ internal sealed class PenReader(Profile profile, System.Action<Signal> emit, Pro
             case MotionEventActions.ButtonRelease:
                 recognizer.Hover(p, e.EventTime, e.ActionMasked == MotionEventActions.ButtonPress, size);
                 break;
-            case MotionEventActions.HoverExit: recognizer.ProximityChanged(); break;
+            case MotionEventActions.HoverExit:
+                if (recognizer is AssignmentGestures gestures) gestures.HoverExit(e.EventTime);
+                else recognizer.ProximityChanged();
+                break;
             case MotionEventActions.Up: recognizer.Finish(p, e.EventTime, side); break;
             case MotionEventActions.Cancel: Cancel(); break;
         }

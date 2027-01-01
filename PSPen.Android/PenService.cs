@@ -11,7 +11,7 @@ using Rikka.Shizuku;
 
 namespace PSPen.Droid;
 
-[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 11",
+[Service(Name = "com.zer0dayxt.pspen.geometry.PenService", Label = "PSPen Geometry 12",
     Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
 [IntentFilter(["android.accessibilityservice.AccessibilityService"])]
 [MetaData("android.accessibilityservice", Resource = "@xml/pen_service")]
@@ -210,6 +210,7 @@ public partial class PenService : AccessibilityService
             controller = new Controller(map, SendToGame, () => NativeSticksActive);
             session = Storage.LoadProfiles(this);
             profile = session.Active;
+            output.Game = profile.Game;
             reader = new PenReader(profile, Dispatch, session, SaveZoom);
             reader.ConfigureMapHover(() => mapping && pan == null && !stickBusy && !blockedOutput);
             Android.Util.Log.Info("PSPen", $"Start {Frame}, rotation {Rotation}, {map.Targets.Count} targets, " +
@@ -309,7 +310,7 @@ public partial class PenService : AccessibilityService
         tapButton = null;
         fleetButton = null;
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 11", Toggle));
+        row.AddView(Tool(mapping ? (live!=null ? "Ⅱ  Live" : "Ⅱ  Pause") : "▶  Geometry 12", Toggle));
         row.AddView(Tool("↕", () => { dockBottom = !dockBottom; ShowBar(); }));
         if (!mapping)
         {
@@ -318,7 +319,7 @@ public partial class PenService : AccessibilityService
             if (active.UsingMap && map.Ready(active.Bindings[Gesture.Hover]) && Calibration.IsStick(active.Bindings[Gesture.Hover]))
             {
                 float radius = map.Radii[active.Bindings[Gesture.Hover]] * map.Height;
-                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.Dial.Percent}%, inMs={active.Dial.InMs} outMs={active.Dial.OutMs}, " +
+                Android.Util.Log.Info("PSPen", $"Map slider {active.MapSpeed}%, zoom ≈{active.CurrentDial.Percent}%, inMs={active.CurrentDial.InMs} outMs={active.CurrentDial.OutMs}, " +
                     $"stick radius {radius:F2} px, planned offset {radius * active.Drive.StickPercent / 100:F2} px, " +
                     $"{active.Rate.Source} {active.Rate.PixelsPerSecond(game.Width()):F1} px/s");
             }
@@ -354,7 +355,7 @@ public partial class PenService : AccessibilityService
             {
                 row.AddView(Tool(active.Tuned ? $"Snap ✓ {active.MapSpeed}%" : "Tune snap", () => TuneSnap()));
                 if (active.UsingMap)
-                    row.AddView(Tool(active.Rates.AimFor(active) == null ? "Tune aim" : "Aim ✓", () => TuneSnap(true)));
+                    row.AddView(Tool(active.CurrentRates.AimFor(active) == null ? "Tune aim" : "Aim ✓", () => TuneSnap(true)));
             }
             if (active.UseAssignments && active.Dial.Enabled)
                 row.AddView(Tool("Tune zoom", TuneZoom));
@@ -506,7 +507,7 @@ public partial class PenService : AccessibilityService
     Button? zoomLabel;
     string ZoomText()
     {
-        var dial = profile.Dial;
+        var dial = profile.CurrentDial;
         double current = dial.Estimated;
         if (heldTrigger != 0)
             current += heldTrigger * (SystemClock.UptimeMillis() - triggerStarted) * 99.0 / dial.Range(heldTrigger);
@@ -517,17 +518,18 @@ public partial class PenService : AccessibilityService
             var drive = profile.Drive;
             var cell = drive.Rate;
             string status = TapExperiment && BlockedCapture ? $"  ·  {scanStatus}" : "";
-            string zoomMode = (NativeSticksActive ? "Pad · " : "") + (SmoothZoom ? "Smooth" : "Zoom");
+            string zoomMode = (NativeSticksActive ? "Pad · " : "") + (SmoothZoom ? "Smooth" : "Zoom") +
+                (profile.GalaxyActive ? $" Galaxy {profile.Galaxy.Size}" : " System");
             if (live!=null) return $"{zoomMode} ≈{shown}%{request}  ·  Live {profile.LiveSpeedPercent/100f:F1}×";
             if (TapExperiment && !BlockedCapture)
                 return $"{zoomMode} ≈{shown}%{request}  ·  Stick {drive.StickPercent:F0}%";
-            return $"Zoom ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
+            return $"{zoomMode} ≈{shown}%{request}  ·  {(drive.Limited ? "Limited" : cell.Source.ToString())} {cell.PixelsPerSecond(game.Width()):F0} px/s{status}";
         }
         string rate = profile.TravelFit is { ConfirmedRate: true, FarMs: > 0 } fit
             ? $"≈{game.Width() * 500f / fit.FarMs:F0} px/s"
             : profile.Tuned ? "✓" : "~";
-        if (!dial.Enabled) return $"Zoom {profile.Zoom.Level:+0;-0;0} {rate}  {scanStatus}";
-        return $"Zoom ≈{shown}%{request}  {rate}  {scanStatus}";
+        if (!profile.Dial.Enabled) return $"Zoom {profile.CurrentZoom.Level:+0;-0;0} {rate}  {scanStatus}";
+        return $"{(profile.GalaxyActive ? $"Galaxy {profile.Galaxy.Size}" : "System")} ≈{shown}%{request}  {rate}  {scanStatus}";
     }
     void SaveZoom()
     {
@@ -575,7 +577,7 @@ public partial class PenService : AccessibilityService
         }
         if (signal.Deflection is { } v)
         {
-            if (profile.UseAssignments && signal.Gesture == Gesture.SideDrag && signal.Control == Control.RightStick)
+            if (profile.UseAssignments && signal.Control == Control.RightStick)
                 v = profile.CameraDrag(v);
             if (signal.Control == Control.RightStick && live is { } capture && Math.Abs(v.Y) > .04f)
             {
@@ -605,21 +607,23 @@ public partial class PenService : AccessibilityService
                 Gesture.SideSwipeUp or Gesture.SideSwipeDown or Gesture.SwipeUp or Gesture.SwipeDown ||
                 signal.Control is Control.L2 or Control.R2)
                 Android.Util.Log.Info("PSPen", $"{signal.Gesture} -> {signal.Control}");
-            if (signal.Control is Control.L2 or Control.R2 && reader?.SnapEnabled == true && (profile.UsingMap || profile.Zoom.Enabled))
+            if (signal.Control is Control.L2 or Control.R2 && profile.UseAssignments && (profile.UsingMap || profile.CurrentZoom.Enabled))
             {
                 var owner = reader;
+                var dial = profile.CurrentDial;
+                var zoom = profile.CurrentZoom;
                 int delivered = 0;
                 controller?.Press(signal.Control, () =>
                 {
                     if (reader != owner || !mapping) return;
                     if (profile.UsingMap)
                     {
-                        double previousZoom = profile.Dial.Estimated;
-                        profile.Dial.Delivered(profile.Zoom, signal.Control == Control.R2 ? 1 : -1, delivered);
-                        live?.ZoomDelivered(previousZoom, profile);
-                        profile.Dial.Requested = profile.Dial.Percent;
+                        double previousZoom = dial.Estimated;
+                        dial.Delivered(zoom, signal.Control == Control.R2 ? 1 : -1, delivered);
+                        if (profile.CurrentDial == dial) live?.ZoomDelivered(previousZoom, profile);
+                        dial.Anchor();
                     }
-                    else profile.Zoom.Step(signal.Control);
+                    else zoom.Step(signal.Control);
                     SaveZoom();
                 }, elapsed: ms => delivered = ms);
             }

@@ -146,7 +146,7 @@ public sealed class CameraStats
 
     public bool LearnScale(Profile p, double start, double scale)
     {
-        double change = p.Dial.Estimated - start;
+        double change = p.CurrentDial.Estimated - start;
         if (Math.Abs(change) < 3 || !double.IsFinite(scale) || scale <= 0) return false;
         double gain = Math.Log(scale) / change;
         if (gain is < .001 or > .1) return false;
@@ -158,12 +158,12 @@ public sealed class CameraStats
         double measured = Math.Log(scale) / LogScalePerPoint;
         double ratio = measured / change;
         if (ratio is < .5 or > 2) return false;
-        p.Dial.SetEstimate(p.Zoom, start + measured);
+        p.CurrentDial.SetEstimate(p.CurrentZoom, start + measured);
         // Correct the next turn, never send more input after release.
-        int range = p.Dial.Range(Math.Sign(change));
+        int range = p.CurrentDial.Range(Math.Sign(change));
         int corrected = (int)Math.Clamp(Math.Round(range * (.75 + .25 / ratio)), ZoomHold.MinRange, 15000);
-        if (change > 0) p.Dial.InMs = corrected;
-        else p.Dial.OutMs = corrected;
+        if (change > 0) p.CurrentDial.InMs = corrected;
+        else p.CurrentDial.OutMs = corrected;
         return true;
     }
 
@@ -181,7 +181,7 @@ public sealed class CameraStats
     public static bool LearnPan(Profile p, Vector2 target, Vector2 motion, int heldMs)
     {
         float distance = motion.Length();
-        if (!p.Zoom.Enabled || distance < .04f || target.Length() < .02f || heldMs < 40 ||
+        if (!p.CurrentZoom.Enabled || distance < .04f || target.Length() < .02f || heldMs < 40 ||
             heldMs / distance is < 100 or > 12000) return false;
         var u = Vector2.Normalize(target);
         float error = MathF.Atan2(u.X * motion.Y - u.Y * motion.X, Vector2.Dot(u, motion)) * 180 / MathF.PI;

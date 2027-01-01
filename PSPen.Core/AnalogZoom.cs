@@ -7,7 +7,7 @@ public sealed class AnalogZoom
     static readonly (int Axis, double InMs, double OutMs)[] Sweep =
     [
         (34, 3320, 3540), (35, 3228, 3436), (48, 2235, 2526),
-        (64, 1666, 1897), (120, 809, 1046)
+        (64, 1666, 1897), (120, 809, 1046), (255, 485, 726)
     ];
 
     public static double Rate(int level)
@@ -25,6 +25,8 @@ public sealed class AnalogZoom
     long last = -1, motion;
     int sign;
     double pending, speed;
+    ZoomScale scale = ZoomScale.System;
+    double EffectiveRate(int level) => Rate(level) / scale.Factor(level);
     public int Level { get; private set; }
     public double Travel { get; private set; }
 
@@ -32,7 +34,7 @@ public sealed class AnalogZoom
     {
         if (last >= 0)
         {
-            double moved = Rate(Level) * Math.Max(0, now - last) * .001;
+            double moved = EffectiveRate(Level) * Math.Max(0, now - last) * .001;
             Travel += moved;
             pending -= sign * moved;
         }
@@ -40,10 +42,11 @@ public sealed class AnalogZoom
     }
 
     // One point represents 1/100 of a sweep (99 display intervals).
-    public void Turn(double points, long now)
+    public void Turn(double points, long now, ZoomScale? range = null)
     {
         if (points == 0) return;
         Integrate(now);
+        scale = range is { In: > 0, Out: > 0 } selected ? selected : ZoomScale.System;
         int next = Math.Sign(points);
         double distance = Math.Abs(points) * .01;
         if (next != sign || now - motion >= ZoomHold.IdleMs)
@@ -68,14 +71,14 @@ public sealed class AnalogZoom
         // Follow angular velocity and pay down the initial recognition arc.
         // Leave only a fraction of a frame of quantization error. At speeds
         // below the first moving level use the two adjacent pressures.
-        double min = Math.Abs(Rate(sign * 34));
+        double min = Math.Abs(EffectiveRate(sign * 34));
         if (pending < min * .008) return Level = sign * 33;
         double rate = Math.Min(pending / .016, speed + pending / .090);
-        int low = 34, high = 120;
+        int low = 34, high = scale == ZoomScale.System ? 120 : 255;
         while (low < high)
         {
             int mid = (low + high) / 2;
-            if (Math.Abs(Rate(sign * mid)) < rate) low = mid + 1;
+            if (Math.Abs(EffectiveRate(sign * mid)) < rate) low = mid + 1;
             else high = mid;
         }
         return Level = sign * low;

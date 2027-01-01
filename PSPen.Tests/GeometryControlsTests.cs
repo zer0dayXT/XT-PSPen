@@ -228,6 +228,8 @@ public class GeometryControlsTests
         var p = Profile.Assignments();
         p.HoverDelayMs = 100;
         p.MapHoverSpeed = 17;
+        p.HoverCrossMs = 0; // Exercise tap-to-move on contact with the X shortcut off.
+        p.PanOnlyWhileMoving = true;
         bool busy = true;
         var pen = new AssignmentGestures(p, output.Add)
         {
@@ -273,8 +275,8 @@ public class GeometryControlsTests
         Assert.Equal(200, p.LiveSpeedPercent);
         Assert.Equal(14, p.MapHoverSpeed);
         Assert.Equal(.65f, p.CameraDrag(Vector2.UnitX).Length(), 4);
-        Assert.Equal(25d, p.ZoomSteps(50));
-        Assert.Equal(-25d, p.ZoomSteps(-50));
+        Assert.Equal(50d, p.ZoomSteps(50));
+        Assert.Equal(-50d, p.ZoomSteps(-50));
         Assert.False(FleetPanel.Visible(new int[960 * 600]));
     }
 }

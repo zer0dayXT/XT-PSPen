@@ -44,9 +44,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     }
     Vector2 tapSize;
     bool beganOnMap;
+    bool cameraCandidate, crossOnTap;
+    long selectUntil;
+    bool CameraEnabled => profile.HoldToTurn && Calibration.IsStick(profile.Bindings[Gesture.SideDrag]);
+    int CameraThreshold => Math.Clamp(profile.CameraDeadDp, 2, 20);
 
     public bool NeedsTimer => turn.Running || (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
-        (down && !turn.Locked && !consumed && !dragging && (side ? moved : !moved));
+        (down && !turn.Locked && !consumed && !dragging && !CameraEnabled && (side ? moved : !moved));
 
     void Rotate(Vector2 p, long now)
     {
@@ -114,6 +118,10 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         feedback.Clear("pen touched down");
         if (down) Cancel();
+        ArmSelection(now);
+        crossOnTap = !button && selectUntil > 0 && now <= selectUntil;
+        selectUntil = 0;
+        cameraCandidate = !button && CameraEnabled;
         Leave();
         if (now >= tapDeadline || tapSide != button || Vector2.Distance(lastTap, p) > 32) Flush(now);
         down = true;
@@ -146,6 +154,22 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (!down || consumed) return;
         if (dragging) { Stick(Gesture.SideDrag, p - path[0]); return; }
+        if (button) cameraCandidate = false;
+        if (cameraCandidate && Vector2.Distance(path[0], p) > CameraThreshold)
+        {
+            // A stroke that starts moving immediately belongs to swipes and
+            // circles. A stationary prefix gives the whole stroke to the camera.
+            cameraCandidate = false;
+            if (now - began >= Math.Clamp(profile.CameraHoldMs, 80, 600))
+            {
+                taps = 0;
+                destination = null;
+                dragging = true;
+                trace?.Invoke($"Camera drag after {now - began} ms");
+                Stick(Gesture.SideDrag, p - path[0]);
+                return;
+            }
+        }
         if (button) Rotate(p, now);
         if (turn.Locked)
         {
@@ -174,7 +198,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             return;
         }
         if (consumed || dragging) return;
-        if (!side && !moved && length < 2 * Slop && now - began >= HoldMs)
+        if (!CameraEnabled && !side && !moved && length < 2 * Slop && now - began >= HoldMs)
         {
             Flush(now);
             consumed = true;
@@ -182,7 +206,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         // Reserve quick strokes for shoulder buttons. Curved strokes need to
         // close before they can be classified, so don't start a stick on arcs.
-        if (side && moved && !turn.Curving && now - began >= SwipeWindow() && Straight(.98f))
+        if (!profile.HoldToTurn && side && moved && !turn.Curving && now - began >= SwipeWindow() && Straight(.98f))
         {
             if (Calibration.IsStick(profile.Bindings[Gesture.SideDrag]))
             {
@@ -209,7 +233,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         if (g == Gesture.Hover) feedback.ObservePan(delta);
         else feedback.Clear("other stick");
-        emit(new(g, profile.Bindings[g], profile.Analog(delta, constantSpeed: g == Gesture.Hover,
+        emit(new(g, profile.Bindings[g], g == Gesture.SideDrag && profile.HoldToTurn ?
+            profile.CameraAxis(delta) : profile.Analog(delta, constantSpeed: g == Gesture.Hover,
             mapHover: g == Gesture.Hover && (MapTap != null || Fleet))));
     }
 
@@ -248,12 +273,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             }
             if (!side && beganOnMap)
             {
-                MapTap?.Invoke(path[0], tapSize, now);
+                if (crossOnTap) emit(new(Gesture.Tap, Control.Cross));
+                else MapTap?.Invoke(path[0], tapSize, now);
                 return;
             }
             if (side != tapSide) Flush(now);
             tapSide = side;
-            if (Fleet && !side && FleetTap != null && taps == 0)
+            if (!crossOnTap && Fleet && !side && FleetTap != null && taps == 0)
                 destination = (path[0], tapSize, began);
             lastTap = p;
             tapDeadline = now + TapGap;
@@ -333,6 +359,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         contactButtonHeld = false;
         if (button)
         {
+            selectUntil = 0;
             // Wait for release in the air. Touching down instead cancels the
             // pending click and belongs to the existing side-button gestures.
             if (!airButton)
@@ -377,7 +404,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             trace?.Invoke($"Snap source {(profile.UsingMap ? profile.Rate.Source.ToString() : feedback.Status)}, target distance {snapOffset.Length():P2} of half width");
             var adjusted = target;
             float distance = snapOffset.Length();
-            if (profile.Rates.AimFor(profile) is { Aim: { } correction } source)
+            if (profile.CurrentRates.AimFor(profile) is { Aim: { } correction } source)
             {
                 var command = correction.Correct(snapOffset);
                 distance = command.Length();
@@ -386,7 +413,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
                 adjusted = Vector2.Normalize(command) * target.Length();
                 trace?.Invoke($"Aim from zoom {source.Zoom}% speed {source.Speed}% · target {snapOffset.X:F4},{snapOffset.Y:F4} · command {command.X:F4},{command.Y:F4}");
             }
-            else if (!profile.UsingMap && profile.Zoom.Enabled && profile.TravelFit is { } fit)
+            else if (!profile.UsingMap && profile.CurrentZoom.Enabled && profile.TravelFit is { } fit)
                 adjusted = fit.Aim.Apply(target);
             int duration = snapDuration = profile.SnapDuration(distance);
             snapEnd = now + duration;
@@ -493,6 +520,21 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         if (snapEnd == 0) Leave();
     }
 
+    void ArmSelection(long now)
+    {
+        if (!hovering || snapEnd != 0 || profile.HoverCrossMs <= 0 ||
+            (MapTap == null && !Fleet)) return;
+        selectUntil = now + Math.Clamp(profile.HoverCrossMs, 0, 5000);
+    }
+
+    public void HoverExit(long now)
+    {
+        ArmSelection(now);
+        // Re-entering proximity on the way to X must not restart the stick.
+        hoverAfter = Math.Max(hoverAfter, selectUntil);
+        ProximityChanged();
+    }
+
     public void Leave() => Leave(false);
     void Leave(bool cancel)
     {
@@ -516,6 +558,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         Leave(true);
         if (dragging) emit(new(Gesture.SideDrag, profile.Bindings[Gesture.SideDrag], End: true, Cancel: true));
         down = dragging = contactButtonHeld = false;
+        selectUntil = 0;
+        crossOnTap = cameraCandidate = false;
         destination = null;
         taps = 0;
     }
