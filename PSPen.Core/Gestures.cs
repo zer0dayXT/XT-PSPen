@@ -8,11 +8,27 @@ public enum Gesture
 {
     Tap, Hold, DoubleTap, SideTap, Drag, SideDrag, SwipeUp, SwipeDown, SwipeLeft, SwipeRight,
     TripleTap, SideDoubleTap, Clockwise, Counterclockwise, SideClockwise, SideSwipeUp, SideSwipeDown,
-    SideSwipeLeft, SideSwipeRight, Hover, ZoomTurn
+    SideSwipeLeft, SideSwipeRight, Hover, ZoomTurn, LongHold
 }
+
+public enum GameTheme { Andromeda, Infrared, Midnight }
 
 public sealed class Profile
 {
+    public GameTheme Theme { get; set; }
+    public bool AutoStart { get; set; } = true;
+    public bool ShowTracking { get; set; }
+    public int CornerHoldMs { get; set; } = 550;
+    public int PressMs { get; set; } = 400;
+    public int LongPressMs { get; set; } = 1000;
+    public int TapGapMs { get; set; } = 240;
+    public int ButtonGapMs { get; set; } = 350;
+    public int FlickMs { get; set; } = 260;
+    public int SwipeDp { get; set; } = 14;
+    public int ButtonMs { get; set; } = 55;
+    public int TriangleTapMs { get; set; } = 100;
+    [JsonIgnore] public int ShortHold => Math.Clamp(PressMs, 200, 800);
+    [JsonIgnore] public int LongHold => Math.Clamp(LongPressMs, ShortHold + 100, 2500);
     public Dictionary<Gesture, Control> Bindings { get; set; } = new()
     {
         [Gesture.Tap] = Control.Cross, [Gesture.Hold] = Control.Circle,
@@ -25,7 +41,7 @@ public sealed class Profile
         Control.L3, Control.R3, Control.Options, Control.Touchpad];
     public int Sensitivity { get; set; } = 100;
     public int MapSpeed { get; set; }
-    public int LiveSpeedPercent { get; set; } = 200;
+    public int LiveSpeedPercent { get; set; } = 250;
     public bool NativeSticks { get; set; } = true;
     public int MapHoverSpeed { get; set; } = 14;
     public int RightStickPercent { get; set; } = 65;
@@ -60,7 +76,7 @@ public sealed class Profile
     [JsonIgnore] public ZoomScale ZoomScale => GalaxyActive ? Galaxy.Scale : ZoomScale.System;
     [JsonIgnore] public GameKind Game => UseAssignments ? GameKind.Stellaris : GameKind.Standard;
 
-    public double ZoomSteps(int steps) => steps * Math.Clamp(ZoomPerCircle, 5, 50) / 50d;
+    public double ZoomSteps(int steps) => steps * Math.Clamp(ZoomPerCircle, 5, 100) / 50d;
     public Vector2 CameraDrag(Vector2 input) => input * (Math.Clamp(RightStickPercent, 15, 100) / 100f);
 
     public Vector2 CameraAxis(Vector2 delta)
@@ -128,7 +144,7 @@ public sealed class Profile
         Bindings = new()
         {
             [Gesture.Tap] = Control.Cross, [Gesture.DoubleTap] = Control.Circle,
-            [Gesture.Hold] = Control.Square, [Gesture.TripleTap] = Control.R3,
+            [Gesture.Hold] = Control.Square, [Gesture.LongHold] = Control.R3, [Gesture.TripleTap] = Control.R3,
             [Gesture.Counterclockwise] = Control.Triangle, [Gesture.Clockwise] = Control.HoldTriangle,
             [Gesture.SideSwipeLeft] = Control.L1, [Gesture.SideSwipeRight] = Control.R1,
             [Gesture.SideSwipeDown] = Control.L2, [Gesture.SideSwipeUp] = Control.R2,
@@ -161,11 +177,19 @@ public sealed class Profiles
 
     public bool UpgradeControls()
     {
-        if (InputRevision >= 2) return false;
+        if (InputRevision >= 3) return false;
+        bool updateCircles = InputRevision < 2;
         bool firstUpgrade = InputRevision == 0;
-        InputRevision = 2;
+        InputRevision = 3;
         foreach (var p in Items.Values.Where(p => p.Game == GameKind.Stellaris))
         {
+            p.Bindings[Gesture.LongHold] = Control.R3;
+            p.Bindings[Gesture.Hold] = Control.Square;
+            if (p.LiveSpeedPercent == 200) p.LiveSpeedPercent = 250;
+            p.PointToPan = true;
+            p.PanOnlyWhileMoving = false;
+            p.HoldToTurn = true;
+            if (!updateCircles) continue;
             p.CircleMm = 15;
             p.ButtonZoom = false;
             p.Dial.Enabled = true;
@@ -174,9 +198,6 @@ public sealed class Profiles
             p.Bindings[Gesture.Clockwise] = Control.HoldTriangle;
             p.Bindings[Gesture.Counterclockwise] = Control.Triangle;
             if (!firstUpgrade) continue;
-            p.HoldToTurn = true;
-            p.PanOnlyWhileMoving = false;
-            p.PointToPan = true;
             p.ZoomPerCircle = 50;
         }
         const string oldName = "Stellaris · S Pen 19";
@@ -249,6 +270,10 @@ public sealed class Profiles
         try
         {
             var result = JsonSerializer.Deserialize(data, ProfileJson.Default.Profiles);
+            // Fill the added key before validating old saved dictionaries.
+            if (result?.Items != null)
+                foreach (var p in result.Items.Values)
+                    if (p?.UseAssignments == true) p.Bindings?.TryAdd(Gesture.LongHold, Control.R3);
             if (result?.Items?.ContainsKey(result.Selected ?? "") != true ||
                 result.Items.Values.Any(p => p?.Shortcuts?.Length != 8 || p.Bindings == null ||
                     !p.Inputs.All(p.Bindings.ContainsKey))) return new();
@@ -295,7 +320,8 @@ public interface IPenGestures
 
 public sealed class Gestures(Profile profile, Action<Signal> emit) : IPenGestures
 {
-    const int HoldMs = 460, DoubleMs = 240;
+    int HoldMs => profile.ShortHold;
+    int DoubleMs => Math.Clamp(profile.TapGapMs, 100, 500);
     bool down, side, edge, consumed;
     long began, pendingUntil;
     Vector2 origin, previous;
@@ -342,11 +368,11 @@ public sealed class Gestures(Profile profile, Action<Signal> emit) : IPenGesture
         var delta = p - origin;
         if (drag == null)
         {
-            if (delta.Length() < Math.Max(8, profile.DeadZone)) { Advance(now); return; }
+            if (delta.Length() < (edge && !side ? Math.Clamp(profile.SwipeDp, 8, 60) : Math.Max(8, profile.DeadZone))) { Advance(now); return; }
             FlushTap();
             if (edge && !side)
             {
-                if (delta.Length() < 30) return;
+                if (delta.Length() < Math.Clamp(profile.SwipeDp, 8, 60)) return;
                 consumed = true;
                 Fire(Math.Abs(delta.X) > Math.Abs(delta.Y)
                     ? (delta.X < 0 ? Gesture.SwipeLeft : Gesture.SwipeRight)

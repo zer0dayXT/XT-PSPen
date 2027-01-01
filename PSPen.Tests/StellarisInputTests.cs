@@ -135,7 +135,7 @@ public class StellarisInputTests
         Assert.Equal(Control.R3, bank.Active.Bindings[Gesture.TripleTap]);
         Assert.Equal(Control.Options, bank.Active.Bindings[Gesture.SideDoubleTap]);
         Assert.Equal(162, bank.Active.CameraSensitivity);
-        Assert.True(bank.Active.PanOnlyWhileMoving);
+        Assert.False(bank.Active.PanOnlyWhileMoving);
         bank.Active.CircleMm = 18;
         var restored = Profiles.Decode(bank.Encode());
         Assert.False(restored.UpgradeControls());

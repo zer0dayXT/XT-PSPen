@@ -335,25 +335,32 @@ public sealed class SpatialServo(float pitch, int speedPercent = 100, LiveLearni
         // The measured response is approximately quadratic. Scale cruise
         // velocity, then blend back to the original precision approach.
         float cruise = Math.Clamp((stop.Length() - 70) / 110, 0, 1);
+        // Extra cruise speed is available only with a fresh, dense feature
+        // field, away from braking, reacquisition and steep upward travel.
+        bool boost = speedPercent > 200 && attempts == 1 && !highTarget && !sample.Orbit &&
+            sample.Confidence >= .82f && sample.Features.Length >= 20 && age <= 28 &&
+            !sample.PoseUncertain && !sample.Reacquired && stop.Length() > 220;
+        float speed = Math.Clamp(speedPercent, 50, boost ? 350 : 200) / 100f;
         if (attempts == 1 && !sample.Orbit && sample.Confidence >= .72f &&
             sample.Features.Length >= 14 && age <= 40)
-            power *= MathF.Sqrt(1 + cruise * (Math.Clamp(speedPercent, 50, 200) / 100f - 1));
+            power *= MathF.Sqrt(1 + cruise * (speed - 1));
         if (attempts > 1) power = Math.Min(power, .10f);
         // Reduce travel between frames before a fragile reference leaves the
         // search region. On a long trip wait for actual motion before boosting.
         bool fragile = sample.Confidence < .72f || sample.Features.Length < 12 ||
             age > 40 || sample.PoseUncertain || sample.Reacquired;
-        if (fragile || smoothed.LengthSquared() > 900 * 900)
+        float screenLimit = 850 + Math.Max(0, speed - 2) * 200;
+        if (fragile || smoothed.LengthSquared() > (screenLimit + 50) * (screenLimit + 50))
             cautiousUntil = Math.Max(cautiousUntil, at + 210);
         bool launching = attemptStart.LengthSquared() > 700 * 700 &&
             at - start < 300 && Vector2.DistanceSquared(p, attemptStart) < 24 * 24;
-        float cap = fragile ? .12f : at < cautiousUntil || launching ? .14f : .23f;
+        float cap = fragile ? .12f : at < cautiousUntil || launching ? .14f : boost ? .30f : .23f;
         if (sample.RelativeScale > 1.5f && at - start < 300) cap = Math.Min(cap, .14f);
         SpeedLimit = Math.Min(cap, SpeedLimit + .00055f * Math.Min(50, elapsed));
         power = Math.Min(power, SpeedLimit);
         var direction = Vector2.Normalize(new Vector2(Axis(aim.X), Axis(aim.Y)));
         if (Plan != null)
-            power = Plan.LimitPower(direction, power, sample.Gradient, projectedPitch);
+            power = Plan.LimitPower(direction, power, sample.Gradient, projectedPitch, screenLimit);
         var desired = power * direction;
         if ((at - change >= 65 || stick.Length() > SpeedLimit + .007f) && Vector2.Distance(stick, desired) > .007f)
         {

@@ -146,7 +146,7 @@ public sealed class MotionPlan(int zoom, bool nativeSticks = false)
     // Predict the local screen velocity before injecting a command. In the
     // foreground, perspective can magnify the step beyond the tracker's
     // search window even when a center crossing would be safe.
-    internal float LimitPower(Vector2 direction, float maximum, float k, float pitch)
+    internal float LimitPower(Vector2 direction, float maximum, float k, float pitch, float screenLimit = 850)
     {
         float factor = 1 + k * estimate.Y;
         float ScreenRate(float power)
@@ -154,12 +154,12 @@ public sealed class MotionPlan(int zoom, bool nativeSticks = false)
             var plane = Velocity(direction * power, pitch) * new Vector2(1, pitch);
             return (plane + estimate * (k * plane.Y)).Length() * factor * Gain;
         }
-        if (VideoFallback || ScreenRate(maximum) <= 850) return maximum;
+        if (VideoFallback || ScreenRate(maximum) <= screenLimit) return maximum;
         float low = nativeSticks ? StickAxes.Fine : .08f;
         for (int i = 0; i < 7; i++)
         {
             float mid = (low + maximum) / 2;
-            if (ScreenRate(mid) <= 850) low = mid;
+            if (ScreenRate(mid) <= screenLimit) low = mid;
             else maximum = mid;
         }
         return low;

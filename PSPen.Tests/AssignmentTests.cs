@@ -623,7 +623,7 @@ public class AssignmentTests
         var saved = Profiles.Decode(old).Active;
         Assert.Equal(1500, saved.HoverDelayMs);
         Assert.Equal(75, saved.Sensitivity);
-        Assert.Equal(19, saved.Bindings.Count);
+        Assert.Equal(20, saved.Bindings.Count);
     }
 
     [Fact]
@@ -718,7 +718,7 @@ public class AssignmentTests
         var profiles = Profiles.Decode(old.Encode());
         profiles.AddAssignments();
         Assert.True(profiles.Active.UseAssignments);
-        Assert.Equal(19, profiles.Active.Bindings.Count);
+        Assert.Equal(20, profiles.Active.Bindings.Count);
         profiles.Selected = "Stellaris";
         var restored = Profiles.Decode(profiles.Encode());
         restored.AddAssignments();

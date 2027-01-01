@@ -73,7 +73,7 @@ public record struct Touch(Phase Phase, Vector2 Position, int Delay = 0, Action?
     Action<int>? Elapsed = null, Func<int>? UpdatedDelay = null, bool TimeFromDown = false,
     Control Axis = Control.Off, Vector2 Deflection = default, int MinimumGap = 0);
 
-public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? nativeSticks = null)
+public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? nativeSticks = null, Profile? settings = null)
 {
     public const int SpeedMs = 600;
     public const int TriangleTapMs = 100;
@@ -96,8 +96,9 @@ public sealed class Controller(Calibration map, Action<Touch> send, Func<bool>? 
         send(new(Phase.Up, point, key switch
         {
             Control.HoldTriangle => Math.Clamp(speedMs, 300, 1200),
-            Control.Triangle => TriangleTapMs,
-            _ => 55
+            Control.Triangle => Math.Clamp(settings?.TriangleTapMs ?? TriangleTapMs, 50, 220),
+            Control.L3 or Control.R3 or Control.Touchpad or Control.L2 or Control.R2 => 55,
+            _ => Math.Clamp(settings?.ButtonMs ?? 55, 35, 180)
         }, completed, elapsed));
         if (key is Control.L3 or Control.R3 or Control.Touchpad)
         {

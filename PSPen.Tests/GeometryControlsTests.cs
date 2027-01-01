@@ -273,7 +273,7 @@ public class GeometryControlsTests
         bank.AddAssignments();
         bank.Active.MapSpeed = 80;
         var p = Profiles.Decode(bank.Encode()).Active;
-        Assert.Equal(200, p.LiveSpeedPercent);
+        Assert.Equal(250, p.LiveSpeedPercent);
         Assert.Equal(14, p.MapHoverSpeed);
         Assert.Equal(.65f, p.CameraDrag(Vector2.UnitX).Length(), 4);
         Assert.Equal(50d, p.ZoomSteps(50));

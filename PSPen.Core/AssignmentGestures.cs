@@ -6,8 +6,13 @@ namespace PSPen.Core;
 public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Action? learned = null,
     Action<string>? trace = null, float circleDiameterDp = 15 * 160 / 25.4f) : IPenGestures
 {
-    const int TapGap = 240, SideGap = 350, HoldMs = 460, FlickMs = 260, HoverIdle = 160;
-    const int Slop = 10, SwipeDistance = 26;
+    const int HoverIdle = 160;
+    int Slop => Math.Min(10, SwipeDistance);
+    int TapGap => Math.Clamp(profile.TapGapMs, 100, 500);
+    int SideGap => Math.Clamp(profile.ButtonGapMs, 150, 600);
+    int FlickMs => Math.Clamp(profile.FlickMs, 150, 500);
+    int SwipeDistance => Math.Clamp(profile.SwipeDp, 8, 60);
+    int HoldMs => profile.ShortHold;
     readonly List<Vector2> path = [];
     bool down, side, consumed, moved, dragging, tapSide;
     long began, tapDeadline, hoverAfter;
@@ -55,7 +60,7 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     int CameraThreshold => Math.Clamp(profile.CameraDeadDp, 2, 20);
 
     public bool NeedsTimer => turn.Running || (!down && taps > 0) || aimPending || (hovering && aim == null && !WaitingForStick) ||
-        (down && !turn.Locked && !consumed && !dragging && !CameraEnabled && (side ? moved : !moved));
+        (down && !turn.Locked && !consumed && !dragging && (side ? moved && !profile.HoldToTurn : !moved));
 
     void Rotate(Vector2 p, long now)
     {
@@ -160,7 +165,8 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     {
         side |= button;
         float step = Vector2.Distance(path[^1], p);
-        if (step < 2) return;
+        if (step < 2 && (step == 0 || Vector2.Distance(path[0], p) < SwipeDistance ||
+            Vector2.Distance(path[0], path[^1]) >= SwipeDistance)) return;
         length += step;
         path.Add(p);
         if (!moved && Vector2.Distance(path[0], p) >= Slop)
@@ -226,11 +232,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
             return;
         }
         if (consumed || dragging) return;
-        if (!CameraEnabled && !side && !moved && length < 2 * Slop && now - began >= HoldMs)
+        // A shorter hold cannot be decided until lift. A sustained press
+        // consumes the contact once, even if the nib moves after the click.
+        if (!side && !moved && now - began >= profile.LongHold)
         {
-            Flush(now);
+            DiscardTaps();
             consumed = true;
-            Fire(Gesture.Hold, now);
+            Fire(Gesture.LongHold, now);
         }
         // Reserve quick strokes for shoulder buttons. Curved strokes need to
         // close before they can be classified, so don't start a stick on arcs.
@@ -253,7 +261,14 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
     int SwipeWindow()
     {
         var delta = path[^1] - path[0];
-        return Math.Abs(delta.Y) >= 1.4f * Math.Abs(delta.X) ? 480 : FlickMs;
+        return Math.Abs(delta.Y) >= 1.4f * Math.Abs(delta.X) ? FlickMs + 220 : FlickMs;
+    }
+
+    void DiscardTaps()
+    {
+        taps = 0;
+        destination = null;
+        mapDestination = null;
     }
 
     bool Straight(float ratio) => Vector2.Distance(path[0], path[^1]) >= length * ratio;
@@ -292,13 +307,13 @@ public sealed class AssignmentGestures(Profile profile, Action<Signal> emit, Act
         }
         if (!moved)
         {
-            if (length >= 2 * Slop) return;
             if (now - began >= HoldMs)
             {
-                Flush(now);
-                if (!side) Fire(Gesture.Hold, now);
+                DiscardTaps();
+                if (!side) Fire(now - began >= profile.LongHold ? Gesture.LongHold : Gesture.Hold, now);
                 return;
             }
+            if (length >= 2 * Slop) return;
             if (!side && beganOnMap && !TripleEnabled)
             {
                 if (crossOnTap) emit(new(Gesture.Tap, Control.Cross));
